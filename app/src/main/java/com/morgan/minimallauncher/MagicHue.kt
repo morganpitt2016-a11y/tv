@@ -212,11 +212,14 @@ object MagicHue {
         @Volatile var asleep = false
 
         /** Put the lights back to the colour they had, then hang up (on/off is left alone - it can't be trusted). */
-        fun end() { closed = true; endNow() }
-        private fun endNow() = exec.execute {
-            val b = before
-            if (asleep) { if (ensure()) send(0x71, 0x24, 0x0F) }
-            else if (ensure() && b != null) send(0x31, b.third[0], b.third[1], b.third[2], 0x00, 0xF0, 0x0F)
+        fun end(to: IntArray? = null) { closed = true; endNow(to) }
+        private fun endNow(to: IntArray?) = exec.execute {
+            val c = to ?: before?.third
+            // The line may be waiting out a reconnect: keep trying for a few seconds rather than leave the film's colour up.
+            var ok = ensure(); var tries = 0
+            while (!ok && tries++ < 12) { Thread.sleep(250); ok = ensure() }
+            if (asleep) { if (ok) send(0x71, 0x24, 0x0F) }
+            else if (ok && c != null) send(0x31, c[0], c[1], c[2], 0x00, 0xF0, 0x0F)
             Thread.sleep(150)
             close()
             exec.shutdown()

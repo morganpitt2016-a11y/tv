@@ -45,6 +45,12 @@ object LightsMode {
         )
     }
 
+    /**
+     * Where the lights settle when a film closes in TV mode: a soft warm white. (Going "back to how they were" kept
+     * whatever colour an earlier film had left up - the blue ceiling over the menus.)
+     */
+    fun afterFilm(c: Context): IntArray? = if (mode(c) == TV) rgb(c, 30, 45, 60) else null
+
     /** Name of the colour if it's a preset, otherwise "Custom". */
     fun colourName(c: Context): String =
         PRESETS.firstOrNull { it.hue == hue(c) && it.strength == strength(c) }?.name ?: "Custom"

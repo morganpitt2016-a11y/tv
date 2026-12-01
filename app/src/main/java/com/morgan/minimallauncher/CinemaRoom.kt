@@ -61,7 +61,7 @@ class CinemaRoom(private val app: Context, host: String) {
         if (ended) return
         ended = true
         bg.removeCallbacksAndMessages(null)
-        link.end()
+        link.end(LightsMode.afterFilm(app))
         if (!dndWasOn) CinemaMode.setDnd(app, false, "film_dnd_before")
         thread.quitSafely()
     }

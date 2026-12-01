@@ -212,7 +212,7 @@ class TvColourSync(private val app: android.content.Context, private val surface
             Diag.send(app, "lights", "TV Colour Lights finished: ${"%.1f".format(mins)} min, $copies frames read, $fails failed, ended on $mode")
         }
         pause()
-        if (started && owns) link.end()
+        if (started && owns) link.end(LightsMode.afterFilm(app))
         bg.post { frame.recycle(); thread.quitSafely() }
     }
 
