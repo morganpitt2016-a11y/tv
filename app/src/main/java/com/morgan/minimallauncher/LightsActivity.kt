@@ -38,26 +38,26 @@ class LightsActivity : Activity() {
         val c = this
         val root = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()) }
         GlassUi.installBackdrop(root)
-        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(c, 64f), dp(c, 40f), dp(c, 64f), dp(c, 32f)) }
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(c, 48f), dp(c, 26f), dp(c, 48f), dp(c, 18f)) }
 
-        col.addView(GlassUi.text(c, "Lights", 30f, R.font.inter_semibold))
-        status = GlassUi.text(c, "", 15f, R.font.inter_medium, 0xB3FFFFFF.toInt())
+        col.addView(GlassUi.text(c, "Lights", 26f, R.font.inter_semibold))
+        status = GlassUi.text(c, "", 13f, R.font.inter_medium, 0xB3FFFFFF.toInt())
         col.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 6f) })
 
         // Mode
         val modes = LinearLayout(c)
         modeButtons = linkedMapOf(LightsMode.TV to "TV mode", LightsMode.COLOUR to "Colour", LightsMode.OFF to "Off").mapValues { (m, label) ->
-            button(label) { choose(m) }.also { modes.addView(it, LinearLayout.LayoutParams(dp(c, 190f), dp(c, 52f)).apply { marginEnd = dp(c, 14f) }) }
+            button(label) { choose(m) }.also { modes.addView(it, LinearLayout.LayoutParams(dp(c, 160f), dp(c, 42f)).apply { marginEnd = dp(c, 12f) }) }
         }
-        col.addView(modes, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 24f) })
+        col.addView(modes, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 14f) })
 
         // Presets
-        col.addView(GlassUi.text(c, "Colours", 15f, R.font.inter_semibold, 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 26f) })
+        col.addView(GlassUi.text(c, "Colours", 13f, R.font.inter_semibold, 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 14f) })
         val presets = LinearLayout(c)
         for (p in LightsMode.PRESETS) {
-            presets.addView(swatch(p), LinearLayout.LayoutParams(dp(c, 64f), dp(c, 64f)).apply { marginEnd = dp(c, 14f) })
+            presets.addView(swatch(p), LinearLayout.LayoutParams(dp(c, 48f), dp(c, 48f)).apply { marginEnd = dp(c, 16f) })
         }
-        col.addView(presets, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 10f) })
+        col.addView(presets, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 8f); bottomMargin = dp(c, 4f) }.also { presets.setPadding(dp(c, 6f), dp(c, 6f), dp(c, 6f), dp(c, 6f)); presets.clipToPadding = false; presets.clipChildren = false })
 
         // Wheel + sliders
         val lower = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -65,18 +65,22 @@ class LightsActivity : Activity() {
             hue = LightsMode.hue(c)
             onTurn = { h -> LightsMode.setColour(c, h, LightsMode.strength(c)); colourChanged() }
         }
-        lower.addView(wheel, LinearLayout.LayoutParams(dp(c, 250f), dp(c, 250f)))
+        lower.addView(wheel, LinearLayout.LayoutParams(dp(c, 200f), dp(c, 200f)))
         val sliders = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         strengthBar = Slider(c, "Strength", LightsMode.strength(c)) { v -> LightsMode.setColour(c, LightsMode.hue(c), v); colourChanged() }
         brightBar = Slider(c, "Brightness", LightsMode.brightness(c), min = 5) { v -> LightsMode.setBrightness(c, v); colourChanged() }
-        sliders.addView(strengthBar, LinearLayout.LayoutParams(dp(c, 520f), dp(c, 84f)))
-        sliders.addView(brightBar, LinearLayout.LayoutParams(dp(c, 520f), dp(c, 84f)).apply { topMargin = dp(c, 16f) })
+        sliders.addView(strengthBar, LinearLayout.LayoutParams(dp(c, 460f), dp(c, 70f)))
+        sliders.addView(brightBar, LinearLayout.LayoutParams(dp(c, 460f), dp(c, 70f)).apply { topMargin = dp(c, 12f) })
         sliders.addView(GlassUi.text(c, "◀ ▶ to change · Back when you're done", 13f, R.font.inter_regular, 0x80FFFFFF.toInt()),
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 14f) })
-        lower.addView(sliders, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 48f) })
-        col.addView(lower, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 26f) })
+        lower.addView(sliders, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 40f) })
+        col.addView(lower, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 12f) })
 
-        root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        // Fits a TV screen (960 x 540); scrolls rather than cutting anything off if text is set larger.
+        val scroll = android.widget.ScrollView(c).apply { isFillViewport = true; clipChildren = false }
+        col.clipChildren = false; col.clipToPadding = false; lower.clipChildren = false; modes.clipChildren = false
+        scroll.addView(col, FrameLayout.LayoutParams(-1, -2))
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         UiSounds.attach(this)
         refresh()
@@ -179,13 +183,13 @@ class LightsActivity : Activity() {
 
         override fun onDraw(canvas: Canvas) {
             val cx = width / 2f; val cy = height / 2f
-            val r = min(cx, cy) - dp(context, 22f)
-            ring.strokeWidth = dp(context, 26f).toFloat()
+            ring.strokeWidth = dp(context, 22f).toFloat()
+            val r = min(cx, cy) - dp(context, 20f)          // the marker (up to 17) and half the ring stay inside
             val cols = IntArray(13) { Color.HSVToColor(floatArrayOf((it * 30f) % 360f, 1f, 1f)) }
             ring.shader = SweepGradient(cx, cy, cols, null)
             canvas.drawCircle(cx, cy, r, ring)
             centre.color = Color.HSVToColor(floatArrayOf(hue.toFloat(), strength / 100f, 1f))
-            canvas.drawCircle(cx, cy, r - dp(context, 30f), centre)
+            canvas.drawCircle(cx, cy, r - dp(context, 24f), centre)
             val a = Math.toRadians(hue.toDouble())
             val dx = cx + r * cos(a).toFloat(); val dy = cy + r * sin(a).toFloat()
             dot.color = Color.WHITE
