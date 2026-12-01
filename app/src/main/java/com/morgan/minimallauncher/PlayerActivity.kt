@@ -199,9 +199,11 @@ class PlayerActivity : Activity() {
      */
     private fun fetchOurSubs(force: Boolean = false) {
         if (live || (!force && !Prefs.bool(this, "our_subs", true))) return
+        if (force && (liveSubs != null || subsStarting)) { ourSubsOn = true; return }      // already on its way
         val key = "$url|$curSeason|$curEpisode"
         if (ourSubsFor == key && !force) return
         ourSubsFor = key
+        subsStarting = true
         val wanted = Prefs.string(this, ProfileManager.scope(this, "trk_t_${trackKey()}"))
         val want = force || (wanted != null && wanted != "off")
         val name = seriesTitle ?: titleText
@@ -209,6 +211,7 @@ class PlayerActivity : Activity() {
         val season = if (seriesTitle != null) curSeason else 0; val ep = if (seriesTitle != null) curEpisode else 0
         val u = url; val app = applicationContext
         Bg.run {
+          try {
             OurSubtitles.clearOldDownloads(app)
             // Filed under the film's exact id (from the provider) when there is one.
             val tmdb = try { Xtream.tmdbId(app, u, name, year, season > 0) } catch (e: Exception) { null }
@@ -233,8 +236,10 @@ class PlayerActivity : Activity() {
                 if (!ok) { runOnUiThread { GlassUi.toast(this, "Couldn't get the subtitle maker - ${SubtitleModel.lastError}") }; return@run }
             }
             runOnUiThread { if (!isDestroyed && ourSubsFor == key) startLiveSubs(k, force) }
+          } finally { subsStarting = false }
         }
     }
+    @Volatile private var subsStarting = false
 
     private fun startLiveSubs(k: String, announce: Boolean) {
         val p = player ?: return
@@ -245,13 +250,14 @@ class PlayerActivity : Activity() {
         val started = android.os.SystemClock.uptimeMillis()
         var first = true
         lateinit var me: LiveSubtitles
-        me = LiveSubtitles(applicationContext, url, p.currentPosition, { playheadForSubs }) { lines ->
+        val app = applicationContext
+        me = LiveSubtitles(app, url, p.currentPosition, { playheadForSubs }, { lines ->
             runOnUiThread {
                 if (liveSubs !== me) return@runOnUiThread
                 ourSubs = (ourSubs.orEmpty() + lines).sortedBy { it.start }
                 if (first) { first = false; Diag.send(this, "player", "Morgan's Subtitles: first line made ${(android.os.SystemClock.uptimeMillis() - started) / 1000}s after starting") }
             }
-        }
+        }, { status -> Diag.send(app, "player", "Morgan's Subtitles: $status") })
         liveSubs = me
         handler.removeCallbacks(ourTick); handler.post(ourTick)
         if (announce) GlassUi.toast(this, "Morgan's Subtitles - made as you watch, ready in a few seconds")

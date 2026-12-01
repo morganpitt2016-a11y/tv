@@ -39,6 +39,8 @@ class LiveSubtitles(
     startMs: Long,
     private val playheadMs: () -> Long,
     private val onLines: (List<OurSubtitles.Line>) -> Unit,
+    /** Progress and problems, for the TV's log (so a silent failure can't hide). */
+    private val onStatus: (String) -> Unit = {},
 ) {
     companion object {
         private const val RATE = 16_000
@@ -80,6 +82,11 @@ class LiveSubtitles(
     @Volatile var readMs = startMs
         private set
     @Volatile var stalledReason: String? = null
+        set(v) { field = v; if (v != null) { android.util.Log.w("LiveSubs", v); onStatus("problem: $v") } }
+    @Volatile private var chunks = 0
+    @Volatile private var made = 0
+    private val t0 = android.os.SystemClock.uptimeMillis()
+    private fun secs() = (android.os.SystemClock.uptimeMillis() - t0) / 1000
 
     private val worker = Thread({ work() }, "live-subs-asr").apply { priority = Thread.MIN_PRIORITY; isDaemon = true; start() }
 
@@ -119,12 +126,12 @@ class LiveSubtitles(
             p.volume = 0f
             p.addListener(object : Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                    stalledReason = error.errorCodeName
+                    stalledReason = "reader ${error.errorCodeName}: ${error.cause?.message ?: error.message}" 
                     // A dropped connection: try again from where it got to, a little later.
                     if (running) h.postDelayed({ if (running) { p.prepare(); p.seekTo(readMs); p.play() } }, 5_000)
                 }
             })
-            p.setMediaItem(MediaItem.fromUri(Xtream.resolved(url) ?: url))
+            p.setMediaItem(MediaItem.fromUri(url))
             p.seekTo(startMs)
             p.prepare(); p.play()
         } catch (e: Exception) { stalledReason = e.javaClass.simpleName }
@@ -137,6 +144,14 @@ class LiveSubtitles(
         private var lastUs = AudioSink.CURRENT_POSITION_NOT_SET.toLong(); private var endUs = 0L
         private var ended = false; private var params = PlaybackParameters.DEFAULT; private var attrs: AudioAttributes? = null
         private var carry = 0.0                // resampler position between buffers
+        /** The player's own timestamps run ~10^12 us ahead of the film's: this is the gap to take off. */
+        private var offsetUs = androidx.media3.common.C.TIME_UNSET
+        override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) { offsetUs = outputStreamOffsetUs }
+        private fun filmUs(t: Long) = when {
+            offsetUs != androidx.media3.common.C.TIME_UNSET -> t - offsetUs
+            t > 500_000_000_000L -> t - 1_000_000_000_000L      // the player's usual starting offset
+            else -> t
+        }
         override fun setListener(listener: AudioSink.Listener) { this.listener = listener }
         override fun supportsFormat(format: Format) = getFormatSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED
         override fun getFormatSupport(format: Format) =
@@ -150,7 +165,7 @@ class LiveSubtitles(
         override fun handleDiscontinuity() { carry = 0.0 }
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
             if (!running) { buffer.position(buffer.limit()); return true }
-            val ms = presentationTimeUs / 1000
+            val ms = filmUs(presentationTimeUs) / 1000
             // Far enough ahead of you (or the writer is behind): wait - the player tries this buffer again shortly.
             if (ms > playheadMs() + AHEAD_MS || queue.size > 60) return false
             val frames = buffer.remaining() / (2 * channels)
@@ -171,6 +186,7 @@ class LiveSubtitles(
                 carry = pos - frames
                 queue.offer(ms to out)
                 readMs = ms
+                if (chunks++ == 0) onStatus("first sound read at ${ms / 1000}s (${secs()}s after starting, ${rate} Hz ${channels}ch)")
             }
             lastUs = presentationTimeUs
             endUs = presentationTimeUs + frames * 1_000_000L / rate
@@ -200,19 +216,27 @@ class LiveSubtitles(
 
     private fun work() {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-        val rec = try { engine(app) } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}"; return }
+        val te = android.os.SystemClock.uptimeMillis()
+        val rec = try { engine(app) } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
+        onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s")
         val vad = try {
             Vad(app.assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
                 model = "silero_vad.onnx", threshold = 0.5f, minSilenceDuration = 0.3f, minSpeechDuration = 0.25f, maxSpeechDuration = 6f),
                 sampleRate = RATE, numThreads = 1))
-        } catch (e: Throwable) { stalledReason = "vad: ${e.javaClass.simpleName}"; return }
+        } catch (e: Throwable) { stalledReason = "vad: ${e.javaClass.simpleName}: ${e.message}"; return }
         var gen = generation
         var baseMs = -1L                      // media time of the first sample since the last reset
         var fed = 0L                          // samples given to the VAD since then
         val window = 512
         var pending = FloatArray(0)
+        var lastReport = android.os.SystemClock.uptimeMillis()
+        var segs = 0
         try {
             while (running) {
+                if (android.os.SystemClock.uptimeMillis() - lastReport > 60_000) {
+                    lastReport = android.os.SystemClock.uptimeMillis()
+                    onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines")
+                }
                 val item = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
                 if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0) }
                 val (ms, samples) = item
@@ -229,16 +253,17 @@ class LiveSubtitles(
                 while (!vad.empty()) {
                     val seg = vad.front(); vad.pop()
                     if (gen != generation) break
+                    segs++
                     val start = baseMs + seg.start * 1000 / RATE
                     val end = start + seg.samples.size * 1000L / RATE
                     val s = rec.createStream()
                     try { s.acceptWaveform(seg.samples, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start)?.let { made += OurSubtitles.Line(start, end + 300, it) } }
                     finally { s.release() }
                 }
-                if (made.isNotEmpty() && gen == generation) onLines(made)
+                if (made.isNotEmpty() && gen == generation) { this.made += made.size; onLines(made) }
             }
         } catch (_: InterruptedException) {
-        } catch (e: Throwable) { stalledReason = "asr: ${e.javaClass.simpleName}" }
+        } catch (e: Throwable) { stalledReason = "asr: ${e.javaClass.simpleName}: ${e.message}" }
         finally { try { vad.release() } catch (_: Throwable) {} }
     }
 
