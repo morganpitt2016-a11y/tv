@@ -794,6 +794,26 @@ object Xtream {
         return out.distinct().take(10)
     }
 
+    private val tmdbCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * The film's or show's TMDB id, as the provider lists it (null if it doesn't) - the exact film, so subtitles can't
+     * be for a different film that shares the name. A film's own link carries its id; a show is found by name.
+     */
+    fun tmdbId(c: Context, url: String, title: String, year: Int, show: Boolean): Int? {
+        val k = (if (show) "s:" else "m:") + title.lowercase() + ":" + year
+        tmdbCache[k]?.let { return it.takeIf { it > 0 } }
+        val info = try {
+            if (!show) {
+                val id = Regex("/movie/[^/]+/[^/]+/(\\d+)\\.").find(url)?.groupValues?.get(1)?.toIntOrNull() ?: findVod(c, title, year)?.id
+                id?.let { org.json.JSONObject(apiGet(c, "get_vod_info", "&vod_id=$it", 15_000)).optJSONObject("info") }
+            } else seriesCandidates(c, title, year).firstOrNull()?.let { org.json.JSONObject(apiGet(c, "get_series_info", "&series_id=${it.id}", 20_000)).optJSONObject("info") }
+        } catch (e: Exception) { null }
+        val id = info?.let { i -> listOf("tmdb_id", "tmdb").firstNotNullOfOrNull { i.optString(it).trim().toIntOrNull()?.takeIf { n -> n > 0 } } }
+        tmdbCache[k] = id ?: 0
+        return id
+    }
+
     fun findSeries(c: Context, title: String, year: Int): Series? = seriesCandidates(c, title, year).firstOrNull()
 
     /**

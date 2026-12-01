@@ -54,6 +54,8 @@ class PlayerActivity : Activity() {
     /** Still dropping frames with the lights reading only ~2½ times a second: are the lights to blame? 0 not asked,
      *  1 testing (reads held until [lightsTestEnd]), 2 they were (read once per shot), 3 they weren't (read normally). */
     private var lightsTest = 0
+    /** The film's running time once the player knows it (for checking subtitles fit). */
+    @Volatile private var knownDurationMs = 0L
     private var lightsTestEnd = 0L
     private var lightsTestDrops = 0
     private var lastSeekAt = 0L
@@ -196,7 +198,11 @@ class PlayerActivity : Activity() {
         val season = if (seriesTitle != null) curSeason else 0; val ep = if (seriesTitle != null) curEpisode else 0
         val u = url; val app = applicationContext
         Bg.run {
-            val lines = try { OurSubtitles.find(app, u, name, year, season, ep) } catch (e: Exception) { null }
+            // The film's exact id (from the provider) and its running time, so subtitles can't be another film's.
+            val tmdb = try { Xtream.tmdbId(app, u, name, year, season > 0) } catch (e: Exception) { null }
+            var waited = 0
+            while (knownDurationMs <= 0 && waited < 15_000) { Thread.sleep(500); waited += 500 }
+            val lines = try { OurSubtitles.find(app, u, name, year, season, ep, tmdb = tmdb, durationMs = knownDurationMs) } catch (e: Exception) { null }
             Diag.send(app, "player", "our subtitles for \"$name\"${if (season > 0) " S${season}E$ep" else ""}: ${if (lines != null) "${lines.size} lines, " else ""}${OurSubtitles.lastNote}")
             runOnUiThread {
                 if (isDestroyed || ourSubsFor != key || lines == null) { if (force && lines == null) GlassUi.toast(this, "No subtitles found - ${OurSubtitles.lastNote}"); return@runOnUiThread }
@@ -672,6 +678,7 @@ class PlayerActivity : Activity() {
                 if (isPlaying && hideControlsOnStart) { hideControlsOnStart = false; view.hideController() }
             }
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) player?.duration?.takeIf { it > 0 && it != C.TIME_UNSET }?.let { knownDurationMs = it }
                 if (state == Player.STATE_READY && pauseAtStart) { pauseAtStart = false; player?.playWhenReady = false }
                 if (state == Player.STATE_READY && recAnalysis != null && !askedHighlights && !pauseAtStart) offerHighlights()
                 // Live picture stalling (for the TV's log): count it, and note which channel.
@@ -1004,6 +1011,7 @@ class PlayerActivity : Activity() {
         tunnelled = false; heavyVideo = false; bigHevc = false; tenBitVideo = false; stillColours = null
         keyTap.enabled = false; keyTap.reset()
         pictureFirst = false; pictureRetryMs = 60_000L; recentDrops.clear(); lastDropCount = -1
+        knownDurationMs = 0L
         lightsTest = 0; colourSync?.let { it.holdReads = false; it.minGapMs = 0L; it.perShot = false }
         settleUntil = android.os.SystemClock.uptimeMillis() + 10_000L
         SoundEvents.loudness = 0f

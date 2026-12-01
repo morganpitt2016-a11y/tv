@@ -37,11 +37,24 @@ object OurSubtitles {
 
     /** Subtitles for this film / episode, or null (with a reason in [lastNote]). Call off the main thread. */
     @Volatile var lastNote = ""
-    fun find(c: Context, url: String, title: String, year: Int, season: Int, episode: Int, lang: String = "en"): List<Line>? {
-        val k = key(title, year, season, episode, lang)
+    /**
+     * Subtitles that fit: as long as the film ([durationMs], when known) - the last line comes between 65% and 105% of
+     * the running time. Anything else is another film's (or another cut's) and is never shown.
+     */
+    private fun fits(lines: List<Line>, durationMs: Long): Boolean {
+        if (lines.size < 20) return false
+        if (durationMs <= 0) return true
+        val last = lines.maxOf { it.end }
+        return last in (durationMs * 65 / 100)..(durationMs * 105 / 100)
+    }
+
+    fun find(c: Context, url: String, title: String, year: Int, season: Int, episode: Int, lang: String = "en",
+             tmdb: Int? = null, durationMs: Long = 0): List<Line>? {
+        // Filed under the film's id when we know it; old entries filed by name are only trusted if they fit.
+        val k = if (tmdb != null) (if (season > 0) "tmdb$tmdb-s${season}e$episode-$lang" else "tmdb$tmdb-$lang") else key(title, year, season, episode, lang)
         val f = File(c.filesDir, "subs/$k.srt")
-        if (f.exists()) { lastNote = "on this TV"; return parse(f.readText()) }
-        libGet(k)?.let { save(f, it); lastNote = "from your library"; return parse(it) }
+        if (f.exists()) { val l = parse(f.readText()); if (fits(l, durationMs)) { lastNote = "on this TV"; return l }; f.delete() }
+        libGet(k)?.let { val l = parse(it); if (fits(l, durationMs)) { save(f, it); lastNote = "from your library"; return l } }
         val api = apiKey(c) ?: run { lastNote = "OpenSubtitles isn't set up"; return null }
         // The exact-file hash needs two short reads from the provider - only for direct files, never for Dodgy Box
         // (it limits connections and could cut off the film you're watching).
@@ -49,7 +62,10 @@ object OurSubtitles {
         val q = sortedMapOf<String, String>()
         q["languages"] = lang
         if (hash != null) q["moviehash"] = hash
-        q["query"] = title.replace(Regex("\\s*\\((19|20)\\d\\d\\)\\s*$"), "").lowercase()
+        val cleanTitle = title.replace(Regex("\\s*\\((19|20)\\d\\d\\)\\s*$"), "").lowercase()
+        // The exact film by its id when the provider gave one; by name only as a last resort (checked hard below).
+        if (tmdb != null) { if (season > 0) q["parent_tmdb_id"] = "$tmdb" else q["tmdb_id"] = "$tmdb" }
+        else q["query"] = cleanTitle
         if (season > 0) { q["season_number"] = "$season"; q["episode_number"] = "$episode"; q["type"] = "episode" }
         else { q["type"] = "movie"; if (year > 0) q["year"] = "$year" }
         val search = try {
@@ -61,6 +77,18 @@ object OurSubtitles {
             val a = data.getJSONObject(i).optJSONObject("attributes") ?: continue
             if (a.optBoolean("machine_translated") || a.optBoolean("ai_translated")) continue
             if ((a.optJSONArray("files")?.length() ?: 0) == 0) continue
+            // Make sure it's this film: same id - or, searching by name, the same title and year.
+            val fd = a.optJSONObject("feature_details")
+            if (fd != null && a.optBoolean("moviehash_match").not()) {
+                if (tmdb != null) {
+                    val got = if (season > 0) fd.optInt("parent_tmdb_id", 0) else fd.optInt("tmdb_id", 0)
+                    if (got != 0 && got != tmdb) continue
+                } else {
+                    val t = (if (season > 0) fd.optString("parent_title") else fd.optString("title")).lowercase().replace(Regex("[^a-z0-9]"), "")
+                    if (t.isNotEmpty() && t != cleanTitle.replace(Regex("[^a-z0-9]"), "")) continue
+                    if (season == 0 && year > 0 && fd.optInt("year", year) != year) continue
+                }
+            }
             val score = (if (a.optBoolean("moviehash_match")) 1e9 else 0.0) + a.optDouble("download_count", 0.0) + (if (a.optBoolean("from_trusted")) 5000.0 else 0.0)
             if (score > bestScore) { bestScore = score; best = a }
         }
@@ -73,6 +101,7 @@ object OurSubtitles {
         val srt = try { Net.get(link) } catch (e: Exception) { lastNote = "download failed"; return null }
         val lines = parse(srt)
         if (lines.size < 20) { lastNote = "the subtitles found were empty"; return null }
+        if (!fits(lines, durationMs)) { lastNote = "the subtitles found don't match this film's length - not shown"; return null }
         save(f, srt)
         libPut(k, lang, srt)
         lastNote = "from OpenSubtitles" + if (pick.optBoolean("moviehash_match")) " (matched to this exact file)" else ""
