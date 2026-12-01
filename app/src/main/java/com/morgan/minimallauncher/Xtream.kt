@@ -794,6 +794,47 @@ object Xtream {
         return out.distinct().take(10)
     }
 
+    /** What Dodgy Box knows about a film or show, for its details page. */
+    data class Info(val plot: String, val backdrop: String?, val genres: List<String>, val rating: Double?, val year: Int,
+                    val cast: List<String>, val directors: List<String>, val trailer: String?, val minutes: Int, val age: String)
+    private val infoMem = java.util.concurrent.ConcurrentHashMap<String, Info>()
+
+    /** A film's ([vodId]) or show's ([seriesId]) details from the server. Off the main thread; null if it has none. */
+    fun info(c: Context, vodId: Int?, seriesId: Int?): Info? {
+        val k = if (vodId != null) "v$vodId" else "s$seriesId"
+        infoMem[k]?.let { return it }
+        val o = org.json.JSONObject(if (vodId != null) apiGet(c, "get_vod_info", "&vod_id=$vodId", 15_000)
+                                    else apiGet(c, "get_series_info", "&series_id=$seriesId", 20_000))
+        val i = o.optJSONObject("info") ?: return null
+        fun s(vararg keys: String) = keys.firstNotNullOfOrNull { key -> i.optString(key).trim().takeIf { it.isNotEmpty() && it != "null" && it != "[]" } }
+        fun list(v: String?) = v?.split(',', '/', '|')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val back = when (val b = i.opt("backdrop_path")) {
+            is org.json.JSONArray -> (0 until b.length()).map { b.optString(it) }.firstOrNull { it.startsWith("http") }
+            is String -> b.takeIf { it.startsWith("http") }
+            else -> null
+        } ?: s("cover_big", "movie_image", "cover")?.takeIf { it.startsWith("http") }
+        val trailer = s("youtube_trailer", "trailer")?.let { t ->
+            Regex("(?:v=|youtu\\.be/|embed/)([A-Za-z0-9_-]{11})").find(t)?.groupValues?.get(1) ?: t.takeIf { Regex("[A-Za-z0-9_-]{11}").matches(it) }
+        }
+        val mins = i.optInt("duration_secs").takeIf { it > 0 }?.let { it / 60 }
+            ?: s("episode_run_time")?.toIntOrNull()
+            ?: s("duration")?.let { d -> Regex("(\\d+):(\\d+)").find(d)?.groupValues?.let { it[1].toInt() * 60 + it[2].toInt() } } ?: 0
+        val info = Info(
+            plot = s("plot", "description").orEmpty(),
+            backdrop = back,
+            genres = list(s("genre")).take(3),
+            rating = s("rating")?.toDoubleOrNull()?.takeIf { it > 0 } ?: s("rating_5based")?.toDoubleOrNull()?.takeIf { it > 0 }?.times(2),
+            year = s("releasedate", "releaseDate", "release_date", "year")?.let { Regex("(19|20)\\d\\d").find(it)?.value?.toInt() } ?: 0,
+            cast = list(s("cast", "actors")).take(5),
+            directors = list(s("director")).take(2),
+            trailer = trailer,
+            minutes = mins,
+            age = s("mpaa_rating", "age", "certification").orEmpty(),
+        )
+        infoMem[k] = info
+        return info
+    }
+
     private val tmdbCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     /**

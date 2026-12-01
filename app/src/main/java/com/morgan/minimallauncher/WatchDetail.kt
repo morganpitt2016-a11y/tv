@@ -38,6 +38,8 @@ import java.util.Date
 // Part of the Watch screen (WatchActivity), kept in its own file to keep each piece small.
 
 internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
+    // A Dodgy Box title not loaded yet (e.g. from "More Like This"): fetch its details first.
+    LibraryPick.of(t.id)?.takeIf { it.detail == null }?.let { p -> return openLibraryPage(p.vod, p.series) }
     // The film's genres, for the lights' pace when it plays.
     if (t.genres.isNotEmpty()) Prefs.setString(this, ResumeStore.keyOf("genres", t.name), t.genres.joinToString(","))
     val c = this
@@ -140,7 +142,9 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
     // 4K / Dolby / 5.1 from the server, if we don't know them yet.
     var detailNow: WatchCatalog.Detail? = null
     AvBadges.fetch(this, t.name, t.year, t.type == "SHOW") { if (detail === page) meta.text = AvBadges.withBadges(this, metaLine(t, detailNow), t.name) }
-    WatchCatalog.detail(this, t) { d ->
+    val pick = LibraryPick.of(t.id)
+    val load: ((WatchCatalog.Detail?) -> Unit) -> Unit = if (pick != null) { cb -> cb(pick.detail) } else { cb -> WatchCatalog.detail(this, t, cb) }
+    load { d ->
         detailNow = d
         if (detail !== page || d == null) return@detail
         meta.text = AvBadges.withBadges(this, metaLine(t, d), t.name)
@@ -240,8 +244,24 @@ internal fun WatchActivity.watchOnDodgyBox(t: WatchCatalog.Title) {
             .button("Cancel").show()
         return
     }
-    val dismiss = showFinding(t)
     val app = applicationContext
+    // Opened from the Dodgy Box library: play exactly that one.
+    LibraryPick.of(t.id)?.let { p ->
+        p.vod?.let { return playFilm(t, Xtream.vodUrl(app, it)) }
+        p.series?.let { sr ->
+            val done = showFinding(t)
+            Bg.run {
+                val eps = try { Xtream.episodes(app, sr) } catch (e: Exception) { emptyList() }
+                runOnUiThread {
+                    done()
+                    if (isDestroyed) return@runOnUiThread
+                    if (eps.isEmpty()) GlassUi.toast(this, "${t.name} has no episodes on Dodgy Box right now") else chooseEpisode(t, eps)
+                }
+            }
+            return
+        }
+    }
+    val dismiss = showFinding(t)
     Bg.run {
         var film: Xtream.Vod? = null
         var series: Xtream.Series? = null

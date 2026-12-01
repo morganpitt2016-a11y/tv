@@ -99,22 +99,51 @@ internal fun WatchActivity.libTitle(name: String, type: String, image: String?) 
     "dodgy:$type:${TextMatch.vodKey(name)}", type, Xtream.clean(name),
     Regex("\\b(19|20)\\d{2}\\b").find(name)?.value?.toIntOrNull() ?: 0, image, image, "", null, emptyList(), emptyList())
 
-internal fun WatchActivity.openLibraryFilm(v: Xtream.Vod) {
-    if (Xtream.isExpired(this)) { Xtream.showExpired(this); return }
-    playFilm(libTitle(v.name, "MOVIE", v.icon), Xtream.vodUrl(applicationContext, v))
+/**
+ * The Dodgy Box film or show behind each details page opened from the library, so Play plays exactly that one
+ * (not a search by name), plus its details and "More Like This".
+ */
+internal object LibraryPick {
+    class Pick(val vod: Xtream.Vod?, val series: Xtream.Series?) { @Volatile var detail: WatchCatalog.Detail? = null }
+    private val picks = java.util.concurrent.ConcurrentHashMap<String, Pick>()
+    fun remember(id: String, v: Xtream.Vod?, s: Xtream.Series?) = picks.getOrPut(id) { Pick(v, s) }
+    fun of(id: String): Pick? = picks[id]
 }
 
-internal fun WatchActivity.openLibrarySeries(s: Xtream.Series) {
+internal fun WatchActivity.openLibraryFilm(v: Xtream.Vod) = openLibraryPage(v, null)
+internal fun WatchActivity.openLibrarySeries(s: Xtream.Series) = openLibraryPage(null, s)
+
+/** A film or show from Dodgy Box: its own page first (picture, story, cast, more like it), with Play on it. */
+internal fun WatchActivity.openLibraryPage(v: Xtream.Vod?, s: Xtream.Series?) {
     if (Xtream.isExpired(this)) { Xtream.showExpired(this); return }
-    val t = libTitle(s.name, "SHOW", s.cover)
-    val dismiss = showFinding(t)
+    val base = if (v != null) libTitle(v.name, "MOVIE", v.icon) else libTitle(s!!.name, "SHOW", s.cover)
+    val pick = LibraryPick.remember(base.id, v, s)
+    val from = currentFocus
+    val dismiss = showFinding(base)
     val app = applicationContext
     Bg.run {
-        val eps = try { Xtream.episodes(app, s) } catch (e: Exception) { emptyList() }
+        val info = try { Xtream.info(app, v?.id, s?.id) } catch (e: Exception) { null }
+        // More like it: others from the same Dodgy Box shelf, a different handful for each title.
+        val similar = try {
+            val rnd = java.util.Random(base.id.hashCode().toLong())
+            if (v != null) Xtream.vod(app).filter { it.category == v.category && it.id != v.id }.shuffled(rnd).take(16)
+                .map { o -> libTitle(o.name, "MOVIE", o.icon).also { LibraryPick.remember(it.id, o, null) } }
+            else Xtream.series(app).filter { it.category == s!!.category && it.id != s.id }.shuffled(rnd).take(16)
+                .map { o -> libTitle(o.name, "SHOW", o.cover).also { LibraryPick.remember(it.id, null, o) } }
+        } catch (e: Exception) { emptyList() }
+        pick.detail = WatchCatalog.Detail(runtime = info?.minutes ?: 0, age = info?.age.orEmpty(), seasons = 0,
+            cast = info?.cast.orEmpty(), directors = info?.directors.orEmpty(), trailer = info?.trailer, similar = similar)
         runOnUiThread {
             dismiss()
             if (isDestroyed) return@runOnUiThread
-            if (eps.isEmpty()) GlassUi.toast(this, "${t.name} has no episodes on Dodgy Box right now") else chooseEpisode(t, eps)
+            val t = if (info == null) base else base.copy(
+                year = base.year.takeIf { it > 0 } ?: info.year,
+                backdrop = info.backdrop ?: base.backdrop,
+                description = info.plot,
+                imdb = info.rating,
+                genres = info.genres,
+            )
+            openDetail(t, from)
         }
     }
 }
