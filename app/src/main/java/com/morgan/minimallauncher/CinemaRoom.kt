@@ -19,7 +19,8 @@ import android.os.HandlerThread
  */
 class CinemaRoom(private val app: Context, host: String) {
     companion object {
-        fun enabled(c: Context) = MagicHue.ip(c) != null && Prefs.bool(c, "cinema_room", true) && MagicHue.allowed(c)
+        fun enabled(c: Context) = MagicHue.ip(c) != null && Prefs.bool(c, "cinema_room", true) && MagicHue.allowed(c) &&
+            Prefs.string(c, "lights_mode").let { it == null || it == LightsMode.TV }      // a picked colour / Off: films leave the lights alone
         private val HOUSE = intArrayOf(255, 170, 95)      // warm white, as the LEDs show it
     }
 

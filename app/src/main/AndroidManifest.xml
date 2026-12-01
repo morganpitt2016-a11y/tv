@@ -246,6 +246,13 @@
         </activity>
 
         <activity
+            android:name=".LightsActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.MinimalLauncher" />
+
+        <activity
             android:name=".CalibrateActivity"
             android:launchMode="singleTop"
             android:exported="false"
