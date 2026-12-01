@@ -2522,6 +2522,10 @@ class PlayerActivity : Activity() {
                     rememberTrack(C.TRACK_TYPE_TEXT, "off"); fillInfo("subs") }
                 val list = choices(C.TRACK_TYPE_TEXT)
                 if (list.isEmpty() && ourSubs != null) pill("Morgan's Subtitles", ourSubsOn) { ourSubsOn = true; rememberTrack(C.TRACK_TYPE_TEXT, "en"); fillInfo("subs") }
+                // None yet: Morgan's Subtitles can be made on this TV as you watch.
+                else if (list.isEmpty() && SubtitleModel.engineOk) pill("Morgan's Subtitles", false) {
+                    rememberTrack(C.TRACK_TYPE_TEXT, "en"); hideInfoPanel(); fetchOurSubs(force = true)
+                }
                 else if (list.isEmpty()) row.addView(GlassUi.text(c, "No subtitles in this file", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()))
                 for (ch in list) pill(ch.label, !off && ch.group.isTrackSelected(ch.index)) {
                     p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -2795,7 +2799,7 @@ class PlayerActivity : Activity() {
         val textOff = p?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) != false
         val subs = org.json.JSONArray().put(org.json.JSONObject().put("i", -1).put("label", "Off").put("on", textOff && !ourSubsOn || autoSubsHidden && !ourSubsOn))
         choices(C.TRACK_TYPE_TEXT).forEachIndexed { i, c -> subs.put(org.json.JSONObject().put("i", i).put("label", c.label).put("on", !textOff && !autoSubsHidden && c.group.isTrackSelected(c.index))) }
-        if (ourSubs != null) subs.put(org.json.JSONObject().put("i", -2).put("label", "Morgan's Subtitles").put("on", ourSubsOn))
+        if (ourSubs != null || (choices(C.TRACK_TYPE_TEXT).isEmpty() && SubtitleModel.engineOk)) subs.put(org.json.JSONObject().put("i", -2).put("label", "Morgan's Subtitles").put("on", ourSubsOn))
         val audio = org.json.JSONArray()
         choices(C.TRACK_TYPE_AUDIO).forEachIndexed { i, c -> audio.put(org.json.JSONObject().put("i", i).put("label", c.label).put("on", c.group.isTrackSelected(c.index))) }
         return o.put("subs", subs).put("audio", audio)
@@ -2811,7 +2815,7 @@ class PlayerActivity : Activity() {
             "subs" -> when (val i = b.optInt("i", -1)) {
                 -1 -> { p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                     ourSubsOn = false; rememberTrack(C.TRACK_TYPE_TEXT, "off") }
-                -2 -> { if (ourSubs == null) return false; ourSubsOn = true; rememberTrack(C.TRACK_TYPE_TEXT, "en") }
+                -2 -> { rememberTrack(C.TRACK_TYPE_TEXT, "en"); if (ourSubs == null) { if (!SubtitleModel.engineOk) return false; fetchOurSubs(force = true) } else ourSubsOn = true }
                 else -> { val c = choices(C.TRACK_TYPE_TEXT).getOrNull(i) ?: return false
                     ourSubsOn = false
                     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
