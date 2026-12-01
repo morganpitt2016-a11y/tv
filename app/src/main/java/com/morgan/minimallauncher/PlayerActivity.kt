@@ -171,11 +171,22 @@ class PlayerActivity : Activity() {
     private var liveSubs: LiveSubtitles? = null
     private var liveKey: String? = null
     @Volatile private var playheadForSubs = 0L
+    private var subsMovedAt = 0L
     private val ourTick = object : Runnable {
         override fun run() {
             val lines = ourSubs ?: return
             val p = player ?: return
             playheadForSubs = p.currentPosition
+            // However you got here (picking up where you left off, a jump, a retry): if the subtitle maker is working on
+            // a different part of the film from the one on screen, move it to you.
+            liveSubs?.let { l ->
+                val at = p.currentPosition; val t = android.os.SystemClock.uptimeMillis()
+                if (p.playbackState == Player.STATE_READY && (at < l.coveredFromMs - 3_000 || at > l.readMs + 20_000) && t - subsMovedAt > 6_000) {
+                    subsMovedAt = t
+                    Diag.send(this@PlayerActivity, "player", "Morgan's Subtitles: you're at ${at / 1000}s, it was on ${l.coveredFromMs / 1000}-${l.readMs / 1000}s - moved to you")
+                    l.jumpTo(at)
+                }
+            }
             val pos = p.currentPosition + ourOffset
             val now = lines.firstOrNull { pos in it.start..it.end }
             if (now !== ourShown) {
