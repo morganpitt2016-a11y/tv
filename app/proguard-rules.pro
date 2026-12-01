@@ -28,3 +28,6 @@
 
 # The FFmpeg audio renderer is found by name (reflection) by DefaultRenderersFactory.
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
+
+# The speech engine (sherpa-onnx) builds its results and reads its settings from native code, by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

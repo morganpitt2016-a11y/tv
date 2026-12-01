@@ -97,7 +97,12 @@ class LiveSubtitles(
         private set
 
     /** You skipped somewhere not yet read: start reading from [ms]. */
+    /** Where we just asked the reader to go: some streams (MPEG-TS) number their sound from elsewhere after a jump. */
+    @Volatile private var target: Long = -1
+    @Volatile private var fixMs = 0L
+
     fun jumpTo(ms: Long) {
+        target = ms
         generation++
         coveredFromMs = ms
         queue.clear()
@@ -128,10 +133,11 @@ class LiveSubtitles(
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     stalledReason = "reader ${error.errorCodeName}: ${error.cause?.message ?: error.message}" 
                     // A dropped connection: try again from where it got to, a little later.
-                    if (running) h.postDelayed({ if (running) { p.prepare(); p.seekTo(readMs); p.play() } }, 5_000)
+                    if (running) h.postDelayed({ if (running) { target = readMs; p.prepare(); p.seekTo(readMs); p.play() } }, 5_000)
                 }
             })
             p.setMediaItem(MediaItem.fromUri(url))
+            target = startMs
             p.seekTo(startMs)
             p.prepare(); p.play()
         } catch (e: Exception) { stalledReason = e.javaClass.simpleName }
@@ -165,7 +171,12 @@ class LiveSubtitles(
         override fun handleDiscontinuity() { carry = 0.0 }
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
             if (!running) { buffer.position(buffer.limit()); return true }
-            val ms = filmUs(presentationTimeUs) / 1000
+            var ms = filmUs(presentationTimeUs) / 1000
+            // First sound after a jump: line the stream's numbering up with where we jumped to.
+            val t = target
+            if (t >= 0) { target = -1; val raw = ms; fixMs = if (kotlin.math.abs(t - raw) > 3_000) t - raw else 0L
+                if (fixMs != 0L) onStatus("stream numbers its sound ${-fixMs / 1000}s off - corrected") }
+            ms += fixMs
             // Far enough ahead of you (or the writer is behind): wait - the player tries this buffer again shortly.
             if (ms > playheadMs() + AHEAD_MS || queue.size > 60) return false
             val frames = buffer.remaining() / (2 * channels)
