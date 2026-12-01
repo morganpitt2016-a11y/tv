@@ -268,7 +268,7 @@ class LiveSubtitles(
                     val start = baseMs + seg.start * 1000 / RATE
                     val end = start + seg.samples.size * 1000L / RATE
                     val s = rec.createStream()
-                    try { s.acceptWaveform(seg.samples, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start)?.let { made += OurSubtitles.Line(start, end + 300, it) } }
+                    try { s.acceptWaveform(seg.samples, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start)?.let { made += cards(it, start, end) } }
                     finally { s.release() }
                 }
                 if (made.isNotEmpty() && gen == generation) { this.made += made.size; onLines(made) }
@@ -278,15 +278,55 @@ class LiveSubtitles(
         finally { try { vad.release() } catch (_: Throwable) {} }
     }
 
+    /**
+     * A stretch of speech as proper subtitle cards: each at most two short lines (about 84 characters), broken at the
+     * ends of sentences where possible, and timed across the speech by how much of it each card says.
+     */
+    private fun cards(text: String, start: Long, end: Long): List<OurSubtitles.Line> {
+        val max = 84
+        val pieces = ArrayList<String>()
+        for (sentence in text.split(Regex("(?<=[.!?])\\s+"))) {
+            if (sentence.length <= max) { pieces += sentence; continue }
+            // A long sentence: break it into chunks of whole words.
+            val sb = StringBuilder()
+            for (w in sentence.split(' ')) {
+                if (sb.isNotEmpty() && sb.length + 1 + w.length > max) { pieces += sb.toString(); sb.clear() }
+                if (sb.isNotEmpty()) sb.append(' '); sb.append(w)
+            }
+            if (sb.isNotEmpty()) pieces += sb.toString()
+        }
+        // Short sentences share a card ("Is that right?" with the next) as long as it stays small.
+        val cards = ArrayList<String>()
+        for (p in pieces) {
+            val last = cards.lastOrNull()
+            if (last != null && last.length + 1 + p.length <= 60) cards[cards.size - 1] = "$last $p" else cards += p
+        }
+        val total = cards.sumOf { it.length }.coerceAtLeast(1)
+        val span = (end - start).coerceAtLeast(500)
+        val out = ArrayList<OurSubtitles.Line>()
+        var at = start; var said = 0
+        for ((i, c) in cards.withIndex()) {
+            said += c.length
+            val until = if (i == cards.size - 1) end + 300 else start + span * said / total
+            out += OurSubtitles.Line(at, until, wrap(c))
+            at = until
+        }
+        return out
+    }
+
+    /** Two lines of about 42 characters at most, as on TV. */
+    private fun wrap(t: String): String {
+        if (t.length <= 42) return t
+        val mid = t.length / 2
+        val cut = t.lastIndexOf(' ', mid).takeIf { it > 0 } ?: t.indexOf(' ', mid).takeIf { it > 0 } ?: return t
+        return t.substring(0, cut) + "\n" + t.substring(cut + 1)
+    }
+
     private fun clean(raw: String, durMs: Long): String? {
         val t = raw.trim().replace(Regex("\\s+"), " ")
         if (t.isEmpty()) return null
         val bare = t.lowercase().trim('.', ',', '!', '?', ' ')
         if (durMs < 1600 && bare in PHANTOM) return null
-        // Two lines of about 42 characters at most, as on TV.
-        if (t.length <= 42) return t
-        val mid = t.length / 2
-        val cut = t.lastIndexOf(' ', mid).takeIf { it > 0 } ?: t.indexOf(' ', mid).takeIf { it > 0 } ?: return t
-        return t.substring(0, cut) + "\n" + t.substring(cut + 1)
+        return t
     }
 }
