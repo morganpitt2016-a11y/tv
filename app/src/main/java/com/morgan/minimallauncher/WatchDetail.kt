@@ -146,7 +146,7 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
     val load: ((WatchCatalog.Detail?) -> Unit) -> Unit = if (pick != null) { cb -> cb(pick.detail) } else { cb -> WatchCatalog.detail(this, t, cb) }
     load { d ->
         detailNow = d
-        if (detail !== page || d == null) return@detail
+        if (detail !== page || d == null) return@load
         meta.text = AvBadges.withBadges(this, metaLine(t, d), t.name)
         people.text = listOfNotNull(
             d.cast.takeIf { it.isNotEmpty() }?.let { "Starring " + it.joinToString(", ") },
