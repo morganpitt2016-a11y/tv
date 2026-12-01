@@ -99,10 +99,12 @@ class LiveSubtitles(
     /** You skipped somewhere not yet read: start reading from [ms]. */
     /** Where we just asked the reader to go: some streams (MPEG-TS) number their sound from elsewhere after a jump. */
     @Volatile private var target: Long = -1
+    /** A jump asked for but not yet carried out by the player: armed once it clears out the old sound (flush). */
+    @Volatile private var pendingTarget: Long = -1
     @Volatile private var fixMs = 0L
 
     fun jumpTo(ms: Long) {
-        target = ms
+        pendingTarget = ms
         generation++
         coveredFromMs = ms
         queue.clear()
@@ -219,7 +221,12 @@ class LiveSubtitles(
         override fun disableTunneling() {}
         override fun setVolume(volume: Float) {}
         override fun pause() {}
-        override fun flush() { ended = false; carry = 0.0 }
+        override fun flush() {
+            ended = false; carry = 0.0
+            // The player has just thrown away the sound from before the jump: the next sound is from where we jumped to.
+            val p = pendingTarget
+            if (p >= 0) { pendingTarget = -1; target = p }
+        }
         override fun reset() { ended = false; carry = 0.0 }
     }
 
