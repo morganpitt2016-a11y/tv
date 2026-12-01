@@ -301,12 +301,16 @@ class ColourEngine(private val link: MagicHue.Sink, style: Int = 1) {
         val warm = best <= 1 || best == 17
         val coverK = (if (warm) ((cover - 0.15f) / 0.40f) else ((cover - 0.10f) / 0.35f)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
         if (cw > 0 && cw >= neutral * 0.2 && coverK > 0f) { richer(cr / cw, cg / cw, cb / cw); hsv[1] *= coverK }
-        else if (wsum > 0) { richer(wr / wsum, wg / wsum, wb / wsum); hsv[1] = min(hsv[1], 0.15f) }
+        // No strong colour: the scene's own cast, gently (a sunlit sandy wall gives a warm white, snow a cool one) - more
+        // of it in bright scenes; dark murky ones stay nearly neutral (boosting their faint tint painted rooms teal).
+        else if (wsum > 0) { richer(wr / wsum, wg / wsum, wb / wsum); hsv[1] = min(hsv[1] * 1.4f, if (bright > 0.35f) 0.45f else if (bright > 0.18f) 0.3f else 0.15f) }
         else { hsv[0] = 0f; hsv[1] = 0f; hsv[2] = 1f }
-        val neutralScene = hsv[1] <= 0.15f
+        // Only a truly grey scene takes the film's mood white - and only a little of it (a thriller's cool white made a
+        // sandy daylight scene light the ceiling lilac-blue).
+        val neutralScene = hsv[1] <= 0.06f
         var c = Color.HSVToColor(hsv)
         tr = Color.red(c).toFloat(); tg = Color.green(c).toFloat(); tb = Color.blue(c).toFloat()
-        if (neutralScene) { tr = tr * 0.5f + neutralTint[0] * 0.5f; tg = tg * 0.5f + neutralTint[1] * 0.5f; tb = tb * 0.5f + neutralTint[2] * 0.5f }
+        if (neutralScene) { tr = tr * 0.8f + neutralTint[0] * 0.2f; tg = tg * 0.8f + neutralTint[1] * 0.2f; tb = tb * 0.8f + neutralTint[2] * 0.2f }
 
         // A flashing light in the picture, however small (a few pixels of a police car's light bar is enough): it
         // takes the room - full colour, snapping instantly from red to blue - and holds through the dark between
