@@ -59,7 +59,7 @@ class LiveSubtitles(
                         mergedDecoder = File(d, "decoder_model_merged.ort").path,
                     ),
                     tokens = File(d, "tokens.txt").path,
-                    numThreads = 2,                       // two of the four cores: the picture comes first
+                    numThreads = 3,                       // three of the four cores (video is decoded by its own chip)
                     provider = "cpu",
                 ),
             )
@@ -233,7 +233,9 @@ class LiveSubtitles(
     // ---------- Writing it out ----------
 
     private fun work() {
-        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        // Normal priority: "background" squeezes it onto a sliver of the TV (it fell behind the film). The picture and
+        // sound run far higher (-10 to -16), so they still come first.
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
         val te = android.os.SystemClock.uptimeMillis()
         val rec = try { engine(app) } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
         onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s")
