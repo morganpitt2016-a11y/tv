@@ -43,6 +43,20 @@ jobs:
           keytool -genkeypair -keystore ~/signing/debug.keystore -storepass android -alias androiddebugkey \
             -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+      # Morgan's Subtitles: the speech engine (sherpa-onnx v2.0.1, Apache-2.0) and speech detector (Silero VAD, MIT),
+      # from sherpa-onnx's official GitHub releases, pinned and checked against their SHA-256 - the build stops if not.
+      # Only the 32-bit Android libraries (the TVs run 32-bit Android).
+      - name: Fetch speech engine (checksum-checked)
+        run: |
+          set -euo pipefail
+          curl -sSL --fail -o /tmp/sherpa.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-android.tar.bz2
+          echo "39003753ec293425ed56723ea9b972b98841a490af3311670c3060548d654330  /tmp/sherpa.tar.bz2" | sha256sum -c -
+          tar -xjf /tmp/sherpa.tar.bz2 -C /tmp ./jniLibs/armeabi-v7a/libonnxruntime.so ./jniLibs/armeabi-v7a/libsherpa-onnx-jni.so
+          mkdir -p app/src/main/jniLibs/armeabi-v7a app/src/main/assets
+          cp /tmp/jniLibs/armeabi-v7a/libonnxruntime.so /tmp/jniLibs/armeabi-v7a/libsherpa-onnx-jni.so app/src/main/jniLibs/armeabi-v7a/
+          curl -sSL --fail -o app/src/main/assets/silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
+          echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  app/src/main/assets/silero_vad.onnx" | sha256sum -c -
+
       - name: Build debug APKs
         run: |
           DEBUG_KEYSTORE=$HOME/signing/debug.keystore gradle assembleDebug > build.log 2>&1 || { tail -30 build.log; echo "----- compiler errors -----"; grep -E "^e: " build.log | head -80; exit 1; }

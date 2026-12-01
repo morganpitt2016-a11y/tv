@@ -1,0 +1,256 @@
+package com.morgan.minimallauncher
+
+import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.AuxEffectInfo
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.SileroVadModelConfig
+import com.k2fsa.sherpa.onnx.Vad
+import com.k2fsa.sherpa.onnx.VadModelConfig
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * Morgan's Subtitles, made live: while you watch, a second, silent copy of the film's sound is decoded up to ~90 s
+ * ahead of you; speech is found (Silero VAD) and written out (Moonshine), so the lines are ready before you reach them.
+ * Skip and it starts again from where you landed. Everything happens on the TV - no sound leaves it.
+ *
+ * [playheadMs] is read to keep the reader just ahead; [onLines] gets every new batch of lines (on a worker thread).
+ */
+class LiveSubtitles(
+    private val app: Context,
+    private val url: String,
+    startMs: Long,
+    private val playheadMs: () -> Long,
+    private val onLines: (List<OurSubtitles.Line>) -> Unit,
+) {
+    companion object {
+        private const val RATE = 16_000
+        private const val AHEAD_MS = 90_000L
+        @Volatile private var recognizer: OfflineRecognizer? = null
+
+        /** The recogniser is big (~150 MB in memory): made once, kept while films play, let go with [releaseEngine]. */
+        @Synchronized private fun engine(c: Context): OfflineRecognizer {
+            recognizer?.let { return it }
+            val d = SubtitleModel.dir(c)
+            val cfg = OfflineRecognizerConfig(
+                featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
+                modelConfig = OfflineModelConfig(
+                    moonshine = OfflineMoonshineModelConfig(
+                        encoder = File(d, "encoder_model.ort").path,
+                        mergedDecoder = File(d, "decoder_model_merged.ort").path,
+                    ),
+                    tokens = File(d, "tokens.txt").path,
+                    numThreads = 2,                       // two of the four cores: the picture comes first
+                    provider = "cpu",
+                ),
+            )
+            return OfflineRecognizer(null, cfg).also { recognizer = it }
+        }
+
+        @Synchronized fun releaseEngine() { try { recognizer?.release() } catch (_: Exception) {}; recognizer = null }
+
+        /** "You", "So", "Right": what small speech models write over music and sound effects. */
+        private val PHANTOM = setOf("you", "so", "right", "um", "uh", "hmm", "thank you", "thanks", "oh", "ah", "okay", "the", "i")
+    }
+
+    private val thread = HandlerThread("live-subs-reader").apply { start() }
+    private val h = Handler(thread.looper)
+    private var player: ExoPlayer? = null
+    private val queue = LinkedBlockingQueue<Pair<Long, FloatArray>>()       // (media time ms of the chunk, 16 kHz mono samples)
+    @Volatile private var running = true
+    /** Bumped on every jump, so speech from before the jump is thrown away. */
+    @Volatile private var generation = 0
+    @Volatile var readMs = startMs
+        private set
+    @Volatile var stalledReason: String? = null
+
+    private val worker = Thread({ work() }, "live-subs-asr").apply { priority = Thread.MIN_PRIORITY; isDaemon = true; start() }
+
+    init { h.post { open(startMs) } }
+
+    /** Where the current unbroken stretch of reading began (lines exist from here up to [readMs]). */
+    @Volatile var coveredFromMs = startMs
+        private set
+
+    /** You skipped somewhere not yet read: start reading from [ms]. */
+    fun jumpTo(ms: Long) {
+        generation++
+        coveredFromMs = ms
+        queue.clear()
+        readMs = ms
+        h.post { player?.seekTo(ms) }
+    }
+
+    fun stop() {
+        running = false
+        h.post { try { player?.release() } catch (_: Exception) {}; player = null; thread.quitSafely() }
+        worker.interrupt()
+    }
+
+    // ---------- Reading the sound ----------
+
+    private fun open(startMs: Long) {
+        try {
+            val factory = object : DefaultRenderersFactory(app) {
+                init { setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON) }
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink = Sink()
+            }
+            val p = ExoPlayer.Builder(app, factory).setLooper(thread.looper).setHandleAudioBecomingNoisy(false).build()
+            player = p
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            p.volume = 0f
+            p.addListener(object : Player.Listener {
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    stalledReason = error.errorCodeName
+                    // A dropped connection: try again from where it got to, a little later.
+                    if (running) h.postDelayed({ if (running) { p.prepare(); p.seekTo(readMs); p.play() } }, 5_000)
+                }
+            })
+            p.setMediaItem(MediaItem.fromUri(Xtream.resolved(url) ?: url))
+            p.seekTo(startMs)
+            p.prepare(); p.play()
+        } catch (e: Exception) { stalledReason = e.javaClass.simpleName }
+    }
+
+    /** A silent "speaker" that hands the sound over as 16 kHz mono, and holds back when it's far enough ahead. */
+    private inner class Sink : AudioSink {
+        private var listener: AudioSink.Listener? = null
+        private var rate = 48_000; private var channels = 2
+        private var lastUs = AudioSink.CURRENT_POSITION_NOT_SET.toLong(); private var endUs = 0L
+        private var ended = false; private var params = PlaybackParameters.DEFAULT; private var attrs: AudioAttributes? = null
+        private var carry = 0.0                // resampler position between buffers
+        override fun setListener(listener: AudioSink.Listener) { this.listener = listener }
+        override fun supportsFormat(format: Format) = getFormatSupport(format) != AudioSink.SINK_FORMAT_UNSUPPORTED
+        override fun getFormatSupport(format: Format) =
+            if (format.sampleMimeType == androidx.media3.common.MimeTypes.AUDIO_RAW && format.pcmEncoding == C.ENCODING_PCM_16BIT) AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
+            else AudioSink.SINK_FORMAT_UNSUPPORTED
+        override fun getCurrentPositionUs(sourceEnded: Boolean) = if (lastUs < 0) AudioSink.CURRENT_POSITION_NOT_SET.toLong() else endUs
+        override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+            rate = inputFormat.sampleRate.takeIf { it > 0 } ?: 48_000; channels = inputFormat.channelCount.coerceAtLeast(1); ended = false; carry = 0.0
+        }
+        override fun play() {}
+        override fun handleDiscontinuity() { carry = 0.0 }
+        override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+            if (!running) { buffer.position(buffer.limit()); return true }
+            val ms = presentationTimeUs / 1000
+            // Far enough ahead of you (or the writer is behind): wait - the player tries this buffer again shortly.
+            if (ms > playheadMs() + AHEAD_MS || queue.size > 60) return false
+            val frames = buffer.remaining() / (2 * channels)
+            if (frames > 0) {
+                val sb = buffer.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                // Down-mix to mono and resample (linear) to 16 kHz.
+                val step = rate.toDouble() / RATE
+                val outN = ((frames - carry) / step).toInt().coerceAtLeast(0)
+                val out = FloatArray(outN)
+                var pos = carry
+                for (i in 0 until outN) {
+                    val i0 = pos.toInt().coerceIn(0, frames - 1); val i1 = (i0 + 1).coerceAtMost(frames - 1); val f = (pos - i0).toFloat()
+                    var a = 0f; var b = 0f
+                    for (ch in 0 until channels) { a += sb.get(i0 * channels + ch); b += sb.get(i1 * channels + ch) }
+                    out[i] = ((a + (b - a) * f) / channels) / 32768f
+                    pos += step
+                }
+                carry = pos - frames
+                queue.offer(ms to out)
+                readMs = ms
+            }
+            lastUs = presentationTimeUs
+            endUs = presentationTimeUs + frames * 1_000_000L / rate
+            buffer.position(buffer.limit())
+            return true
+        }
+        override fun playToEndOfStream() { ended = true }
+        override fun isEnded() = ended
+        override fun hasPendingData() = false
+        override fun setPlaybackParameters(playbackParameters: PlaybackParameters) { params = playbackParameters }
+        override fun getPlaybackParameters() = params
+        override fun setSkipSilenceEnabled(skipSilenceEnabled: Boolean) {}
+        override fun getSkipSilenceEnabled() = false
+        override fun setAudioAttributes(audioAttributes: AudioAttributes) { attrs = audioAttributes }
+        override fun getAudioAttributes() = attrs
+        override fun setAudioSessionId(audioSessionId: Int) {}
+        override fun setAuxEffectInfo(auxEffectInfo: AuxEffectInfo) {}
+        override fun enableTunnelingV21() {}
+        override fun disableTunneling() {}
+        override fun setVolume(volume: Float) {}
+        override fun pause() {}
+        override fun flush() { ended = false; carry = 0.0 }
+        override fun reset() { ended = false; carry = 0.0 }
+    }
+
+    // ---------- Writing it out ----------
+
+    private fun work() {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        val rec = try { engine(app) } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}"; return }
+        val vad = try {
+            Vad(app.assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
+                model = "silero_vad.onnx", threshold = 0.5f, minSilenceDuration = 0.3f, minSpeechDuration = 0.25f, maxSpeechDuration = 6f),
+                sampleRate = RATE, numThreads = 1))
+        } catch (e: Throwable) { stalledReason = "vad: ${e.javaClass.simpleName}"; return }
+        var gen = generation
+        var baseMs = -1L                      // media time of the first sample since the last reset
+        var fed = 0L                          // samples given to the VAD since then
+        val window = 512
+        var pending = FloatArray(0)
+        try {
+            while (running) {
+                val item = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0) }
+                val (ms, samples) = item
+                // A gap in the sound (a jump the reader made by itself): start counting again from here.
+                val expect = if (baseMs < 0) -1L else baseMs + fed * 1000 / RATE
+                if (baseMs < 0 || kotlin.math.abs(ms - expect) > 1500) { vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0) }
+                var buf = if (pending.isEmpty()) samples else pending + samples
+                var off = 0
+                while (buf.size - off >= window) {
+                    vad.acceptWaveform(buf.copyOfRange(off, off + window)); off += window; fed += window
+                }
+                pending = if (off < buf.size) buf.copyOfRange(off, buf.size) else FloatArray(0)
+                val made = ArrayList<OurSubtitles.Line>()
+                while (!vad.empty()) {
+                    val seg = vad.front(); vad.pop()
+                    if (gen != generation) break
+                    val start = baseMs + seg.start * 1000 / RATE
+                    val end = start + seg.samples.size * 1000L / RATE
+                    val s = rec.createStream()
+                    try { s.acceptWaveform(seg.samples, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start)?.let { made += OurSubtitles.Line(start, end + 300, it) } }
+                    finally { s.release() }
+                }
+                if (made.isNotEmpty() && gen == generation) onLines(made)
+            }
+        } catch (_: InterruptedException) {
+        } catch (e: Throwable) { stalledReason = "asr: ${e.javaClass.simpleName}" }
+        finally { try { vad.release() } catch (_: Throwable) {} }
+    }
+
+    private fun clean(raw: String, durMs: Long): String? {
+        val t = raw.trim().replace(Regex("\\s+"), " ")
+        if (t.isEmpty()) return null
+        val bare = t.lowercase().trim('.', ',', '!', '?', ' ')
+        if (durMs < 1600 && bare in PHANTOM) return null
+        // Two lines of about 42 characters at most, as on TV.
+        if (t.length <= 42) return t
+        val mid = t.length / 2
+        val cut = t.lastIndexOf(' ', mid).takeIf { it > 0 } ?: t.indexOf(' ', mid).takeIf { it > 0 } ?: return t
+        return t.substring(0, cut) + "\n" + t.substring(cut + 1)
+    }
+}

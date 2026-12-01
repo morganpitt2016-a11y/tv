@@ -6,6 +6,11 @@ local.properties
 *.iml
 .DS_Store
 
+# Fetched by the build from sherpa-onnx's official release (checksum-checked), never committed
+app/src/main/jniLibs/armeabi-v7a/libonnxruntime.so
+app/src/main/jniLibs/armeabi-v7a/libsherpa-onnx-jni.so
+app/src/main/assets/silero_vad.onnx
+
 # Signing keys never go in the repo
 *.keystore
 *.jks

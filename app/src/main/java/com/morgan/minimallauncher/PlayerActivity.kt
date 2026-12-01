@@ -167,10 +167,15 @@ class PlayerActivity : Activity() {
     private var ourSubsOn = false
     private var ourOffset = 0L
     private var ourShown: OurSubtitles.Line? = null
+    /** Morgan's Subtitles being made as you watch (see [LiveSubtitles]), and the film's key for saving them. */
+    private var liveSubs: LiveSubtitles? = null
+    private var liveKey: String? = null
+    @Volatile private var playheadForSubs = 0L
     private val ourTick = object : Runnable {
         override fun run() {
             val lines = ourSubs ?: return
             val p = player ?: return
+            playheadForSubs = p.currentPosition
             val pos = p.currentPosition + ourOffset
             val now = lines.firstOrNull { pos in it.start..it.end }
             if (now !== ourShown) {
@@ -187,33 +192,83 @@ class PlayerActivity : Activity() {
         }
     }
 
-    /** The file has no subtitles: find ours (this TV, your library, then OpenSubtitles) - quietly, in the background. */
+    /**
+     * The file has no subtitles: Morgan's Subtitles. A film the TVs have already done comes straight from this TV or the
+     * shared library; otherwise - only when you've asked for subtitles - they're made live as you watch (see
+     * [LiveSubtitles]), and kept for next time once the whole film has been done.
+     */
     private fun fetchOurSubs(force: Boolean = false) {
         if (live || (!force && !Prefs.bool(this, "our_subs", true))) return
         val key = "$url|$curSeason|$curEpisode"
         if (ourSubsFor == key && !force) return
         ourSubsFor = key
+        val wanted = Prefs.string(this, ProfileManager.scope(this, "trk_t_${trackKey()}"))
+        val want = force || (wanted != null && wanted != "off")
         val name = seriesTitle ?: titleText
         val year = intent.getStringExtra(EXTRA_SUBTITLE)?.trim()?.toIntOrNull() ?: Regex("\\((19|20)\\d\\d\\)").find(titleText)?.value?.trim('(', ')')?.toIntOrNull() ?: 0
         val season = if (seriesTitle != null) curSeason else 0; val ep = if (seriesTitle != null) curEpisode else 0
         val u = url; val app = applicationContext
         Bg.run {
-            // The film's exact id (from the provider) and its running time, so subtitles can't be another film's.
+            OurSubtitles.clearOldDownloads(app)
+            // Filed under the film's exact id (from the provider) when there is one.
             val tmdb = try { Xtream.tmdbId(app, u, name, year, season > 0) } catch (e: Exception) { null }
-            var waited = 0
-            while (knownDurationMs <= 0 && waited < 15_000) { Thread.sleep(500); waited += 500 }
-            val lines = try { OurSubtitles.find(app, u, name, year, season, ep, tmdb = tmdb, durationMs = knownDurationMs) } catch (e: Exception) { null }
-            Diag.send(app, "player", "our subtitles for \"$name\"${if (season > 0) " S${season}E$ep" else ""}: ${if (lines != null) "${lines.size} lines, " else ""}${OurSubtitles.lastNote}")
-            runOnUiThread {
-                if (isDestroyed || ourSubsFor != key || lines == null) { if (force && lines == null) GlassUi.toast(this, "No subtitles found - ${OurSubtitles.lastNote}"); return@runOnUiThread }
-                ourSubs = lines; ourShown = null
-                val wanted = Prefs.string(this, ProfileManager.scope(this, "trk_t_${trackKey()}"))
-                ourSubsOn = force || (wanted != null && wanted != "off")
-                handler.removeCallbacks(ourTick); handler.post(ourTick)
-                if (force) GlassUi.toast(this, "Subtitles on")
+            val k = OurSubtitles.key(name, year, season, ep, tmdb)
+            val saved = try { OurSubtitles.findSaved(app, k) } catch (e: Exception) { null }
+            if (saved != null) {
+                Diag.send(app, "player", "Morgan's Subtitles for \"$name\"${if (season > 0) " S${season}E$ep" else ""}: ${saved.size} lines, already made")
+                runOnUiThread {
+                    if (isDestroyed || ourSubsFor != key) return@runOnUiThread
+                    ourSubs = saved; ourShown = null; ourSubsOn = want
+                    handler.removeCallbacks(ourTick); handler.post(ourTick)
+                    if (force) GlassUi.toast(this, "Subtitles on")
+                }
+                return@run
             }
+            if (!want) return@run                        // made only when you want them - it's work for the TV
+            if (!SubtitleModel.engineOk) { runOnUiThread { if (force) GlassUi.toast(this, "This TV can't make subtitles") }; return@run }
+            if (!SubtitleModel.ready(app)) {
+                runOnUiThread { GlassUi.toast(this, "Getting Morgan's Subtitles ready - first time only (about 100 MB)") }
+                val ok = SubtitleModel.ensure(app)
+                Diag.send(app, "player", "subtitle maker download: " + if (ok) "ready" else "failed - ${SubtitleModel.lastError}")
+                if (!ok) { runOnUiThread { GlassUi.toast(this, "Couldn't get the subtitle maker - ${SubtitleModel.lastError}") }; return@run }
+            }
+            runOnUiThread { if (!isDestroyed && ourSubsFor == key) startLiveSubs(k, force) }
         }
     }
+
+    private fun startLiveSubs(k: String, announce: Boolean) {
+        val p = player ?: return
+        stopLiveSubs(save = false)
+        liveKey = k
+        ourSubs = emptyList(); ourShown = null; ourSubsOn = true
+        playheadForSubs = p.currentPosition
+        val started = android.os.SystemClock.uptimeMillis()
+        var first = true
+        lateinit var me: LiveSubtitles
+        me = LiveSubtitles(applicationContext, url, p.currentPosition, { playheadForSubs }) { lines ->
+            runOnUiThread {
+                if (liveSubs !== me) return@runOnUiThread
+                ourSubs = (ourSubs.orEmpty() + lines).sortedBy { it.start }
+                if (first) { first = false; Diag.send(this, "player", "Morgan's Subtitles: first line made ${(android.os.SystemClock.uptimeMillis() - started) / 1000}s after starting") }
+            }
+        }
+        liveSubs = me
+        handler.removeCallbacks(ourTick); handler.post(ourTick)
+        if (announce) GlassUi.toast(this, "Morgan's Subtitles - made as you watch, ready in a few seconds")
+        Diag.send(this, "player", "Morgan's Subtitles: making them live for \"${seriesTitle ?: titleText}\" from ${p.currentPosition / 1000}s")
+    }
+
+    /** Stop making subtitles; the whole film done (start to end) is kept for next time and your other TVs. */
+    private fun stopLiveSubs(save: Boolean = true) {
+        val l = liveSubs ?: return
+        liveSubs = null
+        l.stop()
+        val k = liveKey; val lines = ourSubs.orEmpty(); val dur = knownDurationMs
+        val whole = l.coveredFromMs < 90_000 && dur > 0 && l.readMs >= dur - 180_000
+        Diag.send(this, "player", "Morgan's Subtitles stopped: ${lines.size} lines, read ${l.coveredFromMs / 1000}-${l.readMs / 1000}s of ${dur / 1000}s${l.stalledReason?.let { " ($it)" } ?: ""}${if (save && whole) " - saved" else ""}")
+        if (save && whole && k != null) { val app = applicationContext; Bg.run { OurSubtitles.store(app, k, lines) } }
+    }
+
     // Still watching?: late at night with nothing pressed for 90 minutes, check before fading out.
     private var lastKeyAt = android.os.SystemClock.uptimeMillis()
     private var sleepAsked = 0L
@@ -576,7 +631,7 @@ class PlayerActivity : Activity() {
                 }
                 autoSubtitles(tracks)
                 // A new film or episode: the last one's subtitles go.
-                if (ourSubs != null && ourSubsFor != "$url|$curSeason|$curEpisode") { ourSubs = null; ourShown = null; handler.removeCallbacks(ourTick); view.subtitleView?.setCues(emptyList()) }
+                if (ourSubs != null && ourSubsFor != "$url|$curSeason|$curEpisode") { stopLiveSubs(); ourSubs = null; ourShown = null; handler.removeCallbacks(ourTick); view.subtitleView?.setCues(emptyList()) }
                 if (!live && tracks.groups.none { it.type == C.TRACK_TYPE_TEXT }) fetchOurSubs()
                 val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
                 if (audio.isEmpty()) return
@@ -661,6 +716,10 @@ class PlayerActivity : Activity() {
                 }
                 skippingIntro = false
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) { startWatch?.let { handler.removeCallbacks(it) }; settleUntil = android.os.SystemClock.uptimeMillis() + 10_000L; lastSeekAt = android.os.SystemClock.uptimeMillis() }
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) liveSubs?.let { l ->
+                    val to = new.positionMs; playheadForSubs = to
+                    if (to < l.coveredFromMs || to > l.readMs + 5_000) l.jumpTo(to)
+                }
                 // Rewound into an ad break we just skipped (or skipped back into one): you want to watch it - leave it be.
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) recAnalysis?.ads?.forEachIndexed { i, ad ->
                     if (new.positionMs in ad[0]..ad[1] && (android.os.SystemClock.uptimeMillis() - skippedAt > 2500 || i != skippedIdx)) adsWatched += i
@@ -1073,6 +1132,7 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        stopLiveSubs()
         SoundEvents.listener = null; SoundEvents.tension = 0f; SoundEvents.rain = false
         colourSync?.stop(); colourSync = null
         room?.end(); room = null
@@ -1689,9 +1749,10 @@ class PlayerActivity : Activity() {
         val ours = type == C.TRACK_TYPE_TEXT && list.isEmpty()
         if (list.isEmpty() && !ours) d.message("Only one audio track.")
         if (ours) d.message(when {
-            ourSubs != null -> "The file has none, so these are Morgan's Subtitles - from your own subtitle library."
-            OurSubtitles.isSetUp(this) -> "The file has no subtitles. Find Morgan's Subtitles for it (free, then kept in your library for every TV)."
-            else -> "The file has no subtitles. To find some automatically, add a free OpenSubtitles account in Settings › Video and Audio."
+            liveSubs != null -> "The file has none, so these are Morgan's Subtitles - made on this TV from the film's own dialogue as you watch."
+            ourSubs != null -> "The file has none, so these are Morgan's Subtitles - made from the film's own dialogue and kept in your library."
+            SubtitleModel.engineOk -> "The file has no subtitles. Morgan's Subtitles can be made on this TV from the film's own dialogue, as you watch."
+            else -> "The file has no subtitles, and this TV can't make them."
         })
         if (type == C.TRACK_TYPE_TEXT) d.button("Off" + if (ours && !ourSubsOn) "  ✓" else "") {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
@@ -1702,7 +1763,7 @@ class PlayerActivity : Activity() {
             d.button("Morgan's Subtitles" + if (ourSubsOn) "  ✓" else "") { ourSubsOn = true; rememberTrack(C.TRACK_TYPE_TEXT, "en") }
             d.button("Subtitles Earlier (½ s)") { ourOffset += 500; ourShown = null; GlassUi.toast(this, "Subtitles ${fmtOffset()}") }
             d.button("Subtitles Later (½ s)") { ourOffset -= 500; ourShown = null; GlassUi.toast(this, "Subtitles ${fmtOffset()}") }
-        } else if (ours && OurSubtitles.isSetUp(this)) d.button("Find Subtitles", GlassDialog.Style.BOLD) { GlassUi.toast(this, "Looking for subtitles…"); fetchOurSubs(force = true) }
+        } else if (ours && SubtitleModel.engineOk) d.button("Morgan's Subtitles", GlassDialog.Style.BOLD) { rememberTrack(C.TRACK_TYPE_TEXT, "en"); fetchOurSubs(force = true) }
         for (c in list) d.button(c.label + if (c.group.isTrackSelected(c.index)) "  ✓" else "") {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(type, false)
@@ -2715,6 +2776,8 @@ class PlayerActivity : Activity() {
         thumbExec.shutdown()
         sleepHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacksAndMessages(null)
+        stopLiveSubs()
+        Bg.run { LiveSubtitles.releaseEngine() }         // ~150 MB back for the home screen
         super.onDestroy()
     }
 
