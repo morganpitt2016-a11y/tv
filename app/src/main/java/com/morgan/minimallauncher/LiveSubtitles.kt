@@ -73,6 +73,10 @@ class LiveSubtitles(
         @Synchronized private fun leave() { users = (users - 1).coerceAtLeast(0); if (users == 0 && releaseWanted) free() }
         private fun free() { try { recognizer?.release() } catch (_: Exception) {}; recognizer = null; releaseWanted = false }
 
+        /** The TV's voice control borrows the same engine (see [Ears]): hand it back with [returnEngine]. */
+        fun borrowEngine(c: Context): OfflineRecognizer = acquire(c)
+        fun returnEngine() = leave()
+
         /** The player has closed: let the recogniser go - straight away, or as soon as a worker still mid-sentence is done. */
         @Synchronized fun releaseEngine() { releaseWanted = true; if (users == 0) free() }
 

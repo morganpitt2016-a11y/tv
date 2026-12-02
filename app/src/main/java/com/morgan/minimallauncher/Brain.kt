@@ -86,9 +86,16 @@ object Brain {
         key = java.util.UUID.randomUUID().toString().replace("-", "")
         val log = File(c.cacheDir, "brain.log")
         val pb = ProcessBuilder(exe(c).path, "-m", modelFile(c).path, "--host", "127.0.0.1", "--port", port.toString(),
-            "--api-key", key, "-c", "2048", "-np", "1", "-t", "4", "--no-webui")
+            "--api-key", key, "-c", "1024", "-np", "1", "-t", "4", "-tb", "4", "--no-webui")
             .redirectErrorStream(true).redirectOutput(log)
-        try { proc = pb.start() } catch (e: Exception) { lastError = "couldn't start: ${e.message}"; return false }
+        // A program inherits the priority of the thread that starts it - started from a background thread it was put in
+        // Android's background group and crawled (30 s for an answer). Started at normal priority, it runs at full speed.
+        val was = android.os.Process.getThreadPriority(android.os.Process.myTid())
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
+            proc = pb.start()
+        } catch (e: Exception) { lastError = "couldn't start: ${e.message}"; return false }
+        finally { try { android.os.Process.setThreadPriority(was) } catch (_: Exception) {} }
         val t0 = now()
         while (now() - t0 < 30_000) {
             if (proc?.isAlive != true) { lastError = "stopped: " + log.readText().takeLast(300); proc = null; return false }

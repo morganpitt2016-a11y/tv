@@ -18,23 +18,69 @@ class VoiceActivity : AppCompatActivity() {
         @Volatile var listeningSince = 0L
     }
 
-    private val listen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (said.isNullOrBlank()) { finish(); return@registerForActivityResult }
-        act(said)
-    }
+    // Our own listening card (no Google): a glass card at the bottom with a live level bar and what it heard.
+    private lateinit var heading: android.widget.TextView
+    private lateinit var words: android.widget.TextView
+    private lateinit var level: android.view.View
+    private var ears: Ears? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        try {
-            listeningSince = android.os.SystemClock.uptimeMillis()
-            listen.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Try “Put BBC One on” or “Play Gladiator”"))
-        } catch (e: Exception) {
-            GlassUi.toast(this, "Voice isn’t available on this TV"); finish()
+        val c = this
+        val root = android.widget.FrameLayout(c)
+        val card = android.widget.LinearLayout(c).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            background = GlassUi.panel(c, 28f, 0xE6)
+            setPadding(GlassUi.dp(c, 32f), GlassUi.dp(c, 22f), GlassUi.dp(c, 32f), GlassUi.dp(c, 24f))
         }
+        heading = GlassUi.text(c, "Listening…", 22f, R.font.inter_semibold)
+        words = GlassUi.text(c, "Try “Lights warm”, “Put BBC One on” or “Play 12 Strong”", 16f, R.font.inter_regular, 0xB3FFFFFF.toInt())
+        level = android.view.View(c).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = GlassUi.dp(c, 3f).toFloat(); setColor(0xFFFFFFFF.toInt()) }; scaleX = 0.05f; pivotX = 0f }
+        card.addView(heading)
+        card.addView(level, android.widget.LinearLayout.LayoutParams(-1, GlassUi.dp(c, 6f)).apply { topMargin = GlassUi.dp(c, 12f) })
+        card.addView(words, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = GlassUi.dp(c, 12f) })
+        root.addView(card, android.widget.FrameLayout.LayoutParams(GlassUi.dp(c, 620f), -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = GlassUi.dp(c, 48f) })
+        setContentView(root)
+        if (androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 41)
+        } else startListening()
     }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) startListening()
+        else { GlassUi.toast(this, "Voice needs the microphone - allow it to talk to the TV"); finish() }
+    }
+
+    private fun startListening() {
+        val app = applicationContext
+        if (!SubtitleModel.ready(app)) {
+            heading.text = "Getting voice ready - first time only"
+            Bg.run { val ok = SubtitleModel.ensure(app); runOnUiThread { if (isDestroyed) return@runOnUiThread; if (ok) startListening() else { GlassUi.toast(this, "Couldn't get voice ready - ${SubtitleModel.lastError}"); finish() } } }
+            return
+        }
+        Bg.run { if (Brain.supported(app)) Brain.start(app) }          // the AI wakes while you speak
+        ears = Ears(app,
+            onLevel = { v -> runOnUiThread { level.animate().scaleX(0.05f + 0.95f * v).setDuration(80).start() } },
+            onState = { st -> runOnUiThread {
+                when (st) {
+                    "hearing" -> heading.text = "Listening…"
+                    "thinking" -> { heading.text = "Got it…"; level.animate().scaleX(0.05f).start() }
+                    "no-mic" -> { GlassUi.toast(this, "The remote's microphone isn't available"); finish() }
+                }
+            } },
+            onHeard = { said -> runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (said.isNullOrBlank()) { finish(); return@runOnUiThread }
+                heading.text = "“${said.trim().trimEnd('.')}”"
+                words.text = "…"
+                Diag.send(app, "voice", "heard: \"$said\"")
+                act(said)
+            } })
+        ears?.start()
+    }
+
+    override fun onDestroy() { ears?.stop(); super.onDestroy() }
 
     private fun act(raw: String) {
         val s = raw.lowercase().trim().trimEnd('.', '!', '?')
