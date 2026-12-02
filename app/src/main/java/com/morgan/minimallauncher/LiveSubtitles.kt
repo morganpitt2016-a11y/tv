@@ -262,7 +262,7 @@ class LiveSubtitles(
     private fun workWith(rec: OfflineRecognizer) {
         val vad = try {
             Vad(app.assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
-                model = "silero_vad.onnx", threshold = 0.6f, minSilenceDuration = 0.3f, minSpeechDuration = 0.35f, maxSpeechDuration = 6f),
+                model = "silero_vad.onnx", threshold = 0.5f, minSilenceDuration = 0.25f, minSpeechDuration = 0.25f, maxSpeechDuration = 8f),
                 sampleRate = RATE, numThreads = 1))
         } catch (e: Throwable) { stalledReason = "vad: ${e.javaClass.simpleName}: ${e.message}"; return }
         var gen = generation
@@ -270,8 +270,29 @@ class LiveSubtitles(
         var fed = 0L                          // samples given to the VAD since then
         val window = 512
         var pending = FloatArray(0)
-        // Speech lives roughly between 100 Hz and 5 kHz: take out helicopter and explosion rumble below, hiss above.
-        val highPass = Biquad.highPass(100.0); val lowPass = Biquad.lowPass(5000.0)
+        // Take out only the deep rumble (helicopters, explosions) below the voice - consonants (s, f, th) live up high
+        // and must stay, so nothing is cut at the top.
+        val highPass = Biquad.highPass(80.0)
+        // The sound since the last reset (the most recent ~40 s), so each stretch of speech can be heard with a little
+        // either side of it, and stretches close together can be heard as one sentence.
+        val ring = FloatArray(40 * RATE)                 // circular: sample n (since reset) lives at n % size
+        var gS = -1L; var gE = -1L                       // the stretch waiting to be written out (samples since reset)
+        val pad = RATE / 4                               // a quarter of a second either side: no clipped words
+        fun audio(from: Long, to: Long): FloatArray {
+            val a = maxOf(from, fed - ring.size + 1, 0L); val b = minOf(to, fed)
+            if (b <= a) return FloatArray(0)
+            return FloatArray((b - a).toInt()) { ring[((a + it) % ring.size).toInt()] }
+        }
+        fun write(out: MutableList<OurSubtitles.Line>) {
+            if (gS < 0) return
+            val from = (gS - pad).coerceAtLeast(0L); val to = minOf(gE + pad, fed)
+            val start = baseMs + gS * 1000 / RATE; val end = baseMs + gE * 1000 / RATE
+            gS = -1; gE = -1
+            val clip = audio(from, to); if (clip.size < RATE / 5) return
+            val s = rec.createStream()
+            try { s.acceptWaveform(clip, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start)?.let { out += cards(it, start, end) } }
+            finally { s.release() }
+        }
         var lastReport = android.os.SystemClock.uptimeMillis()
         var segs = 0
         try {
@@ -281,29 +302,35 @@ class LiveSubtitles(
                     onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines")
                 }
                 val item = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
-                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); lowPass.reset() }
+                val made = ArrayList<OurSubtitles.Line>()
+                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); gS = -1; gE = -1 }
                 val (ms, raw) = item
-                val samples = lowPass.run(highPass.run(raw))
-                // A gap in the sound (a jump the reader made by itself): start counting again from here.
+                val samples = highPass.run(raw)
+                // A gap in the sound (a jump the reader made by itself): finish what was waiting, start counting again.
                 val expect = if (baseMs < 0) -1L else baseMs + fed * 1000 / RATE
-                if (baseMs < 0 || kotlin.math.abs(ms - expect) > 1500) { vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0) }
+                if (baseMs < 0 || kotlin.math.abs(ms - expect) > 1500) {
+                    write(made)
+                    vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0)
+                }
                 var buf = if (pending.isEmpty()) samples else pending + samples
                 var off = 0
                 while (buf.size - off >= window) {
-                    vad.acceptWaveform(buf.copyOfRange(off, off + window)); off += window; fed += window
+                    val w = buf.copyOfRange(off, off + window)
+                    for (k in 0 until window) ring[((fed + k) % ring.size).toInt()] = w[k]
+                    vad.acceptWaveform(w); off += window; fed += window
                 }
                 pending = if (off < buf.size) buf.copyOfRange(off, buf.size) else FloatArray(0)
-                val made = ArrayList<OurSubtitles.Line>()
                 while (!vad.empty()) {
                     val seg = vad.front(); vad.pop()
                     if (gen != generation) break
                     segs++
-                    val start = baseMs + seg.start * 1000 / RATE
-                    val end = start + seg.samples.size * 1000L / RATE
-                    val s = rec.createStream()
-                    try { s.acceptWaveform(seg.samples, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start)?.let { made += cards(it, start, end) } }
-                    finally { s.release() }
+                    val s0 = seg.start.toLong(); val e0 = s0 + seg.samples.size
+                    // Close to the last stretch (a breath, not a new scene) and still sentence-sized: hear them as one.
+                    if (gS >= 0 && s0 - gE < RATE * 7 / 10 && e0 - gS < RATE * 12) gE = e0
+                    else { write(made); gS = s0; gE = e0 }
                 }
+                // Nothing more said for a second and a half: write the waiting stretch out.
+                if (gS >= 0 && fed - gE > RATE * 3 / 2) write(made)
                 if (made.isNotEmpty() && gen == generation) { this.made += made.size; onLines(made) }
             }
         } catch (_: InterruptedException) {
