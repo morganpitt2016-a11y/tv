@@ -168,12 +168,24 @@
             android:launchMode="singleTask"
             android:theme="@style/Theme.MinimalLauncher.Overlay" />
 
+        <!-- The remote's black button: with Google Assistant off it arrives as Search, and Android opens the TV's
+             search screen - which is this. (Only opens the listening card; nothing else can be done through it.) -->
         <activity
             android:name=".VoiceActivity"
-            android:exported="false"
+            android:exported="true"
             android:excludeFromRecents="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.MinimalLauncher.Overlay" />
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.MinimalLauncher.Overlay">
+            <intent-filter>
+                <action android:name="android.search.action.GLOBAL_SEARCH" />
+                <action android:name="android.intent.action.ASSIST" />
+                <action android:name="android.intent.action.VOICE_ASSIST" />
+                <action android:name="android.intent.action.SEARCH_LONG_PRESS" />
+                <action android:name="android.speech.action.WEB_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".ReminderActivity"
