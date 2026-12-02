@@ -13,6 +13,11 @@ import androidx.appcompat.app.AppCompatActivity
  *   "TV guide" · "Sport" · "Settings" · anything else searches.
  */
 class VoiceActivity : AppCompatActivity() {
+    companion object {
+        /** When we last asked Google's recogniser to listen (its panel opening then is ours, not the Assistant button). */
+        @Volatile var listeningSince = 0L
+    }
+
     private val listen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (said.isNullOrBlank()) { finish(); return@registerForActivityResult }
@@ -22,6 +27,7 @@ class VoiceActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
+            listeningSince = android.os.SystemClock.uptimeMillis()
             listen.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_PROMPT, "Try “Put BBC One on” or “Play Gladiator”"))

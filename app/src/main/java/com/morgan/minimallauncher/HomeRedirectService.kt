@@ -75,14 +75,33 @@ class HomeRedirectService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        if (!AutoLaunch.isEnabled(this)) return
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString().orEmpty()
+        // The remote's black Assistant button goes straight to Google (it never arrives as a key press), so when
+        // Google Assistant's panel opens, ours takes its place - unless our own listener just asked Google to hear
+        // you (it uses Google's speech recogniser), or voice has been switched back to Google in Settings.
+        if (pkg == ASSISTANT && Prefs.bool(this, "voice_launcher", true) && !(TiviTuner.busy || TiviTuner.covering) &&
+            android.os.SystemClock.uptimeMillis() - VoiceActivity.listeningSince > 20_000) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastAssistantTakeover > 3000) {
+                lastAssistantTakeover = now
+                Diag.send(this, "voice", "Assistant button: ${cls.substringAfterLast('.')} → our voice")
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    try { startActivity(Intent(this, VoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                }, 250)
+            }
+            return
+        }
+        if (!AutoLaunch.isEnabled(this)) return
         RedirectDiag.seen(this, "$pkg/${cls.substringAfterLast('.')}")
         if (detector?.isHomeScreen(pkg, cls) == true) openLauncher()
     }
 
     override fun onInterrupt() = Unit
+
+    private var lastAssistantTakeover = 0L
+    private val ASSISTANT = "com.google.android.katniss"
 
     /**
      * Back while watching a channel that Live TV opened in TiviMate: go back to
