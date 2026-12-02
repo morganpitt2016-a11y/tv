@@ -200,9 +200,18 @@ class LiveSubtitles(
                 var pos = carry
                 for (i in 0 until outN) {
                     val i0 = pos.toInt().coerceIn(0, frames - 1); val i1 = (i0 + 1).coerceAtMost(frames - 1); val f = (pos - i0).toFloat()
-                    var a = 0f; var b = 0f
-                    for (ch in 0 until channels) { a += sb.get(i0 * channels + ch); b += sb.get(i1 * channels + ch) }
-                    out[i] = ((a + (b - a) * f) / channels) / 32768f
+                    var a: Float; var b: Float
+                    if (channels >= 6) {
+                        // 5.1 / 7.1: the dialogue is in the centre speaker (third channel) - listen mostly to that, not the
+                        // music and explosions in the others.
+                        a = sb.get(i0 * channels + 2) * 0.85f + (sb.get(i0 * channels) + sb.get(i0 * channels + 1)) * 0.075f
+                        b = sb.get(i1 * channels + 2) * 0.85f + (sb.get(i1 * channels) + sb.get(i1 * channels + 1)) * 0.075f
+                    } else {
+                        a = 0f; b = 0f
+                        for (ch in 0 until channels) { a += sb.get(i0 * channels + ch); b += sb.get(i1 * channels + ch) }
+                        a /= channels; b /= channels
+                    }
+                    out[i] = (a + (b - a) * f) / 32768f
                     pos += step
                 }
                 carry = pos - frames
@@ -253,7 +262,7 @@ class LiveSubtitles(
     private fun workWith(rec: OfflineRecognizer) {
         val vad = try {
             Vad(app.assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
-                model = "silero_vad.onnx", threshold = 0.5f, minSilenceDuration = 0.3f, minSpeechDuration = 0.25f, maxSpeechDuration = 6f),
+                model = "silero_vad.onnx", threshold = 0.6f, minSilenceDuration = 0.3f, minSpeechDuration = 0.35f, maxSpeechDuration = 6f),
                 sampleRate = RATE, numThreads = 1))
         } catch (e: Throwable) { stalledReason = "vad: ${e.javaClass.simpleName}: ${e.message}"; return }
         var gen = generation
@@ -261,6 +270,8 @@ class LiveSubtitles(
         var fed = 0L                          // samples given to the VAD since then
         val window = 512
         var pending = FloatArray(0)
+        // Speech lives roughly between 100 Hz and 5 kHz: take out helicopter and explosion rumble below, hiss above.
+        val highPass = Biquad.highPass(100.0); val lowPass = Biquad.lowPass(5000.0)
         var lastReport = android.os.SystemClock.uptimeMillis()
         var segs = 0
         try {
@@ -270,8 +281,9 @@ class LiveSubtitles(
                     onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines")
                 }
                 val item = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
-                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0) }
-                val (ms, samples) = item
+                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); lowPass.reset() }
+                val (ms, raw) = item
+                val samples = lowPass.run(highPass.run(raw))
                 // A gap in the sound (a jump the reader made by itself): start counting again from here.
                 val expect = if (baseMs < 0) -1L else baseMs + fed * 1000 / RATE
                 if (baseMs < 0 || kotlin.math.abs(ms - expect) > 1500) { vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0) }
@@ -348,6 +360,62 @@ class LiveSubtitles(
         if (t.isEmpty()) return null
         val bare = t.lowercase().trim('.', ',', '!', '?', ' ')
         if (durMs < 1600 && bare in PHANTOM) return null
-        return t
+        // Over noise, speech models make sentences up: the same words over and over, or far more words than the
+        // stretch of sound could hold (nobody says more than ~5 words a second).
+        val words = t.split(' ')
+        if (durMs > 0 && words.size > 3 && words.size * 1000f / durMs > 5.5f) return null
+        val tidy = dedupeRepeats(words)
+        if (tidy.size < words.size / 2 && words.size > 6) return null
+        return tidy.joinToString(" ")
+    }
+
+    /** "go go go go go" → "go go go"; a phrase said three times or more → once. */
+    private fun dedupeRepeats(w: List<String>): List<String> {
+        val out = ArrayList<String>()
+        for (x in w) {
+            val k = x.lowercase().trim('.', ',', '!', '?')
+            if (out.size >= 2 && out.takeLast(2).all { it.lowercase().trim('.', ',', '!', '?') == k }) continue
+            out += x
+        }
+        for (n in 2..5) {
+            var i = 0
+            while (i + 3 * n <= out.size) {
+                val a = out.subList(i, i + n).joinToString(" ").lowercase()
+                if (out.subList(i + n, i + 2 * n).joinToString(" ").lowercase() == a && out.subList(i + 2 * n, i + 3 * n).joinToString(" ").lowercase() == a) {
+                    var j = i + n
+                    while (j + n <= out.size && out.subList(j, j + n).joinToString(" ").lowercase() == a) j += n
+                    repeat(j - (i + n)) { out.removeAt(i + n) }
+                } else i++
+            }
+        }
+        return out
+    }
+}
+
+/** A simple second-order filter for 16 kHz sound (high-pass or low-pass), carrying its state between chunks. */
+private class Biquad(private val b0: Double, private val b1: Double, private val b2: Double, private val a1: Double, private val a2: Double) {
+    private var x1 = 0.0; private var x2 = 0.0; private var y1 = 0.0; private var y2 = 0.0
+    fun reset() { x1 = 0.0; x2 = 0.0; y1 = 0.0; y2 = 0.0 }
+    fun run(input: FloatArray): FloatArray {
+        val out = FloatArray(input.size)
+        for (i in input.indices) {
+            val x = input[i].toDouble()
+            val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = x; y2 = y1; y1 = y
+            out[i] = y.toFloat()
+        }
+        return out
+    }
+    companion object {
+        private const val FS = 16_000.0
+        private const val Q = 0.7071
+        fun highPass(f: Double): Biquad {
+            val w = 2 * Math.PI * f / FS; val al = Math.sin(w) / (2 * Q); val c = Math.cos(w); val a0 = 1 + al
+            return Biquad((1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0)
+        }
+        fun lowPass(f: Double): Biquad {
+            val w = 2 * Math.PI * f / FS; val al = Math.sin(w) / (2 * Q); val c = Math.cos(w); val a0 = 1 + al
+            return Biquad((1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, -2 * c / a0, (1 - al) / a0)
+        }
     }
 }

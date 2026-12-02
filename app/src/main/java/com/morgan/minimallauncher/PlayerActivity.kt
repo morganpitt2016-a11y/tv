@@ -2893,6 +2893,16 @@ class PlayerActivity : Activity() {
     companion object {
         /** The player on screen now (for the iPhone remote's Now Playing). */
         @Volatile var onScreen: java.lang.ref.WeakReference<PlayerActivity>? = null
+
+        /** For the TV's log: the subtitles around where you are (what was shown, and what's coming), to check them. */
+        fun subsReport(): String = onScreen?.get()?.let { a ->
+            val pos = a.player?.currentPosition ?: 0L
+            fun t(ms: Long) = "%d:%02d:%02d".format(ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60)
+            val lines = a.ourSubs.orEmpty()
+            val near = lines.filter { it.start in (pos - 600_000)..(pos + 60_000) }
+            "\"${a.titleText}\" at ${t(pos)} · ${lines.size} lines · ${if (a.liveSubs != null) "being made live" else "not being made"}\n" +
+                near.joinToString("\n") { "${t(it.start)} ${it.text.replace('\n', ' ')}" }
+        } ?: "(no film open)"
         /** True while this recording file is open in the player. */
         fun isPlayingFile(path: String): Boolean = onScreen?.get()?.let { a ->
             !a.isFinishing && a.url.startsWith("file:") && android.net.Uri.parse(a.url).path == path
