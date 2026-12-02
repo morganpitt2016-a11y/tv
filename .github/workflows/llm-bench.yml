@@ -21,27 +21,26 @@ jobs:
           echo "commit $got"
           test "$got" = "$LLAMA_COMMIT"
 
-      - name: Build for armeabi-v7a (plain and tuned for Cortex-A55)
+      - name: Build (32-bit plain, and self-contained 64-bit tuned for Cortex-A55)
         run: |
           NDK="$ANDROID_NDK_LATEST_HOME"
           echo "NDK: $NDK"
           build() {
-            name=$1; flags=$2
+            name=$1; abi=$2; flags=$3; link=$4
             cmake -S llama.cpp -B "out-$name" -G Ninja \
               -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-              -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-28 -DANDROID_ARM_NEON=ON \
+              -DANDROID_ABI=$abi -DANDROID_PLATFORM=android-28 -DANDROID_ARM_NEON=ON \
               -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-              -DGGML_NATIVE=OFF -DGGML_LLAMAFILE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_SERVER=OFF \
-              -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
+              -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_SERVER=OFF $5 \
+              -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DCMAKE_EXE_LINKER_FLAGS="$link"
             cmake --build "out-$name" --target llama-bench llama-simple -j "$(nproc)"
             mkdir -p "dist/$name"
             cp "out-$name"/bin/llama-bench "out-$name"/bin/llama-simple "dist/$name/"
+            file "dist/$name/llama-bench"
           }
-          build plain ""
-          # ARMv8 in 32-bit mode already has vcvtnq_s32_f32; ggml's stand-in for older chips clashes with it.
-          perl -0pi -e 's/(inline static int32x4_t vcvtnq_s32_f32\(float32x4_t v\) \{.*?return res;\n\})/#if __ARM_ARCH < 8\n$1\n#endif/s' llama.cpp/ggml/src/ggml-cpu/ggml-cpu-impl.h
-          grep -n -B1 "inline static int32x4_t vcvtnq_s32_f32" llama.cpp/ggml/src/ggml-cpu/ggml-cpu-impl.h
-          build a55 "-march=armv8.2-a+dotprod -mfpu=neon-fp-armv8"
+          build plain armeabi-v7a "" "" -DGGML_LLAMAFILE=OFF
+          # The TV's kernel is 64-bit even though its apps are 32-bit: a static 64-bit program needs no 64-bit libraries.
+          build arm64 arm64-v8a "-march=armv8.2-a+dotprod" "-static"
           ls -la dist/*
           sha256sum dist/*/*
 
