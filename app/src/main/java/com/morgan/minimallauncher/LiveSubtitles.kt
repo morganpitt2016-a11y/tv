@@ -109,7 +109,9 @@ class LiveSubtitles(
     @Volatile private var pendingTarget: Long = -1
     @Volatile private var fixMs = 0L
 
-    private val worker = Thread({ work() }, "live-subs-asr").apply { priority = Thread.MIN_PRIORITY; isDaemon = true; start() }
+    // Started from the main thread and left at its priority, so it (and the speech engine's own threads, which it
+    // creates) keep all of the TV's cores - lowering a thread's priority on Android also moves it onto 1-2 cores.
+    private val worker = Thread({ work() }, "live-subs-asr").apply { isDaemon = true; start() }
 
     init { h.post { open(startMs) } }
 
@@ -255,9 +257,6 @@ class LiveSubtitles(
     // ---------- Writing it out ----------
 
     private fun work() {
-        // Normal priority: "background" squeezes it onto a sliver of the TV (it fell behind the film). The picture and
-        // sound run far higher (-10 to -16), so they still come first.
-        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
         val te = android.os.SystemClock.uptimeMillis()
         val rec = try { acquire(app).also { onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s") } } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
         try { workWith(rec) } finally { leave() }

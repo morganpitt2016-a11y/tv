@@ -85,17 +85,24 @@ object Brain {
         port = java.net.ServerSocket(0).use { it.localPort }
         key = java.util.UUID.randomUUID().toString().replace("-", "")
         val log = File(c.cacheDir, "brain.log")
-        val pb = ProcessBuilder(exe(c).path, "-m", modelFile(c).path, "--host", "127.0.0.1", "--port", port.toString(),
-            "--api-key", key, "-c", "1024", "-np", "1", "-t", "4", "-tb", "4", "--no-webui")
-            .redirectErrorStream(true).redirectOutput(log)
-        // A program inherits the priority of the thread that starts it - started from a background thread it was put in
-        // Android's background group and crawled (30 s for an answer). Started at normal priority, it runs at full speed.
-        val was = android.os.Process.getThreadPriority(android.os.Process.myTid())
-        try {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
-            proc = pb.start()
-        } catch (e: Exception) { lastError = "couldn't start: ${e.message}"; return false }
-        finally { try { android.os.Process.setThreadPriority(was) } catch (_: Exception) {} }
+        // Android keeps each thread in a group of cores: an idle app's helpers get 1-2 of the TV's 4, and a program
+        // stays in the group of the thread that started it. So it's started from the app's main thread (all 4 cores
+        // while you're using the TV), with as many workers as cores it actually has - 4 workers on 2 cores crawl.
+        val started = java.util.concurrent.CountDownLatch(1)
+        var threads = 2
+        val spawn = Runnable {
+            try {
+                threads = cores().coerceIn(1, 4)
+                proc = ProcessBuilder(exe(c).path, "-m", modelFile(c).path, "--host", "127.0.0.1", "--port", port.toString(),
+                    "--api-key", key, "-c", "1024", "-np", "1", "-t", threads.toString(), "-tb", threads.toString(), "--no-webui")
+                    .redirectErrorStream(true).redirectOutput(log).start()
+            } catch (e: Exception) { lastError = "couldn't start: ${e.message}" }
+            finally { started.countDown() }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) spawn.run() else main.post(spawn)
+        started.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        if (proc == null) return false
+        startedWith = threads
         val t0 = now()
         while (now() - t0 < 30_000) {
             if (proc?.isAlive != true) { lastError = "stopped: " + log.readText().takeLast(300); proc = null; return false }
@@ -104,6 +111,16 @@ object Brain {
         }
         lastError = "too slow to start"; stop(); return false
     }
+
+    /** Cores the calling thread may use (its group), e.g. "0-3" → 4. */
+    private fun cores(): Int = try {
+        val list = File("/proc/self/task/${android.os.Process.myTid()}/status").readLines().first { it.startsWith("Cpus_allowed_list") }.substringAfter(':').trim()
+        list.split(',').sumOf { r -> r.split('-').let { if (it.size == 2) it[1].trim().toInt() - it[0].trim().toInt() + 1 else 1 } }
+    } catch (_: Exception) { 2 }
+
+    /** How many workers it was started with (for the log). */
+    @Volatile var startedWith = 0
+        private set
 
     /** Stop it (films need the memory). */
     @Synchronized fun stop() { try { proc?.destroy() } catch (_: Exception) {}; proc = null }
@@ -153,7 +170,7 @@ object Brain {
         sb.append("program: ${exe(c).exists()} (${exe(c).length() / 1_000_000} MB) · arch ${System.getProperty("os.arch")} · supported ${supported(c)}\n")
         val t0 = now()
         if (!start(c)) return sb.append("start failed: $lastError").toString()
-        sb.append("started in ${(now() - t0) / 1000.0}s\n")
+        sb.append("started in ${(now() - t0) / 1000.0}s on $startedWith cores\n")
         val t1 = now()
         val plain = ask(c, "Answer in a few words.", "What colour is the sky?", null, 20, 120_000)
         sb.append("plain answer in ${(now() - t1) / 1000.0}s: $plain\n")
