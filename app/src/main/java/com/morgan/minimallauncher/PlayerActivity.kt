@@ -525,6 +525,7 @@ class PlayerActivity : Activity() {
         watching = true
         // Wake the soundbar while the stream loads, so it has locked on before the sound starts (PCM modes only).
         SoundbarWake.hold(this, "player")
+        Bg.run { Brain.stop() }          // the TV's AI gives its memory back while a film plays
         start(url, resume = !live && !intent.getBooleanExtra(EXTRA_FROM_START, false))
         handler.removeCallbacks(progressTick); handler.postDelayed(progressTick, 1000)
         // Morgan's Subtitles were being made when something covered the player (Control Centre, Lights): carry on.

@@ -48,6 +48,11 @@ android {
         noCompress 'onnx'            // the speech detector is read straight from the app
     }
     packaging {
+        // Native files are unpacked on install, so the brain (libtvbrain.so - a program, not a library) can be run.
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/libtvbrain.so']
+        }
         resources {
             excludes += [
                 'META-INF/versions/9/module-info.class',

@@ -57,6 +57,35 @@ jobs:
           curl -sSL --fail -o app/src/main/assets/silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
           echo "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6  app/src/main/assets/silero_vad.onnx" | sha256sum -c -
 
+      # The TV's own AI ("the brain"): llama.cpp (MIT) built from its official source at a pinned commit, as one
+      # self-contained 64-bit program - the TV's kernel is 64-bit even though its apps are 32-bit, and 64-bit is 7-20x
+      # faster here. The app starts it as a separate process. Built once per pinned commit, then reused from the cache.
+      - name: Restore the brain (cached build)
+        id: brain
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs/armeabi-v7a/libtvbrain.so
+          key: tvbrain-ef3848f9d7d4cf7b6b2abfc3b4c960b55d6d9e91-v1
+
+      - name: Build the brain (llama.cpp b12445, pinned commit)
+        if: steps.brain.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch b12445 https://github.com/ggml-org/llama.cpp /tmp/llama.cpp
+          test "$(git -C /tmp/llama.cpp rev-parse HEAD)" = "ef3848f9d7d4cf7b6b2abfc3b4c960b55d6d9e91"
+          NDK="$ANDROID_NDK_LATEST_HOME"
+          cmake -S /tmp/llama.cpp -B /tmp/brain -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF \
+            -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF \
+            -DCMAKE_C_FLAGS="-march=armv8.2-a+dotprod" -DCMAKE_CXX_FLAGS="-march=armv8.2-a+dotprod" -DCMAKE_EXE_LINKER_FLAGS="-static"
+          cmake --build /tmp/brain --target llama-server -j "$(nproc)"
+          mkdir -p app/src/main/jniLibs/armeabi-v7a
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o app/src/main/jniLibs/armeabi-v7a/libtvbrain.so /tmp/brain/bin/llama-server
+          file app/src/main/jniLibs/armeabi-v7a/libtvbrain.so
+          ls -la app/src/main/jniLibs/armeabi-v7a/libtvbrain.so
+          sha256sum app/src/main/jniLibs/armeabi-v7a/libtvbrain.so
+
       - name: Build debug APKs
         run: |
           DEBUG_KEYSTORE=$HOME/signing/debug.keystore gradle assembleDebug > build.log 2>&1 || { tail -30 build.log; echo "----- compiler errors -----"; grep -E "^e: " build.log | head -80; exit 1; }

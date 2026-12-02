@@ -127,6 +127,7 @@ object Diag {
             cmd == "tunelog" -> send(app, "tunelog", TiviTuner.logText())
             cmd == "perf" -> send(app, "perf", Perf.text())
             cmd == "subs" -> send(app, "subs", onMain { PlayerActivity.subsReport() })
+            cmd == "brain" -> thread(isDaemon = true) { send(app, "brain", try { Brain.selfTest(app) } catch (e: Throwable) { "brain test crashed: ${e.javaClass.simpleName}: ${e.message}" }) }
             cmd == "screen" -> send(app, "screen", onMain { TiviTuner.tiviScreen() })
             cmd == "speedtest" -> main.post { Perf.runSpeedTest(app) { send(app, "speedtest", it) } }
             cmd == "xtream_from_guide" -> send(app, "xtream", try { "Signed in from the guide link: " + Xtream.signInFromGuideLink(app) } catch (e: Exception) { "Couldn't sign in from the guide link: ${e.message}" })
