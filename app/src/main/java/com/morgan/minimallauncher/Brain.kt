@@ -120,7 +120,7 @@ object Brain {
      * Ask it something (blocking - off the main thread). With [schema], the answer is forced into that JSON shape -
      * the engine won't let it write anything else. Null if it couldn't answer.
      */
-    fun ask(c: Context, system: String, user: String, schema: JSONObject? = null, maxTokens: Int = 80): String? {
+    fun ask(c: Context, system: String, user: String, schema: JSONObject? = null, maxTokens: Int = 80, timeoutMs: Int = 30_000): String? {
         if (!start(c)) return null
         lastUsed = now()
         return try {
@@ -131,7 +131,7 @@ object Brain {
             if (schema != null) body.put("response_format", JSONObject().put("type", "json_schema")
                 .put("json_schema", JSONObject().put("name", "reply").put("schema", schema)))
             val conn = URL("http://127.0.0.1:$port/v1/chat/completions").openConnection() as HttpURLConnection
-            conn.connectTimeout = 2000; conn.readTimeout = 30_000; conn.requestMethod = "POST"; conn.doOutput = true
+            conn.connectTimeout = 2000; conn.readTimeout = timeoutMs; conn.requestMethod = "POST"; conn.doOutput = true
             conn.setRequestProperty("Authorization", "Bearer $key"); conn.setRequestProperty("Content-Type", "application/json")
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val text = conn.inputStream.bufferedReader().use { it.readText() }
@@ -148,9 +148,15 @@ object Brain {
         if (!start(c)) return sb.append("start failed: $lastError").toString()
         sb.append("started in ${(now() - t0) / 1000.0}s\n")
         val t1 = now()
+        val plain = ask(c, "Answer in a few words.", "What colour is the sky?", null, 20, 120_000)
+        sb.append("plain answer in ${(now() - t1) / 1000.0}s: $plain\n")
+        val t2 = now()
         val r = ask(c, "Reply with JSON only.", "make the lights a warm dim orange",
-            JSONObject("""{"type":"object","properties":{"action":{"type":"string","enum":["lights","play","channel","answer"]},"value":{"type":"string"}},"required":["action","value"]}"""), 40)
-        sb.append("answered in ${(now() - t1) / 1000.0}s: $r")
+            JSONObject("""{"type":"object","properties":{"action":{"type":"string","enum":["lights","play","channel","answer"]},"value":{"type":"string"}},"required":["action","value"]}"""), 40, 120_000)
+        sb.append("form answer in ${(now() - t2) / 1000.0}s: $r\n")
+        // The engine's own timings (prompt read / words written per second) from its log.
+        val log = File(c.cacheDir, "brain.log").takeIf { it.exists() }?.readLines().orEmpty()
+        sb.append(log.filter { it.contains("eval time") || it.contains("prompt") && it.contains("tokens") || it.contains("error", true) || it.contains("system_info") || it.contains("n_threads") }.takeLast(12).joinToString("\n"))
         return sb.toString()
     }
 }
