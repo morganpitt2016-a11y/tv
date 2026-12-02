@@ -626,7 +626,11 @@ class PlayerActivity : Activity() {
                 if (!perShot) applyLightsVerdict()
                 // Any 10-bit file: even read 2-3 times a second for the lights it dropped a frame every few seconds
                 // (Percy Jackson, 720p) - the picture comes first, so it plays tunnelled and the lights follow the sound.
-                val needsTunnel = format.width > 1920 || (tenBit && format.width >= 1600) ||
+                // Any HEVC file with the colour lights on: reading its picture stalls this TV's video chip - even a few
+                // reads a second dropped 20-50 frames every few seconds (Modern Family 720p, The Hurt Locker), while the
+                // same files with the lights off played smoothly. So it plays tunnelled and the lights follow the sound.
+                val hevc = codecs.startsWith("hvc1") || codecs.startsWith("hev1") || format.sampleMimeType == "video/hevc"
+                val needsTunnel = format.width > 1920 || (tenBit && format.width >= 1600) || (hevc && MagicHue.syncOn(this@PlayerActivity)) ||
                     format.colorInfo?.colorTransfer.let { it == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || it == androidx.media3.common.C.COLOR_TRANSFER_HLG }
                 if (needsTunnel && !tunnelled) tunnelNow("heavy video ($videoNote)")
             }
