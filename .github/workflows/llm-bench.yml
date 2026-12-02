@@ -1,0 +1,49 @@
+name: LLM engine test build
+
+# Builds llama.cpp (official source, pinned commit) for the TV's 32-bit Android, to time small models on it.
+# Only run by hand; nothing here goes into the app.
+on:
+  workflow_dispatch:
+
+env:
+  LLAMA_REPO: https://github.com/ggml-org/llama.cpp
+  LLAMA_TAG: b12445
+  LLAMA_COMMIT: ef3848f9d7d4cf7b6b2abfc3b4c960b55d6d9e91
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get llama.cpp at the pinned commit
+        run: |
+          git clone --depth 1 --branch "$LLAMA_TAG" "$LLAMA_REPO" llama.cpp
+          got=$(git -C llama.cpp rev-parse HEAD)
+          echo "commit $got"
+          test "$got" = "$LLAMA_COMMIT"
+
+      - name: Build for armeabi-v7a (plain and tuned for Cortex-A55)
+        run: |
+          NDK="$ANDROID_NDK_LATEST_HOME"
+          echo "NDK: $NDK"
+          build() {
+            name=$1; flags=$2
+            cmake -S llama.cpp -B "out-$name" -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-28 -DANDROID_ARM_NEON=ON \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+              -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_SERVER=OFF \
+              -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
+            cmake --build "out-$name" --target llama-bench llama-cli -j "$(nproc)"
+            mkdir -p "dist/$name"
+            cp "out-$name"/bin/llama-bench "out-$name"/bin/llama-cli "dist/$name/"
+          }
+          build plain ""
+          build a55 "-march=armv8.2-a+dotprod+fp16 -mfpu=neon-fp-armv8"
+          ls -la dist/*
+          sha256sum dist/*/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llm-bench
+          path: dist/
+          retention-days: 3
