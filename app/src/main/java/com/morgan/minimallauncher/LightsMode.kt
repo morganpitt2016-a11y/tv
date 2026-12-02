@@ -85,8 +85,7 @@ object LightsMode {
         val col = rgb(c)
         val l = MagicHue.Link(ip)
         l.begin()
-        l.colour(col[0], col[1], col[2])
-        l.hangUp()
+        l.end(col)          // sent on the link's own thread after begin(), then hang up (colour() + hangUp() dropped it)
     }
 
     private fun switchOff(c: Context) {

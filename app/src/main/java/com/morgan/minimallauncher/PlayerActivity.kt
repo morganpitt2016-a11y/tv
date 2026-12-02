@@ -255,8 +255,10 @@ class PlayerActivity : Activity() {
     private fun startLiveSubs(k: String, announce: Boolean) {
         val p = player ?: return
         stopLiveSubs(save = false)
+        val same = liveKey == k
         liveKey = k
-        ourSubs = emptyList(); ourShown = null; ourSubsOn = true
+        if (!same) ourSubs = emptyList()
+        ourShown = null; ourSubsOn = true
         playheadForSubs = p.currentPosition
         val started = android.os.SystemClock.uptimeMillis()
         var first = true
@@ -265,7 +267,9 @@ class PlayerActivity : Activity() {
         me = LiveSubtitles(app, url, p.currentPosition, { playheadForSubs }, { lines ->
             runOnUiThread {
                 if (liveSubs !== me) return@runOnUiThread
-                ourSubs = (ourSubs.orEmpty() + lines).sortedBy { it.start }
+                // Re-read a stretch (after a rewind): its new lines replace the old ones rather than doubling up.
+                val from = lines.minOf { it.start }; val to = lines.maxOf { it.end }
+                ourSubs = (ourSubs.orEmpty().filter { it.start !in from until to } + lines).sortedBy { it.start }
                 if (first) { first = false; Diag.send(this, "player", "Morgan's Subtitles: first line made ${(android.os.SystemClock.uptimeMillis() - started) / 1000}s after starting") }
             }
         }, { status -> Diag.send(app, "player", "Morgan's Subtitles: $status") })
@@ -302,6 +306,7 @@ class PlayerActivity : Activity() {
         if (Activation.guard(this)) return
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         url = intent.getStringExtra(EXTRA_URL) ?: return finish()
+        Bg.run { SubtitleModel.engineOk }            // loads the speech libraries now, not when a menu first draws
         altUrl = intent.getStringExtra(EXTRA_ALT_URL)
         live = intent.getBooleanExtra(EXTRA_LIVE, false)
 
@@ -522,7 +527,11 @@ class PlayerActivity : Activity() {
         SoundbarWake.hold(this, "player")
         start(url, resume = !live && !intent.getBooleanExtra(EXTRA_FROM_START, false))
         handler.removeCallbacks(progressTick); handler.postDelayed(progressTick, 1000)
+        // Morgan's Subtitles were being made when something covered the player (Control Centre, Lights): carry on.
+        val k = liveToResume; liveToResume = null
+        if (k != null && k == liveKey && !live) handler.postDelayed({ if (!isDestroyed && liveSubs == null && ourSubsOn) startLiveSubs(k, announce = false) }, 1500)
     }
+    private var liveToResume: String? = null
 
     private fun newPlayer(): ExoPlayer {
         // Start sooner than the defaults: a small buffer to begin with, then it fills while you watch.
@@ -719,10 +728,11 @@ class PlayerActivity : Activity() {
                 // (other languages, HD/SD, older and newer uploads) - play the same episode from another copy.
                 if (!live && seriesTitle != null && curSeason > 0 && http == null) { triedCopies += url; if (tryOtherCopy()) return }
                 // A film this player can't read (or a broken upload): play another copy of it, if Dodgy Box has one.
-                if (!live && seriesTitle == null && http == null) { triedCopies += url; if (tryOtherFilmCopy()) return }
                 val unreadable = error.errorCode in listOf(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
                     PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED)
+                // Only a file this TV can't read moves to another copy (which may be another language): a network blip doesn't.
+                if (!live && seriesTitle == null && http == null && unreadable) { triedCopies += url; if (tryOtherFilmCopy()) return }
                 val what = if (seriesTitle != null) "this episode" else "\"$titleText\""
                 GlassUi.toast(this@PlayerActivity, when {
                     http == 466 || http == 403 || http == 401 -> "Dodgy Box turned this down - check the VPN is on, and that no other TV is watching Dodgy Box right now"
@@ -1158,6 +1168,7 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        if (liveSubs != null) liveToResume = liveKey
         stopLiveSubs()
         SoundEvents.listener = null; SoundEvents.tension = 0f; SoundEvents.rain = false
         colourSync?.stop(); colourSync = null

@@ -82,7 +82,9 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
     val main = t.bestOffer ?: t.offers.firstOrNull()
     inset(GlassUi.text(c, listOfNotNull(main?.provider?.displayName?.uppercase(), if (t.type == "SHOW") "SERIES" else "FILM").joinToString("  ·  "),
         10.5f, R.font.inter_semibold, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.12f }, 0f)
-    inset(GlassUi.text(c, t.name, 38f, R.font.inter_semibold).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 4f, dp(c, 620f))
+    // The year is on the line below: "Union County (2026)" doesn't need it twice.
+    val heading = if (t.year > 0) t.name.replace(Regex("\\s*[(\\[](19|20)\\d\\d[)\\]]\\s*$"), "").ifBlank { t.name } else t.name
+    inset(GlassUi.text(c, heading, 38f, R.font.inter_semibold).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 4f, dp(c, 620f))
     val meta = GlassUi.text(c, metaLine(t, null), 12.5f, R.font.inter_medium, 0xCCFFFFFF.toInt())
     inset(meta, 8f)
     inset(GlassUi.text(c, t.description, 13.5f, R.font.inter_regular, 0xE6FFFFFF.toInt()).apply {

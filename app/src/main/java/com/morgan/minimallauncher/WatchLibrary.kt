@@ -116,7 +116,8 @@ internal fun WatchActivity.openLibrarySeries(s: Xtream.Series) = openLibraryPage
 /** A film or show from Dodgy Box: its own page first (picture, story, cast, more like it), with Play on it. */
 internal fun WatchActivity.openLibraryPage(v: Xtream.Vod?, s: Xtream.Series?) {
     if (Xtream.isExpired(this)) { Xtream.showExpired(this); return }
-    val base = if (v != null) libTitle(v.name, "MOVIE", v.icon) else libTitle(s!!.name, "SHOW", s.cover)
+    val base = if (v != null) libTitle(v.name, "MOVIE", v.icon).copy(id = "dodgy:MOVIE:#${v.id}")
+               else libTitle(s!!.name, "SHOW", s.cover).copy(id = "dodgy:SHOW:#${s.id}")
     val pick = LibraryPick.remember(base.id, v, s)
     val from = currentFocus
     val dismiss = showFinding(base)
@@ -127,9 +128,9 @@ internal fun WatchActivity.openLibraryPage(v: Xtream.Vod?, s: Xtream.Series?) {
         val similar = try {
             val rnd = java.util.Random(base.id.hashCode().toLong())
             if (v != null) Xtream.vod(app).filter { it.category == v.category && it.id != v.id }.shuffled(rnd).take(16)
-                .map { o -> libTitle(o.name, "MOVIE", o.icon).also { LibraryPick.remember(it.id, o, null) } }
+                .map { o -> libTitle(o.name, "MOVIE", o.icon).copy(id = "dodgy:MOVIE:#${o.id}").also { LibraryPick.remember(it.id, o, null) } }
             else Xtream.series(app).filter { it.category == s!!.category && it.id != s.id }.shuffled(rnd).take(16)
-                .map { o -> libTitle(o.name, "SHOW", o.cover).also { LibraryPick.remember(it.id, null, o) } }
+                .map { o -> libTitle(o.name, "SHOW", o.cover).copy(id = "dodgy:SHOW:#${o.id}").also { LibraryPick.remember(it.id, null, o) } }
         } catch (e: Exception) { emptyList() }
         pick.detail = WatchCatalog.Detail(runtime = info?.minutes ?: 0, age = info?.age.orEmpty(), seasons = 0,
             cast = info?.cast.orEmpty(), directors = info?.directors.orEmpty(), trailer = info?.trailer, similar = similar)
@@ -227,7 +228,7 @@ internal fun WatchActivity.dodgyHomeRows(token: Int) {
 
 /** Films in the spirit of 12 Strong, The Covenant and 13 Hours: modern war, special forces, true stories. */
 private val WAR_PICKS = listOf(
-    "12 Strong" to 2018, "The Covenant" to 2023, "13 Hours: The Secret Soldiers of Benghazi" to 2016, "Lone Survivor" to 2013,
+    "12 Strong" to 2018, "The Covenant" to 2023, "Guy Ritchie's The Covenant" to 2023, "13 Hours: The Secret Soldiers of Benghazi" to 2016, "Lone Survivor" to 2013,
     "American Sniper" to 2014, "Black Hawk Down" to 2001, "The Outpost" to 2020, "Warfare" to 2025, "Kandahar" to 2023,
     "Hacksaw Ridge" to 2016, "Zero Dark Thirty" to 2012, "The Hurt Locker" to 2008, "Act of Valor" to 2012, "Sand Castle" to 2017,
     "Land of Bad" to 2024, "Danger Close" to 2019, "Mosul" to 2019, "Kajaki" to 2014, "Tears of the Sun" to 2003,

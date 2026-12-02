@@ -66,7 +66,15 @@ class LiveSubtitles(
             return OfflineRecognizer(null, cfg).also { recognizer = it }
         }
 
-        @Synchronized fun releaseEngine() { try { recognizer?.release() } catch (_: Exception) {}; recognizer = null }
+        /** Workers using the recogniser right now, and whether it should go once the last one leaves. */
+        private var users = 0
+        private var releaseWanted = false
+        @Synchronized private fun acquire(c: Context): OfflineRecognizer { val r = engine(c); users++; releaseWanted = false; return r }
+        @Synchronized private fun leave() { users = (users - 1).coerceAtLeast(0); if (users == 0 && releaseWanted) free() }
+        private fun free() { try { recognizer?.release() } catch (_: Exception) {}; recognizer = null; releaseWanted = false }
+
+        /** The player has closed: let the recogniser go - straight away, or as soon as a worker still mid-sentence is done. */
+        @Synchronized fun releaseEngine() { releaseWanted = true; if (users == 0) free() }
 
         /** "You", "So", "Right": what small speech models write over music and sound effects. */
         private val PHANTOM = setOf("you", "so", "right", "um", "uh", "hmm", "thank you", "thanks", "oh", "ah", "okay", "the", "i")
@@ -88,21 +96,22 @@ class LiveSubtitles(
     private val t0 = android.os.SystemClock.uptimeMillis()
     private fun secs() = (android.os.SystemClock.uptimeMillis() - t0) / 1000
 
-    private val worker = Thread({ work() }, "live-subs-asr").apply { priority = Thread.MIN_PRIORITY; isDaemon = true; start() }
-
-    init { h.post { open(startMs) } }
-
     /** Where the current unbroken stretch of reading began (lines exist from here up to [readMs]). */
     @Volatile var coveredFromMs = startMs
         private set
-
-    /** You skipped somewhere not yet read: start reading from [ms]. */
     /** Where we just asked the reader to go: some streams (MPEG-TS) number their sound from elsewhere after a jump. */
     @Volatile private var target: Long = -1
     /** A jump asked for but not yet carried out by the player: armed once it clears out the old sound (flush). */
     @Volatile private var pendingTarget: Long = -1
     @Volatile private var fixMs = 0L
 
+    private val worker = Thread({ work() }, "live-subs-asr").apply { priority = Thread.MIN_PRIORITY; isDaemon = true; start() }
+
+    init { h.post { open(startMs) } }
+
+
+
+    /** You skipped somewhere not yet read: start reading from [ms]. */
     fun jumpTo(ms: Long) {
         pendingTarget = ms
         generation++
@@ -237,8 +246,11 @@ class LiveSubtitles(
         // sound run far higher (-10 to -16), so they still come first.
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
         val te = android.os.SystemClock.uptimeMillis()
-        val rec = try { engine(app) } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
-        onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s")
+        val rec = try { acquire(app).also { onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s") } } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
+        try { workWith(rec) } finally { leave() }
+    }
+
+    private fun workWith(rec: OfflineRecognizer) {
         val vad = try {
             Vad(app.assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
                 model = "silero_vad.onnx", threshold = 0.5f, minSilenceDuration = 0.3f, minSpeechDuration = 0.25f, maxSpeechDuration = 6f),
