@@ -210,9 +210,43 @@ internal fun WatchActivity.dodgyHomeRows(token: Int) {
             // Just under Your Apps.
             var at = (0 until host.childCount).indexOfFirst { host.getChildAt(it).tag == "apps" }.let { if (it < 0) host.childCount else it + 1 }
             if (films.isNotEmpty()) host.addView(libRow("dodgy_films", "New Films on Dodgy Box", films) { h, v -> bindVod(h, v) }.view, at++)
-            if (shows.isNotEmpty()) host.addView(libRow("dodgy_series", "New Series on Dodgy Box", shows) { h, v -> bindSeries(h, v) }.view, at)
+            if (shows.isNotEmpty()) host.addView(libRow("dodgy_series", "New Series on Dodgy Box", shows) { h, v -> bindSeries(h, v) }.view, at++)
+        }
+        // War Films: modern missions and true stories like 12 Strong, The Covenant and 13 Hours - only ones Dodgy Box has.
+        if (Kids.isOn(app)) return@run
+        val war = try { warFilms(app) } catch (e: Exception) { emptyList() }
+        runOnUiThread {
+            if (containerToken[host] != token || isDestroyed || war.isEmpty()) return@runOnUiThread
+            val after = (0 until host.childCount).indexOfFirst { host.getChildAt(it).tag == "dodgy_series" || host.getChildAt(it).tag == "dodgy_films" }
+            val at = if (after >= 0) (after until host.childCount).last { val t = host.getChildAt(it).tag; t == "dodgy_series" || t == "dodgy_films" } + 1
+                     else (0 until host.childCount).indexOfFirst { host.getChildAt(it).tag == "apps" }.let { if (it < 0) host.childCount else it + 1 }
+            host.addView(libRow("war_films", "War Films", war) { h, v -> bindVod(h, v) }.view, at)
         }
     }
+}
+
+/** Films in the spirit of 12 Strong, The Covenant and 13 Hours: modern war, special forces, true stories. */
+private val WAR_PICKS = listOf(
+    "12 Strong" to 2018, "The Covenant" to 2023, "13 Hours: The Secret Soldiers of Benghazi" to 2016, "Lone Survivor" to 2013,
+    "American Sniper" to 2014, "Black Hawk Down" to 2001, "The Outpost" to 2020, "Warfare" to 2025, "Kandahar" to 2023,
+    "Hacksaw Ridge" to 2016, "Zero Dark Thirty" to 2012, "The Hurt Locker" to 2008, "Act of Valor" to 2012, "Sand Castle" to 2017,
+    "Land of Bad" to 2024, "Danger Close" to 2019, "Mosul" to 2019, "Kajaki" to 2014, "Tears of the Sun" to 2003,
+    "Behind Enemy Lines" to 2001, "Green Zone" to 2010, "The Kingdom" to 2007, "Body of Lies" to 2008, "Jarhead" to 2005,
+    "We Were Soldiers" to 2002, "Fury" to 2014, "Greyhound" to 2020, "Devotion" to 2022, "The Last Full Measure" to 2019,
+    "Megan Leavey" to 2017, "Thank You for Your Service" to 2017, "Rescue Dawn" to 2006, "The Wall" to 2017, "Ambush" to 2023,
+    "Saving Private Ryan" to 1998, "1917" to 2019, "Dunkirk" to 2017, "Rules of Engagement" to 2000, "Three Kings" to 1999,
+    "Restrepo" to 2010, "War Machine" to 2017, "The Kill Team" to 2019, "Operation Mincemeat" to 2021, "Hyena Road" to 2015,
+)
+
+/** The War Films row: the picks Dodgy Box has (ones you haven't seen first), then its own war shelf. Off the main thread. */
+internal fun warFilms(c: Context): List<Xtream.Vod> {
+    val picks = WAR_PICKS.mapNotNull { (name, year) -> (Xtream.findVod(c, name, year) ?: name.takeIf { ':' in it }?.let { Xtream.findVod(c, it.substringBefore(':'), year) })?.takeIf { v -> Xtream.yearOf(v.name).let { it == null || kotlin.math.abs(it - year) <= 1 } } }
+    val seen = picks.filter { WatchHistory.playedFilm(c, Xtream.clean(it.name)) || WatchHistory.playedFilm(c, it.name) }
+    val shelf = try {
+        val cats = Xtream.vodCategories(c).filterValues { n -> Regex("\\b(war|military|army)\\b", RegexOption.IGNORE_CASE).containsMatchIn(n) }.keys
+        if (cats.isEmpty()) emptyList() else Xtream.vod(c).filter { it.category in cats }.shuffled(java.util.Random(7)).take(30)
+    } catch (e: Exception) { emptyList() }
+    return ((picks - seen.toSet()) + seen + shelf).distinctBy { it.id }.take(50)
 }
 
 /** Dodgy Box's own page, like a streaming app: Films / Series, new first, then every category. */
