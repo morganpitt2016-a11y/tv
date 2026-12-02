@@ -759,6 +759,21 @@ object Xtream {
         Thread { try { val t0 = Perf.now(); vodByKey(app); seriesByKey(app); Perf.note("Dodgy Box lists ready", t0) } catch (_: Exception) {} }.start()
     }
 
+    /**
+     * Other copies of the same film on Dodgy Box (it often has one twice: HD/SD, an older upload, another file type),
+     * as addresses, leaving out [tried]. Same year first when the name has one; the file types the TV reads best first.
+     */
+    fun otherFilmCopies(c: Context, title: String, tried: Set<String>): List<String> {
+        val wanted = TiviTuner.vodKey(title)
+        val year = yearOf(title)
+        val rank = mapOf("mkv" to 0, "mp4" to 0, "ts" to 1, "m4v" to 1, "avi" to 3)
+        return vodByKey(c)[wanted].orEmpty()
+            .filter { TiviTuner.vodKey(it.name) == wanted }
+            .filter { year == null || yearOf(it.name).let { y -> y == null || y == year } }
+            .sortedBy { rank[it.ext.lowercase()] ?: 2 }
+            .map { vodUrl(c, it) }.filter { it !in tried }.distinct()
+    }
+
     fun findVod(c: Context, title: String, year: Int): Vod? {
         val wanted = TiviTuner.vodKey(title)
         val hits = vodByKey(c)[wanted].orEmpty().filter { TiviTuner.vodKey(it.name) == wanted }   // never trust a stale index

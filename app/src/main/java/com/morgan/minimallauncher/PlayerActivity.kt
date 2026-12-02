@@ -718,11 +718,20 @@ class PlayerActivity : Activity() {
                 // An episode file this player can't read (or a broken upload): Dodgy Box often has the show more than once
                 // (other languages, HD/SD, older and newer uploads) - play the same episode from another copy.
                 if (!live && seriesTitle != null && curSeason > 0 && http == null) { triedCopies += url; if (tryOtherCopy()) return }
+                // A film this player can't read (or a broken upload): play another copy of it, if Dodgy Box has one.
+                if (!live && seriesTitle == null && http == null) { triedCopies += url; if (tryOtherFilmCopy()) return }
+                val unreadable = error.errorCode in listOf(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED)
+                val what = if (seriesTitle != null) "this episode" else "\"$titleText\""
                 GlassUi.toast(this@PlayerActivity, when {
                     http == 466 || http == 403 || http == 401 -> "Dodgy Box turned this down - check the VPN is on, and that no other TV is watching Dodgy Box right now"
-                    http == 404 -> "Dodgy Box doesn’t have this episode any more - try another"
-                    http != null -> "Dodgy Box couldn’t play this right now (error $http) - try again in a minute"
-                    else -> "This won’t play right now (${error.errorCodeName})"
+                    http == 404 -> "Dodgy Box doesn’t have this any more - try another"
+                    http != null -> "Dodgy Box couldn’t play this right now - try again in a minute"
+                    unreadable && triedCopies.size > 1 -> "None of Dodgy Box's copies of $what will play on this TV"
+                    unreadable -> "Dodgy Box's copy of $what is a kind of file this TV can't play, and it hasn't got another copy"
+                    error.errorCode in 2000..2999 -> "Couldn't reach Dodgy Box - check the internet and the VPN, then try again"
+                    else -> "This won’t play right now - try again in a minute"
                 })
             }
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -1636,6 +1645,28 @@ class PlayerActivity : Activity() {
     }
 
     /** Same season and episode from another listing of this show on Dodgy Box. False if there's none left to try. */
+    /** A film that won't play: the next copy of it on Dodgy Box (true if there was one to try). */
+    private fun tryOtherFilmCopy(): Boolean {
+        val app = applicationContext
+        val name = titleText
+        Bg.run {
+            val next = try { Xtream.otherFilmCopies(app, name, triedCopies.toSet()).firstOrNull() } catch (e: Exception) { null }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (next == null) {
+                    GlassUi.toast(this, if (triedCopies.size > 1) "None of Dodgy Box's copies of \"$name\" will play on this TV"
+                        else "Dodgy Box's copy of \"$name\" is a kind of file this TV can't play, and it hasn't got another copy")
+                    return@runOnUiThread
+                }
+                Diag.send(this, "player", "trying another copy of \"$name\" [.${next.substringBefore('?').substringAfterLast('.', "?").take(5)}]")
+                GlassUi.toast(this, "That copy won't play on this TV - trying another copy of \"$name\"…")
+                url = next; triedResolved = false
+                start(next, resume = true)
+            }
+        }
+        return true
+    }
+
     private fun tryOtherCopy(): Boolean {
         val name = seriesTitle ?: return false
         val app = applicationContext
