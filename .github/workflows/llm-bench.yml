@@ -38,6 +38,9 @@ jobs:
             cp "out-$name"/bin/llama-bench "out-$name"/bin/llama-simple "dist/$name/"
           }
           build plain ""
+          # ARMv8 in 32-bit mode already has vcvtnq_s32_f32; ggml's stand-in for older chips clashes with it.
+          perl -0pi -e 's/(inline static int32x4_t vcvtnq_s32_f32\(float32x4_t v\) \{.*?return res;\n\})/#if __ARM_ARCH < 8\n$1\n#endif/s' llama.cpp/ggml/src/ggml-cpu/ggml-cpu-impl.h
+          grep -n -B1 "inline static int32x4_t vcvtnq_s32_f32" llama.cpp/ggml/src/ggml-cpu/ggml-cpu-impl.h
           build a55 "-march=armv8.2-a+dotprod -mfpu=neon-fp-armv8"
           ls -la dist/*
           sha256sum dist/*/*
