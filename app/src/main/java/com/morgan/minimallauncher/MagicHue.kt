@@ -225,8 +225,23 @@ object MagicHue {
             exec.shutdown()
         }
 
-        /** Hang up without changing the lights (the next thing to use them carries on from here). */
-        fun hangUp() { closed = true; exec.execute { close(); exec.shutdown() } }
+        /**
+         * One of the light box's own built-in effects (it runs them by itself - the TV can be off). [speed] 1 = fastest,
+         * 31 = slowest. Sending a colour afterwards ends it.
+         */
+        fun pattern(mode: Int, speed: Int) {
+            try { exec.execute { if (!closed && ensure()) send(0x61, mode, speed.coerceIn(1, 31), 0x0F) } }
+            catch (_: java.util.concurrent.RejectedExecutionException) {}
+        }
+
+        /**
+         * Hang up without changing the lights (the next thing to use them carries on from here). Anything asked for
+         * before this is still sent first - it used to be dropped, so a colour picked just before closing never showed.
+         */
+        fun hangUp() {
+            try { exec.execute { closed = true; close(); exec.shutdown() } }
+            catch (_: java.util.concurrent.RejectedExecutionException) {}
+        }
 
         private fun close() { if (holding) { holding = false; Line.release() } }
     }

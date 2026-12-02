@@ -13,6 +13,58 @@ object LightsMode {
     const val TV = "tv"
     const val COLOUR = "colour"
     const val OFF = "off"
+    const val EFFECT = "effect"
+
+    /** The light box's own effects (they run on the box, so they carry on with the TV off). */
+    data class Effect(val key: String, val name: String)
+    val EFFECTS = listOf(Effect("rainbow", "Rainbow"), Effect("jump", "Colour Jump"), Effect("pulse", "Pulse"), Effect("party", "Party"))
+    fun effect(c: Context) = Prefs.string(c, "lights_effect") ?: "rainbow"
+    fun effectName(c: Context) = EFFECTS.firstOrNull { it.key == effect(c) }?.name ?: "Effect"
+
+    /** Start an effect. Pulse breathes in the colour you picked (the nearest the box has). */
+    fun playEffect(c: Context, key: String) {
+        val app = c.applicationContext
+        Prefs.setString(app, "lights_effect", key)
+        Prefs.setString(app, KEY, EFFECT)
+        MagicHue.setSync(app, false)
+        val ip = MagicHue.ip(app) ?: return
+        if (RoomLights.isDown(app)) return
+        val (mode, speed) = when (key) {
+            "jump" -> 0x38 to 18
+            "party" -> 0x30 to 6
+            "pulse" -> pulseFor(hue(app), strength(app)) to 12
+            else -> 0x25 to 22               // rainbow: a slow fade through every colour
+        }
+        val l = MagicHue.Link(ip)
+        l.begin()
+        l.pattern(mode, speed)
+        l.hangUp()
+    }
+
+    /** The box's breathing effects come in seven colours: the nearest to the picked one. */
+    private fun pulseFor(hue: Int, strength: Int): Int {
+        if (strength < 25) return 0x2C                                    // white
+        val stops = listOf(0 to 0x26, 60 to 0x29, 120 to 0x27, 180 to 0x2A, 240 to 0x28, 300 to 0x2B, 360 to 0x26)
+        return stops.minByOrNull { kotlin.math.abs(it.first - hue) }!!.second
+    }
+
+    // ---------- Sleep timer ----------
+
+    /** When the lights switch off by themselves (wall-clock ms), or null. */
+    fun offAt(c: Context): Long? = Prefs.string(c, "lights_off_at")?.toLongOrNull()?.takeIf { it > System.currentTimeMillis() }
+
+    /** Switch the lights off in [minutes] (0 cancels). Runs on the TV, so it needs the TV plugged in - not switched on. */
+    fun setTimer(c: Context, minutes: Int) {
+        val app = c.applicationContext
+        val am = app.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+        val pi = android.app.PendingIntent.getBroadcast(app, 7101, android.content.Intent(app, LightsTimerReceiver::class.java),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        am.cancel(pi)
+        if (minutes <= 0) { Prefs.setString(app, "lights_off_at", null); return }
+        val inMs = minutes * 60_000L
+        Prefs.setString(app, "lights_off_at", (System.currentTimeMillis() + inMs).toString())
+        am.setWindow(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + inMs, 60_000L, pi)
+    }
 
     private const val KEY = "lights_mode"
 
@@ -59,7 +111,7 @@ object LightsMode {
     fun summary(c: Context): String = when {
         MagicHue.ip(c) == null -> "Not set up"
         RoomLights.isDown(c) -> "Off for Cinema/Night"
-        else -> when (mode(c)) { TV -> "TV mode"; COLOUR -> colourName(c) + " · " + brightness(c) + "%"; else -> "Off" }
+        else -> when (mode(c)) { TV -> "TV mode"; COLOUR -> colourName(c) + " · " + brightness(c) + "%"; EFFECT -> effectName(c); else -> "Off" }
     }
 
     /** Switch mode. TV turns TV Colour Lights on; Colour shows the picked colour; Off switches the lights off. */
@@ -70,6 +122,7 @@ object LightsMode {
         when (m) {
             COLOUR -> show(app)
             OFF -> switchOff(app)
+            TV -> afterFilm(app)?.let { show(app, it) }        // ends any effect; films take over from this soft white
         }
     }
 
@@ -79,10 +132,9 @@ object LightsMode {
     fun setBrightness(c: Context, v: Int) = Prefs.setInt(c, "lights_v", v.coerceIn(5, 100))
 
     /** Show the picked colour once (and leave the lights on it). */
-    fun show(c: Context) {
+    fun show(c: Context, col: IntArray = rgb(c)) {
         val ip = MagicHue.ip(c) ?: return
         if (RoomLights.isDown(c)) return
-        val col = rgb(c)
         val l = MagicHue.Link(ip)
         l.begin()
         l.end(col)          // sent on the link's own thread after begin(), then hang up (colour() + hangUp() dropped it)
