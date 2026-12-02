@@ -13,40 +13,6 @@ object LightsMode {
     const val TV = "tv"
     const val COLOUR = "colour"
     const val OFF = "off"
-    const val EFFECT = "effect"
-
-    /** The light box's own effects (they run on the box, so they carry on with the TV off). */
-    data class Effect(val key: String, val name: String)
-    val EFFECTS = listOf(Effect("rainbow", "Rainbow"), Effect("jump", "Colour Jump"), Effect("pulse", "Pulse"), Effect("party", "Party"))
-    fun effect(c: Context) = Prefs.string(c, "lights_effect") ?: "rainbow"
-    fun effectName(c: Context) = EFFECTS.firstOrNull { it.key == effect(c) }?.name ?: "Effect"
-
-    /** Start an effect. Pulse breathes in the colour you picked (the nearest the box has). */
-    fun playEffect(c: Context, key: String) {
-        val app = c.applicationContext
-        Prefs.setString(app, "lights_effect", key)
-        Prefs.setString(app, KEY, EFFECT)
-        MagicHue.setSync(app, false)
-        val ip = MagicHue.ip(app) ?: return
-        if (RoomLights.isDown(app)) return
-        val (mode, speed) = when (key) {
-            "jump" -> 0x38 to 18
-            "party" -> 0x30 to 6
-            "pulse" -> pulseFor(hue(app), strength(app)) to 12
-            else -> 0x25 to 22               // rainbow: a slow fade through every colour
-        }
-        val l = MagicHue.Link(ip)
-        l.begin()
-        l.pattern(mode, speed)
-        l.hangUp()
-    }
-
-    /** The box's breathing effects come in seven colours: the nearest to the picked one. */
-    private fun pulseFor(hue: Int, strength: Int): Int {
-        if (strength < 25) return 0x2C                                    // white
-        val stops = listOf(0 to 0x26, 60 to 0x29, 120 to 0x27, 180 to 0x2A, 240 to 0x28, 300 to 0x2B, 360 to 0x26)
-        return stops.minByOrNull { kotlin.math.abs(it.first - hue) }!!.second
-    }
 
     // ---------- Sleep timer ----------
 
@@ -111,7 +77,7 @@ object LightsMode {
     fun summary(c: Context): String = when {
         MagicHue.ip(c) == null -> "Not set up"
         RoomLights.isDown(c) -> "Off for Cinema/Night"
-        else -> when (mode(c)) { TV -> "TV mode"; COLOUR -> colourName(c) + " · " + brightness(c) + "%"; EFFECT -> effectName(c); else -> "Off" }
+        else -> when (mode(c)) { TV -> "TV mode"; COLOUR -> colourName(c) + " · " + brightness(c) + "%"; else -> "Off" }
     }
 
     /** Switch mode. TV turns TV Colour Lights on; Colour shows the picked colour; Off switches the lights off. */
@@ -122,7 +88,7 @@ object LightsMode {
         when (m) {
             COLOUR -> show(app)
             OFF -> switchOff(app)
-            TV -> afterFilm(app)?.let { show(app, it) }        // ends any effect; films take over from this soft white
+            TV -> afterFilm(app)?.let { show(app, it) }        // films take over from this soft white
         }
     }
 

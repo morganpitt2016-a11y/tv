@@ -22,8 +22,7 @@ import kotlin.math.sin
 
 /**
  * The Lights panel (Control Centre → Lights): TV mode / Colour / Off, a row of preset colours, a colour wheel you
- * steer with the remote (OK to grab it, then the arrows move round it), Strength and Brightness, the light box's own
- * effects, and a sleep timer - with a line saying what the lights are doing and why. Changes show straight away.
+ * steer with the remote (OK to grab it, then the arrows move round it), Strength and Brightness, and a sleep timer - with a line saying what the lights are doing and why. Changes show straight away.
  */
 class LightsActivity : Activity() {
     private var link: MagicHue.Link? = null
@@ -33,7 +32,6 @@ class LightsActivity : Activity() {
     private lateinit var strengthBar: Slider
     private lateinit var brightBar: Slider
     private lateinit var wheelHint: TextView
-    private lateinit var effectButtons: Map<String, TextView>
     private lateinit var timerButtons: Map<Int, TextView>
     private val bg = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -81,15 +79,6 @@ class LightsActivity : Activity() {
         sliders.addView(wheelHint, LinearLayout.LayoutParams(dp(c, 460f), -2).apply { topMargin = dp(c, 14f) })
         lower.addView(sliders, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 40f) })
         col.addView(lower, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 12f) })
-
-        // Effects - run by the light box itself
-        col.addView(GlassUi.text(c, "Effects", 13f, R.font.inter_semibold, 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 18f) })
-        val effects = LinearLayout(c).apply { clipChildren = false }
-        effectButtons = LightsMode.EFFECTS.associate { e ->
-            e.key to button(e.name) { link?.hangUp(); link = null; LightsMode.playEffect(this, e.key); refresh(); GlassUi.toast(this, e.name) }
-                .also { effects.addView(it, LinearLayout.LayoutParams(dp(c, 160f), dp(c, 42f)).apply { marginEnd = dp(c, 12f) }) }
-        }
-        col.addView(effects, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 8f) })
 
         // Sleep timer
         col.addView(GlassUi.text(c, "Sleep timer", 13f, R.font.inter_semibold, 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 18f) })
@@ -165,8 +154,6 @@ class LightsActivity : Activity() {
         modeButtons.forEach { (k, b) -> b.isSelected = k == m; b.setTextColor(if (k == m) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()) }
         if (!wheel.grabbed) { wheel.hue = LightsMode.hue(this); wheel.strength = LightsMode.strength(this); wheel.invalidate() }
         strengthBar.set(LightsMode.strength(this)); brightBar.set(LightsMode.brightness(this))
-        val fx = if (m == LightsMode.EFFECT) LightsMode.effect(this) else null
-        effectButtons.forEach { (k, b) -> b.isSelected = k == fx; b.setTextColor(if (k == fx) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()) }
         val off = LightsMode.offAt(this)
         val chosen = if (off == null) 0 else Prefs.int(this, "lights_timer_pick", 0)
         timerButtons.forEach { (k, b) -> val on = k == chosen; b.isSelected = on; b.setTextColor(if (on) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()) }
@@ -183,7 +170,6 @@ class LightsActivity : Activity() {
         val now = when (LightsMode.mode(this)) {
             LightsMode.TV -> "TV mode: the lights follow the picture during films, and the wallpaper on the home screen"
             LightsMode.COLOUR -> "Colour: ${LightsMode.colourName(this)} at ${LightsMode.brightness(this)}% - films leave it as it is"
-            LightsMode.EFFECT -> "Effect: ${LightsMode.effectName(this)} - the light box runs it by itself, even with the TV off"
             else -> "Off - films leave them off"
         }
         val off = LightsMode.offAt(this) ?: return now
