@@ -67,7 +67,8 @@ class VoiceActivity : AppCompatActivity() {
             Bg.run { val ok = SubtitleModel.ensure(app); runOnUiThread { if (isDestroyed) return@runOnUiThread; if (ok) startListening() else { GlassUi.toast(this, "Couldn't get voice ready - ${SubtitleModel.lastError}"); finish() } } }
             return
         }
-        Bg.run { if (Brain.supported(app)) Brain.start(app) }          // the AI wakes while you speak
+        // The AI wakes while you speak - but not over a film: the TV hasn't the memory for both.
+        if (PlayerActivity.onScreen?.get() == null) Bg.run { if (Brain.supported(app)) Brain.start(app) }
         ears = Ears(app,
             onLevel = { v -> runOnUiThread { level.animate().scaleX(0.05f + 0.95f * v).setDuration(80).start() } },
             onState = { st -> runOnUiThread {
@@ -88,7 +89,11 @@ class VoiceActivity : AppCompatActivity() {
         ears?.start()
     }
 
-    override fun onDestroy() { ears?.stop(); super.onDestroy() }
+    override fun onDestroy() {
+        ears?.stop()
+        if (PlayerActivity.onScreen?.get() != null) Bg.run { Brain.stop() }      // back to the film: give the memory back
+        super.onDestroy()
+    }
 
     private fun act(raw: String) {
         val s = raw.lowercase().trim().trimEnd('.', '!', '?')

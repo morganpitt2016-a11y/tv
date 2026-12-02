@@ -20,8 +20,6 @@ class Ears(private val app: Context, private val onLevel: (Float) -> Unit, priva
            private val onHeard: (String?) -> Unit) {
     companion object {
         private const val RATE = 16_000
-        /** The engine and its speech detector load once (a few seconds) and stay ready while the home screen is up. */
-        fun warm(c: Context) = Thread { try { if (SubtitleModel.ready(c)) LiveSubtitles.borrowEngine(c).also { LiveSubtitles.returnEngine() } } catch (_: Throwable) {} }.start()
     }
 
     @Volatile private var running = true

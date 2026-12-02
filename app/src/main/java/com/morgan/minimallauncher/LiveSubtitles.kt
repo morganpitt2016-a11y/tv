@@ -75,7 +75,10 @@ class LiveSubtitles(
 
         /** The TV's voice control borrows the same engine (see [Ears]): hand it back with [returnEngine]. */
         fun borrowEngine(c: Context): OfflineRecognizer = acquire(c)
-        fun returnEngine() = leave()
+        /** Voice is done: let the engine go now (~150 MB) unless subtitles are using it - the player lets it go when it closes. */
+        @Synchronized fun returnEngine() { users = (users - 1).coerceAtLeast(0); if (users == 0) free() }
+        /** Memory is short: let it go if nothing is using it right now. */
+        @Synchronized fun dropIfIdle() { if (users == 0) free() }
 
         /** The player has closed: let the recogniser go - straight away, or as soon as a worker still mid-sentence is done. */
         @Synchronized fun releaseEngine() { releaseWanted = true; if (users == 0) free() }
