@@ -31,14 +31,14 @@ jobs:
               -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
               -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-28 -DANDROID_ARM_NEON=ON \
               -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-              -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_SERVER=OFF \
+              -DGGML_NATIVE=OFF -DGGML_LLAMAFILE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_SERVER=OFF \
               -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags"
             cmake --build "out-$name" --target llama-bench llama-simple -j "$(nproc)"
             mkdir -p "dist/$name"
             cp "out-$name"/bin/llama-bench "out-$name"/bin/llama-simple "dist/$name/"
           }
           build plain ""
-          build a55 "-march=armv8.2-a+dotprod+fp16 -mfpu=neon-fp-armv8"
+          build a55 "-march=armv8.2-a+dotprod -mfpu=neon-fp-armv8"
           ls -la dist/*
           sha256sum dist/*/*
 
