@@ -101,6 +101,8 @@ class HomeRedirectService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     private var lastAssistantTakeover = 0L
+    private var lastKeyLog = 0L
+    private val VOICE_KEYS = listOf(android.view.KeyEvent.KEYCODE_SEARCH, android.view.KeyEvent.KEYCODE_ASSIST, android.view.KeyEvent.KEYCODE_VOICE_ASSIST)
     private val ASSISTANT = "com.google.android.katniss"
 
     /**
@@ -114,6 +116,10 @@ class HomeRedirectService : AccessibilityService() {
         // Hold Home: the launcher's Control Centre (a quick press still goes Home).
         if (event.keyCode == android.view.KeyEvent.KEYCODE_HOME && !(TiviTuner.busy || TiviTuner.covering)) return homeKey(event)
         // The remote's mic button: the launcher's own voice control (unless switched back to Google in Settings).
+        if (event.keyCode in VOICE_KEYS && event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val t = android.os.SystemClock.uptimeMillis()
+            if (t - lastKeyLog > 5000) { lastKeyLog = t; Diag.send(this, "voice", "button reached the launcher: ${android.view.KeyEvent.keyCodeToString(event.keyCode)} in ${rootInActiveWindow?.packageName}") }
+        }
         if (event.keyCode in listOf(android.view.KeyEvent.KEYCODE_SEARCH, android.view.KeyEvent.KEYCODE_ASSIST, android.view.KeyEvent.KEYCODE_VOICE_ASSIST) &&
             Prefs.bool(this, "voice_launcher", true) && !(TiviTuner.busy || TiviTuner.covering)) {
             if (event.action == android.view.KeyEvent.ACTION_UP) {

@@ -1441,6 +1441,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (VoiceActivity.isVoiceKey(event)) { if (event.action == KeyEvent.ACTION_UP) VoiceActivity.open(this); return true }
         lastKeyAt = android.os.SystemClock.uptimeMillis()
         if (sleepAsked > 0L && event.action == KeyEvent.ACTION_DOWN) { stillHere(); return true }
         // Talking to the characters: Back closes it; everything else moves around its buttons.

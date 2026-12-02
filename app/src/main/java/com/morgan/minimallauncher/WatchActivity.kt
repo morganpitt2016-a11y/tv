@@ -281,6 +281,7 @@ class WatchActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (VoiceActivity.isVoiceKey(event)) { if (event.action == KeyEvent.ACTION_UP) VoiceActivity.open(this); return true }
         // A glass pop-up is open: it gets the keys (Back closes it).
         if (popMenu != null) { popMenuKey(event)?.let { return it }; return super.dispatchKeyEvent(event) }
         // Left on the first tab: the tvOS 26 sidebar.

@@ -16,6 +16,14 @@ class VoiceActivity : AppCompatActivity() {
     companion object {
         /** When we last asked Google's recogniser to listen (its panel opening then is ours, not the Assistant button). */
         @Volatile var listeningSince = 0L
+
+        /** The remote's black button (Search with Google Assistant off; Assist on some remotes). */
+        fun isVoiceKey(e: android.view.KeyEvent) = e.keyCode == android.view.KeyEvent.KEYCODE_SEARCH ||
+            e.keyCode == android.view.KeyEvent.KEYCODE_ASSIST || e.keyCode == android.view.KeyEvent.KEYCODE_VOICE_ASSIST
+
+        fun open(c: Context) {
+            try { c.startActivity(Intent(c, VoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        }
     }
 
     // Our own listening card (no Google): a glass card at the bottom with a live level bar and what it heard.
