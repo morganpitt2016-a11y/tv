@@ -34,8 +34,9 @@ object Transfer {
 
     /** Settings that belong to one TV only and are never copied. */
     private val SKIP_KEYS = listOf("diag_id", "diag_on", "remote_key", "upd_last", "upd_pending")
-    private const val MAX_FILE = 3 * 1024 * 1024
-    private const val MAX_TOTAL = 8 * 1024 * 1024
+    // Small enough that the drop-box always takes it (the TV now keeps big voice / speech / AI files - not copied).
+    private const val MAX_FILE = 512 * 1024
+    private const val MAX_TOTAL = 2 * 1024 * 1024
 
     /** Pack, lock and upload. Returns the code to type on the other TV, e.g. "K7QM-3XPA". */
     fun send(c: Context): String {
@@ -98,7 +99,9 @@ object Transfer {
         var total = 0L
         app.filesDir.walkTopDown().filter { it.isFile }.sortedBy { it.length() }.forEach { f ->
             val len = f.length()
-            if (len > MAX_FILE || total + len > MAX_TOTAL || f.name.startsWith("guide")) return@forEach
+            val path = f.relativeTo(app.filesDir).path.lowercase()
+            if (len > MAX_FILE || total + len > MAX_TOTAL || f.name.startsWith("guide") ||
+                listOf("brain", "model", "speech", "vosk", "whisper", "llama", "cache", "recordings", "downloads").any { it in path }) return@forEach
             total += len
             files.put(f.relativeTo(app.filesDir).path, Base64.encodeToString(f.readBytes(), Base64.NO_WRAP))
         }

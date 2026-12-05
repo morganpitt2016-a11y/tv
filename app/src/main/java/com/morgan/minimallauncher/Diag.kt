@@ -139,7 +139,7 @@ object Diag {
                 val msg = try {
                     val code = Transfer.send(app)
                     "Copy code: $code - on the new TV: Settings › Copy to Another TV › Get Setup From Another TV. Works once, within the next hour."
-                } catch (e: Exception) { "Couldn't make a copy code: ${e.javaClass.simpleName}" }
+                } catch (e: Exception) { "Couldn't make a copy code: ${e.message ?: e.javaClass.simpleName}" }
                 send(app, "transfer", msg)
             }
             cmd == "prefs" -> {
