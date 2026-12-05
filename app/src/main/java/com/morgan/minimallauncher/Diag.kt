@@ -133,6 +133,15 @@ object Diag {
             cmd == "xtream_from_guide" -> send(app, "xtream", try { "Signed in from the guide link: " + Xtream.signInFromGuideLink(app) } catch (e: Exception) { "Couldn't sign in from the guide link: ${e.message}" })
             // Read / change the launcher's own settings remotely (no clicking through menus). Anything that looks
             // like a login, key or address is never shown or changed this way.
+            // "Copy to Another TV" started remotely (the owner can't get to this TV): only the one-time copy code comes
+            // back - the setup itself, Dodgy Box login included, stays locked in the drop-box until the new TV collects it.
+            cmd == "transfer" -> thread(isDaemon = true) {
+                val msg = try {
+                    val code = Transfer.send(app)
+                    "Copy code: $code - on the new TV: Settings › Copy to Another TV › Get Setup From Another TV. Works once, within the next hour."
+                } catch (e: Exception) { "Couldn't make a copy code: ${e.javaClass.simpleName}" }
+                send(app, "transfer", msg)
+            }
             cmd == "prefs" -> {
                 val secret = Regex("(?i)key|pass|token|user|server|login|code|secret|xtream|url|email|account|pin|activat")
                 val all = app.getSharedPreferences("launcher_settings", Context.MODE_PRIVATE).all
