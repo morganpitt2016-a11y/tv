@@ -248,7 +248,7 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Audio Output", { audioOutput() }, chevron = true) { pickAudioOutput() }
             vrow("Morgan's Subtitles", { onOff(Prefs.bool(this, "our_subs", true)) }) { Prefs.setBool(this, "our_subs", !Prefs.bool(this, "our_subs", true)); refreshValues() }
             vrow("Audio Format", { formatName(Prefs.string(this, "audio_format") ?: "auto") }, chevron = true) { pickAudioFormat() }
-            vrow("Speakers", { if (Prefs.string(this, "speakers") == "tv") "TV Speakers" else "Soundbar (Surround)" }, chevron = true) { pickSpeakers() }
+            vrow("Speakers", { when (Prefs.string(this, "speakers")) { "tv" -> "TV Speakers"; "projector" -> "Projector"; else -> "Soundbar (Surround)" } }, chevron = true) { pickSpeakers() }
             vrow("Enhance Dialogue", { dlgName(SoundProfile.dialogueLevel(this)) }, chevron = true) { pickDialogue() }
             vrow("Reduce Loud Sounds", { onOff(SoundProfile.get(this).level) }) {
                 SoundProfile.save(this, SoundProfile.get(this).let { it.copy(level = !it.level) }); refreshValues()
@@ -261,6 +261,19 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Navigation Clicks", { onOff(Prefs.bool(this, "nav_clicks", true)) }) { Prefs.setBool(this, "nav_clicks", !Prefs.bool(this, "nav_clicks", true)); refreshValues() }
             vrow("Sound Effects", { onOff(Prefs.sounds(this)) }) { Prefs.setBool(this, "sounds", !Prefs.sounds(this)); refreshValues() }
         }
+
+        section("Projector")
+        group {
+            // The projector's own picture/resolution/HDR screen (DroidLogic firmware - the only picture controls it exposes).
+            row("Picture & Display", chevron = true) { open(Intent("android.settings.DISPLAY_SETTINGS"), "Display settings") }
+            // The projector's own sound screen.
+            row("Projector Sound Output", chevron = true) {
+                try { startActivity(Intent().setClassName("com.droidlogic.tv.settings", "com.droidlogic.tv.settings.SoundActivity")) }
+                catch (e: Exception) { open(Intent(Settings.ACTION_SOUND_SETTINGS), "Sound settings") }
+            }
+            row("Firmware Update", chevron = true) { open(Intent(Settings.ACTION_SETTINGS), "TV settings") }
+        }
+        footnote("For the best picture on a projector: use a matte screen rather than a wall, watch in a dark room, square the projector up and turn keystone correction off (autofocus on), keep the firmware updated, and wire it with Ethernet for steady streaming. The laser shimmer (speckle) is a property of the laser itself - a matte screen reduces it; no setting removes it. Set Speakers to Projector above for clear sound from its built-in speakers.")
 
         section("Feel")
         group {
@@ -748,8 +761,9 @@ class SettingsActivity : AppCompatActivity() {
         val cur = Prefs.string(this, "speakers") ?: "soundbar"
         val d = GlassDialog(this).title("Speakers")
             .message("Soundbar (Surround): wide virtual surround with deep bass for a soundbar's subwoofer.\n" +
-                "TV Speakers: tuned for a TV's own speakers - punchy bass they can play, virtual bass for the deep notes, clear voices.")
-        for ((id, name) in listOf("soundbar" to "Soundbar (Surround)", "tv" to "TV Speakers")) d.button(name + if (id == cur) "  ✓" else "") {
+                "TV Speakers: tuned for a TV's own speakers - punchy bass they can play, virtual bass for the deep notes, clear voices.\n" +
+                "Projector: for a projector's small built-in speakers - clear dialogue, virtual bass for the low notes they can't reach.")
+        for ((id, name) in listOf("soundbar" to "Soundbar (Surround)", "tv" to "TV Speakers", "projector" to "Projector")) d.button(name + if (id == cur) "  ✓" else "") {
             Prefs.setString(this, "speakers", id)
             // The sound processing only runs when the TV decodes the sound: switch that on if it was off.
             val wasAuto = (Prefs.string(this, "audio_format") ?: "auto") == "auto"
@@ -757,7 +771,7 @@ class SettingsActivity : AppCompatActivity() {
             refreshValues()
             GlassUi.toast(this, "Speakers: $name" + (if (wasAuto) " (Audio Format set to Virtual Surround)" else "") + " - from the next thing you play")
         }
-        d.focusButton(if (cur == "tv") 1 else 0)
+        d.focusButton(listOf("soundbar","tv","projector").indexOf(cur).coerceAtLeast(0))
         d.button("Cancel").show()
     }
 

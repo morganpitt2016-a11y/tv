@@ -553,7 +553,7 @@ class PlayerActivity : Activity() {
         decodingAudio = format != "auto"
         virtualMode = format != "auto"      // every decoded mode goes through our own mixer (it does the sound profile too)
         VirtualSurround.settings = SoundProfile.get(this)
-        VirtualSurround.tvSpeakers = Prefs.string(this, "speakers") == "tv"
+        VirtualSurround.tvSpeakers = Prefs.string(this, "speakers").let { it == "tv" || it == "projector" }
         val builder = ExoPlayer.Builder(this).setLoadControl(load).setMediaSourceFactory(sources)
         val decoding = decodingAudio
         val tapRef = keyTap
