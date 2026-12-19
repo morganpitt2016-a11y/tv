@@ -13,15 +13,21 @@ import android.media.audiofx.DynamicsProcessing
  * Works on sound the TV decodes itself; Dolby/DTS sent straight to a soundbar can't be changed.
  */
 object SoundProfile {
-    data class Settings(val bass: Int, val clarity: Int, val treble: Int, val dialogue: Boolean, val level: Boolean, val more: Boolean = false) {
+    data class Settings(val bass: Int, val clarity: Int, val treble: Int, val dialogue: Boolean, val level: Boolean, val more: Boolean = false,
+                        // User EQ (dB): sub (~50 Hz), then 5 bands 120 Hz / 300 Hz / 1 kHz / 4 kHz / 12 kHz. 0 = flat.
+                        val sub: Int = 0, val eq1: Int = 0, val eq2: Int = 0, val eq3: Int = 0, val eq4: Int = 0, val eq5: Int = 0) {
         val flat get() = bass == 0 && clarity == 0 && treble == 0 && !dialogue && !level
+        val eqFlat get() = sub == 0 && eq1 == 0 && eq2 == 0 && eq3 == 0 && eq4 == 0 && eq5 == 0
+        val eqBands get() = intArrayOf(sub, eq1, eq2, eq3, eq4, eq5)
     }
 
     private fun k(c: Context, name: String) = ProfileManager.scope(c, "snd_$name")
 
     fun get(c: Context) = Settings(
         Prefs.int(c, k(c, "bass"), 0), Prefs.int(c, k(c, "clarity"), 0), Prefs.int(c, k(c, "treble"), 0),
-        dialogueLevel(c) > 0, Prefs.bool(c, k(c, "level"), false), dialogueLevel(c) > 1)
+        dialogueLevel(c) > 0, Prefs.bool(c, k(c, "level"), false), dialogueLevel(c) > 1,
+        Prefs.int(c, k(c, "sub"), 0), Prefs.int(c, k(c, "eq1"), 0), Prefs.int(c, k(c, "eq2"), 0),
+        Prefs.int(c, k(c, "eq3"), 0), Prefs.int(c, k(c, "eq4"), 0), Prefs.int(c, k(c, "eq5"), 0))
 
     /** Enhance Dialogue, as Apple has it: 0 Off, 1 Enhance, 2 Enhance More. */
     fun dialogueLevel(c: Context) = Prefs.int(c, k(c, "dlg"), if (Prefs.bool(c, k(c, "dialogue"), false)) 1 else 0)
@@ -32,6 +38,12 @@ object SoundProfile {
         Prefs.setBool(c, k(c, "dialogue"), s.dialogue); Prefs.setBool(c, k(c, "level"), s.level)
         Prefs.setInt(c, k(c, "dlg"), if (!s.dialogue) 0 else if (s.more) 2 else 1)
         Prefs.setBool(c, k(c, "calibrated"), true)
+    }
+
+    /** The EQ bands on their own (Settings › Equalizer), kept separate from Sound Check's calibration. */
+    fun saveEq(c: Context, s: Settings) {
+        Prefs.setInt(c, k(c, "sub"), s.sub); Prefs.setInt(c, k(c, "eq1"), s.eq1); Prefs.setInt(c, k(c, "eq2"), s.eq2)
+        Prefs.setInt(c, k(c, "eq3"), s.eq3); Prefs.setInt(c, k(c, "eq4"), s.eq4); Prefs.setInt(c, k(c, "eq5"), s.eq5)
     }
 
     fun calibrated(c: Context) = Prefs.bool(c, k(c, "calibrated"), false)

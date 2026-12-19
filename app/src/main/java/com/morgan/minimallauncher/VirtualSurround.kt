@@ -147,6 +147,9 @@ object VirtualSurround {
         private var la = 1
         private var limL = FloatArray(1); private var limR = FloatArray(1); private var limPos = 0
         private var hold = 0f; private var gain = 1f
+        // User EQ (Settings > Equalizer): sub + 5 bands, applied to the finished stereo. Flat by default = no-op.
+        private val eqL = Array(6) { Biquad() }; private val eqR = Array(6) { Biquad() }
+        private var eqOn = false
         // Front widening (crosstalk cancellation, as 3D virtualisers do it): the side signal feeds back a little, delayed by
         // the time sound takes between your ears and softened as your head would - cancelling what reaches the "wrong"
         // ear, so sound seems to come from well beyond the ends of the soundbar. Only the side (not the voices).
@@ -206,12 +209,20 @@ object VirtualSurround {
             rearBuf.forEach { it.fill(0f) }; rearLp.fill(0f); rearLow.fill(0f); limL.fill(0f); limR.fill(0f); hold = 0f; gain = 1f
             (xoL + xoR + xhL + xhR).forEach { it.clear() }; lowEnv = 0f; lowGain = 1f
             xtcBuf.fill(0f); xtcLp = 0f; sideLow = 0f; apX.fill(0f); apY.fill(0f); xtcTop.clear()
+            (eqL + eqR).forEach { it.clear() }
             listOf(vbHp, vbLp, vbOutHp, vbOutLp).forEach { it.clear() }; vbEnv = 0f
         }
 
         private fun tune(s: SoundProfile.Settings) {
             applied = s
             appliedTv = tvSpeakers
+            // User EQ bands (dB): sub 50 Hz, 120 Hz, 300 Hz, 1 kHz, 4 kHz, 12 kHz.
+            eqOn = !s.eqFlat
+            for (eq in listOf(eqL, eqR)) {
+                eq[0].lowShelf(fs, 50.0, s.sub.toDouble()); eq[1].lowShelf(fs, 120.0, s.eq1.toDouble())
+                eq[2].peak(fs, 300.0, s.eq2.toDouble(), 1.0); eq[3].peak(fs, 1000.0, s.eq3.toDouble(), 1.0)
+                eq[4].peak(fs, 4000.0, s.eq4.toDouble(), 1.0); eq[5].highShelf(fs, 12000.0, s.eq5.toDouble())
+            }
             val dlg = if (!s.dialogue) 0.0 else if (s.more) 8.0 else 5.0
             val boost = 10f.pow((dlg * 0.8 / 20).toFloat())
             coeffs = if (surround) rows(n, boost) else plain(n, boost)
@@ -329,6 +340,7 @@ object VirtualSurround {
                     sd = sideLow + xtcTop.run(wide) * 0.75f
                 }
                 l = md + sd; r = md - sd
+                if (eqOn) { for (b in eqL) l = b.run(l); for (b in eqR) r = b.run(r) }
                 // Split at 120 Hz with a Linkwitz-Riley crossover (as in speaker crossovers): the two bands add back flat.
                 var lowL = xoL[1].run(xoL[0].run(l)); var lowR = xoR[1].run(xoR[0].run(r))
                 val highL = xhL[1].run(xhL[0].run(l)); val highR = xhR[1].run(xhR[0].run(r))

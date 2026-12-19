@@ -249,6 +249,7 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Morgan's Subtitles", { onOff(Prefs.bool(this, "our_subs", true)) }) { Prefs.setBool(this, "our_subs", !Prefs.bool(this, "our_subs", true)); refreshValues() }
             vrow("Audio Format", { formatName(Prefs.string(this, "audio_format") ?: "auto") }, chevron = true) { pickAudioFormat() }
             vrow("Speakers", { when (Prefs.string(this, "speakers")) { "tv" -> "TV Speakers"; "projector" -> "Projector"; else -> "Soundbar (Surround)" } }, chevron = true) { pickSpeakers() }
+            row("Equalizer", chevron = true) { startActivity(Intent(this, EqActivity::class.java)) }
             vrow("Enhance Dialogue", { dlgName(SoundProfile.dialogueLevel(this)) }, chevron = true) { pickDialogue() }
             vrow("Reduce Loud Sounds", { onOff(SoundProfile.get(this).level) }) {
                 SoundProfile.save(this, SoundProfile.get(this).let { it.copy(level = !it.level) }); refreshValues()

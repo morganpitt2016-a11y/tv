@@ -23,6 +23,10 @@ object SoundEvents {
     @Volatile var rain = false
     /** 0..1: how loud the film is right now (~½ s), for lights that follow the sound when the picture can't be read. */
     @Volatile var loudness = 0f
+    /** The Equalizer visualiser: set true while that screen (or the player's now-playing) wants live band levels. */
+    @Volatile var vizOn = false
+    /** 0..1 band levels for the visualiser - deep bass, bass, mids, highs - updated ~every 5 ms while sound plays. */
+    @Volatile var vBass = 0f; @Volatile var vLow = 0f; @Volatile var vMid = 0f; @Volatile var vHigh = 0f
     private var aHi = 0f; private var hiLow = 0f; private var hiP = 0f; private var aHiP = 0f
     private var quietFor = 0f; private var rainFor = 0f; private var hiSlow = 0f
 
@@ -55,7 +59,7 @@ object SoundEvents {
     private fun db(p: Float) = 10f * log10(p.coerceAtLeast(1e-10f))
 
     fun feed(x: Float, fs: Int) {
-        if (listener == null) return
+        if (listener == null && !vizOn) return
         if (fs != rate) {
             rate = fs
             fun coef(sec: Double) = (1.0 - kotlin.math.exp(-1.0 / (sec * fs))).toFloat()
@@ -80,6 +84,10 @@ object SoundEvents {
         val lf = db(lowFast); val ls = db(lowSlow)
         val dt = 240f / rate
         loudness = ((s + 50f) / 40f).coerceIn(0f, 1f)
+        if (vizOn) {
+            fun lvl(d: Float) = ((d + 52f) / 42f).coerceIn(0f, 1f)
+            vBass = lvl(lf); vLow = lvl(db(lowSlow.coerceAtLeast(1e-9f))); vMid = lvl(f); vHigh = lvl(db(hiP))
+        }
         // Suspense: quiet and steady for a while (no sudden sounds) - builds over ~20 s, gone the moment it's loud.
         if (s < -36f && f - s < 6f) quietFor += dt else if (f > -22f || f - s > 9f) quietFor = 0f
         tension = ((quietFor - 4f) / 20f).coerceIn(0f, 1f)
