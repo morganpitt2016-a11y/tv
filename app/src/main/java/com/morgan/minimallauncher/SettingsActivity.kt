@@ -265,6 +265,21 @@ class SettingsActivity : AppCompatActivity() {
 
         section("Projector")
         group {
+            // Projector Mode: tunes the launcher for a projected image in a dark room (vignette + safe-area + smooth film playback).
+            vrow("Projector Mode", { onOff(Prefs.bool(this, "projector_mode", false)) }) {
+                val now = !Prefs.bool(this, "projector_mode", false)
+                Prefs.setBool(this, "projector_mode", now)
+                if (now) Prefs.setBool(this, "match_frame_rate", true)     // smooth 24p films matter most on a big image
+                refreshValues(); recreate()
+            }
+            vrow("Edge Softening (Vignette)", { if (!Prefs.bool(this, "projector_mode", false)) "Projector Mode off" else lvlName(Prefs.int(this, "proj_vignette", 3)) }) {
+                if (!Prefs.bool(this, "projector_mode", false)) { GlassUi.toast(this, "Turn Projector Mode on first"); return@vrow }
+                Prefs.setInt(this, "proj_vignette", (Prefs.int(this, "proj_vignette", 3) + 2) % 8); refreshValues(); recreate()
+            }
+            vrow("Safe-Area Margin", { if (!Prefs.bool(this, "projector_mode", false)) "Projector Mode off" else Prefs.int(this, "proj_margin", 0).toString() + "%" }) {
+                if (!Prefs.bool(this, "projector_mode", false)) { GlassUi.toast(this, "Turn Projector Mode on first"); return@vrow }
+                Prefs.setInt(this, "proj_margin", (Prefs.int(this, "proj_margin", 0) + 2) % 8); refreshValues(); recreate()
+            }
             // The projector's own picture/resolution/HDR screen (DroidLogic firmware - the only picture controls it exposes).
             row("Picture & Display", chevron = true) { open(Intent("android.settings.DISPLAY_SETTINGS"), "Display settings") }
             // The projector's own sound screen.
@@ -928,6 +943,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     // ---------- Building blocks ----------
+
+    private fun lvlName(n: Int) = when { n <= 0 -> "Off"; n <= 2 -> "Low"; n <= 4 -> "Medium"; else -> "High" }
 
     private fun section(title: String) {
         hideSection = base && title in ADVANCED

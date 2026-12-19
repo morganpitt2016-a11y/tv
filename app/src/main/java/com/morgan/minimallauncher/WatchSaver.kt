@@ -41,6 +41,15 @@ internal fun WatchActivity.startSaver() {
     if (saver != null || isFinishing || detail != null) return
     // Typing on the keyboard or a pop-up open: those keys never reach this screen, so wait rather than cover them.
     if (currentFocus is android.widget.EditText || !hasWindowFocus()) { armSaver(); return }
+    // Projector Mode: a projector's light source has limited hours and runs hot, so idle goes to black rather than a
+    // bright photo slideshow - saves the laser and the heat. Any button brings the launcher straight back.
+    if (ProjectorUi.on(this)) {
+        val black = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f }
+        root.addView(black, FrameLayout.LayoutParams(-1, -1))
+        saver = black
+        black.animate().alpha(1f).setDuration(1200).start()
+        return
+    }
     // What you're watching first, then your list, then what's featured - always the wide artwork when there is one.
     val slides = ResumeStore.forTab(this, "home").mapNotNull { r ->
         val name = r.series ?: r.title

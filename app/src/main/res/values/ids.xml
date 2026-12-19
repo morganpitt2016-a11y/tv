@@ -9,4 +9,5 @@
     <item name="focus_ring" type="id" />
     <item name="focus_ring_target" type="id" />
     <item name="toast" type="id" />
+    <item name="proj_overlay" type="id" />
 </resources>
