@@ -205,6 +205,23 @@ object WatchCatalog {
         }
     }
 
+    /**
+     * Resolve a curated list of title names into real catalogue entries (best match for each), in the order given.
+     * Used for hand-picked collections like the Stoner Section where there's no genre to search by.
+     */
+    fun byNames(c: Context, names: List<String>, type: String, done: (List<Title>?) -> Unit) {
+        if (names.isEmpty()) { done(emptyList()); return }
+        val out = arrayOfNulls<Title>(names.size)
+        val seen = BooleanArray(names.size)
+        var remaining = names.size
+        names.forEachIndexed { i, nm ->
+            titles(c, search = nm, types = listOf(type), first = 1) { l ->
+                if (out[i] == null) out[i] = l?.firstOrNull()
+                if (!seen[i]) { seen[i] = true; remaining--; if (remaining == 0) done(out.filterNotNull().distinctBy { it.id }) }
+            }
+        }
+    }
+
     /** How old a row can be before it's refreshed (an hour: new releases show within the hour). */
     const val FRESH_MS = 60 * 60_000L
 

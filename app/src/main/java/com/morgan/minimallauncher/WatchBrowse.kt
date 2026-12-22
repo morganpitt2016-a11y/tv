@@ -70,6 +70,13 @@ internal fun WatchActivity.buildHome(token: Int) {
     titleRow(token, "col_acclaimed", "Award-Worthy · IMDb 8+", quietFail = true) { done ->
         WatchCatalog.titles(this, packages = shorts(), first = 60) { l -> done(l?.filter { (it.imdb ?: 0.0) >= 8.0 }?.sortedByDescending { it.imdb }) }
     }
+    // A hand-picked Stoner Section - tap through for the full films + series collection.
+    titleRow(token, "stoner", "Stoner Section", quietFail = true,
+        more = { openCollection("Stoner Section", listOf(
+            Triple<String, String, TitleLoader>("s_films", "Films") { d -> WatchCatalog.byNames(this, StonerPicks.films, "MOVIE", d) },
+            Triple<String, String, TitleLoader>("s_shows", "Series") { d -> WatchCatalog.byNames(this, StonerPicks.series, "SHOW", d) })) }) { done ->
+        WatchCatalog.byNames(this, StonerPicks.films, "MOVIE", done)
+    }
     WatchCatalog.history(this).firstOrNull()?.let { last ->
         val row = titleRow(token, "because", "Because You Watched ${last.name}") { done ->
             WatchCatalog.detail(this, last) { d -> done(d?.similar) }
@@ -130,6 +137,8 @@ internal fun WatchActivity.categoryLoads(type: String): List<Triple<String, Stri
     row("trend", "Trending $what", emptyList(), "TRENDING") { it?.take(30) }
     row("new", "New $what", emptyList(), "TRENDING") { newest(it) }
     row("best", "Best Rated $what", emptyList()) { best(it) }
+    list += Triple<String, String, TitleLoader>("stoner", "Stoner Section") { d ->
+        WatchCatalog.byNames(this, if (type == "MOVIE") StonerPicks.films else StonerPicks.series, type, d) }
     list += Triple<String, String, TitleLoader>("pop", "All $what") { d -> WatchCatalog.titles(this, packages = shorts(), types = listOf(type), first = 60, done = d) }
     for ((g, name) in railGenres) row("g_$g", name, listOf(g)) { it?.take(40) }
     // A few extras for the big genres.
