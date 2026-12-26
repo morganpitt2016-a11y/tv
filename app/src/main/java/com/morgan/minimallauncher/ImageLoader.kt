@@ -33,6 +33,9 @@ object ImageLoader {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
+    /** Another app is on screen (Netflix, YouTube): give the picture memory back to it. Pictures reload from disk. */
+    fun trim(all: Boolean) { if (all) memory.evictAll() else memory.trimToSize(8 * 1024 * 1024) }
+
     fun load(view: ImageView, url: String?, maxWidth: Int = POSTER, fade: Boolean = true, done: ((Bitmap?) -> Unit)? = null) {
         synchronized(pending) { pending.remove(view)?.cancel(false) }
         view.tag = url

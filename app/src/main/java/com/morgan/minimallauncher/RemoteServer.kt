@@ -476,6 +476,16 @@ object Foreground : Application.ActivityLifecycleCallbacks {
 }
 
 class LauncherApp : Application() {
+    /** The TV has 2 GB for everything: with another app on screen, let go of pictures and engines nobody is using. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+        val all = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        ImageLoader.trim(all)
+        if (all) { AppTiles.clear(); TileRenderer.clear() }
+        Bg.run { LiveSubtitles.dropIfIdle(); Brain.stop() }
+    }
+
     override fun onCreate() {
         super.onCreate()
         // If the launcher ever crashes, keep what went wrong so it can be fixed (sent next time, only with Share with Claude on).

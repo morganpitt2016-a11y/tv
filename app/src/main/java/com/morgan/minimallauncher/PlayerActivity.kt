@@ -981,7 +981,12 @@ class PlayerActivity : Activity() {
                 }
             }
             recordingTick()
-            if (++ticks % 15 == 0) saveProgress()
+            if (++ticks % 15 == 0) {
+                saveProgress()
+                // Subtitles off: their speech engine (~150 MB) goes back to the TV so the film doesn't stutter. (Checked here
+                // because Android 14 no longer tells an app on screen that memory is short.)
+                if (liveSubs == null && !subsStarting) Bg.run { LiveSubtitles.dropIfIdle() }
+            }
             // Let the other TV know what's on here (for its "On the other TV" corner).
             if ((ticks == 5 || ticks % 180 == 0) && player?.isPlaying == true) {
                 val app = applicationContext
@@ -2837,12 +2842,6 @@ class PlayerActivity : Activity() {
         handler.removeCallbacks(showPause)
         if (!::pauseInfo.isInitialized || pauseInfo.visibility != View.VISIBLE) return
         pauseInfo.animate().alpha(0f).setDuration(200).withEndAction { pauseInfo.visibility = View.GONE }.start()
-    }
-
-    /** The TV is short of memory (it only has 2 GB): give back the speech engine if subtitles aren't running, so the film doesn't stutter. */
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && liveSubs == null && !subsStarting) Bg.run { LiveSubtitles.dropIfIdle() }
     }
 
     override fun onDestroy() {

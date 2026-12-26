@@ -310,6 +310,9 @@ class MainActivity : AppCompatActivity() {
         val sig = allApps.joinToString("|") { it.packageName }.hashCode() * 31 + ProfileManager.getActiveProfile(this).hashCode()
         if (onlyIfChanged && perfStart - lastRefreshAt < 4_000L && sig == lastRefreshSig) { Perf.note("Home: refresh skipped", perfStart); return }
         lastRefreshAt = perfStart; lastRefreshSig = sig
+        // Each row is only built again when what it shows has changed (rebuilding every tile froze the screen for up to
+        // 0.6 s on each return home). Anything edited here on the home screen always rebuilds.
+        if (!onlyIfChanged) { profilesKey = null; dockKey = null; recentKey = null }
         val saved = savedFocus()
         applyProfileStyle()
         var t = Perf.now()
@@ -327,6 +330,15 @@ class MainActivity : AppCompatActivity() {
             restoreFocus(saved)
         }
         Perf.note("Home: refresh", perfStart)
+    }
+
+    /** What each row was last built from (null = build it again). */
+    private var profilesKey: Any? = null
+    private var dockKey: Any? = null
+    private var recentKey: Any? = null
+
+    private fun settle(v: View, focused: Boolean, scale: Float, lift: Float) {
+        if (kotlin.math.abs(v.scaleX - (if (focused) scale else 1f)) > 0.01f) Motion.focus(v, focused, scale, lift)
     }
 
     private fun savedFocus(): Pair<ViewGroup, Int>? {
@@ -540,9 +552,13 @@ class MainActivity : AppCompatActivity() {
     // ---------- Profile selector ----------
 
     private fun buildProfileSwitch() {
-        profileSwitch.removeAllViews()
         val active = ProfileManager.getActiveProfile(this)
-        for (name in ProfileManager.getProfiles(this)) {
+        val people = ProfileManager.getProfiles(this)
+        val key = listOf(active, people.toList())
+        if (key == profilesKey && profileSwitch.childCount > 0) return
+        profilesKey = key
+        profileSwitch.removeAllViews()
+        for (name in people) {
             val isActive = name == active
             val seg = TextView(this).apply {
                 text = name
@@ -685,11 +701,19 @@ class MainActivity : AppCompatActivity() {
      * a small dock.
      */
     private fun buildDock(allApps: List<AppEntry>) {
-        dock.removeAllViews()
         val order = ProfileManager.getDockOrder(this)
         val byPkg = allApps.associateBy { it.packageName }
         val apps = (if (order.isEmpty()) allApps.take(6) else order.mapNotNull { byPkg[it] }).take(9)
         dockPackages = apps.map { it.packageName }
+        // The app list is made afresh whenever an app is added, removed or updated, so the same list = the same tiles.
+        val key = listOf(System.identityHashCode(allApps), dockPackages, ProfileManager.getActiveProfile(this), ProfileStyle.of(this))
+        if (key == dockKey && dock.childCount > 0) {
+            // A tile left mid-bounce by opening an app goes back to its proper size.
+            for (i in 0 until dock.childCount) dock.getChildAt(i).let { settle(it, it.isFocused, 1.12f, 12f) }
+            return
+        }
+        dockKey = key
+        dock.removeAllViews()
 
         // Tiles shrink only when there are too many to fit the screen.
         val count = apps.size + 2
@@ -983,8 +1007,23 @@ class MainActivity : AppCompatActivity() {
     // ---------- Continue watching (artwork + text, no cards) ----------
 
     private fun buildKeepWatching(allApps: List<AppEntry>) {
-        keepWatchingRow.removeAllViews()
         val recents = if (Prefs.widget(this, Prefs.W_RECENT)) RecentAppsTracker.getRecent(this, allApps, limit = 3) else emptyList()
+        // What we legitimately know: the title you opened from Watch in this app, and
+        // what the app itself reports playing (title + real progress), if it shares that.
+        val known = recents.map { r ->
+            WatchCatalog.lastForApp(this, r.app.packageName)?.takeIf { (_, at) -> at >= r.openedAt - 120_000L }?.first to NowPlaying.forPackage(this, r.app.packageName)
+        }
+        val key = listOf(System.identityHashCode(allApps), recents.mapIndexed { i, r ->
+            val (o, p) = known[i]
+            listOf(r.app.packageName, o?.name, o?.backdrop, p?.title, p?.artist, p?.art != null,
+                p?.takeIf { it.duration > 0 }?.let { (it.progress * 100).toInt() }, if (p == null) relativeTime(r.openedAt) else null)
+        })
+        if (key == recentKey && keepWatchingRow.childCount == recents.size) {
+            for (i in 0 until keepWatchingRow.childCount) (keepWatchingRow.getChildAt(i) as? ViewGroup)?.let { settle(it.getChildAt(0), it.isFocused, 1.1f, 10f) }
+            return
+        }
+        recentKey = key
+        keepWatchingRow.removeAllViews()
         val visibility = if (recents.isEmpty()) View.GONE else View.VISIBLE
         keepWatchingLabel.visibility = visibility
         keepWatchingRow.visibility = visibility
@@ -992,10 +1031,7 @@ class MainActivity : AppCompatActivity() {
 
         for ((index, recent) in recents.withIndex()) {
             val app = recent.app
-            // What we legitimately know: the title you opened from Watch in this app, and
-            // what the app itself reports playing (title + real progress), if it shares that.
-            val opened = WatchCatalog.lastForApp(this, app.packageName)?.takeIf { (_, at) -> at >= recent.openedAt - 120_000L }?.first
-            val playing = NowPlaying.forPackage(this, app.packageName)
+            val (opened, playing) = known[index]
             val title = playing?.title ?: opened?.name ?: app.label
             val subtitle = listOfNotNull(
                 if (title != app.label) app.label else null,

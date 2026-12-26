@@ -126,6 +126,7 @@ object Diag {
             cmd == "arrive" -> android.os.Handler(android.os.Looper.getMainLooper()).post { send(app, "away", "arrive: " + AwayRemote.arrive(app)) }
             cmd == "tunelog" -> send(app, "tunelog", TiviTuner.logText())
             cmd == "perf" -> send(app, "perf", Perf.text())
+            cmd == "mem" -> thread(isDaemon = true) { send(app, "mem", Perf.memory(app)) }
             cmd == "subs" -> send(app, "subs", onMain { PlayerActivity.subsReport() })
             cmd == "brain" -> thread(isDaemon = true) { send(app, "brain", try { Brain.selfTest(app) } catch (e: Throwable) { "brain test crashed: ${e.javaClass.simpleName}: ${e.message}" }) }
             cmd == "screen" -> send(app, "screen", onMain { TiviTuner.tiviScreen() })

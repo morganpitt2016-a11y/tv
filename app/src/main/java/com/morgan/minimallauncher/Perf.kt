@@ -30,6 +30,16 @@ object Perf {
         if (log.isEmpty()) "Nothing timed yet. Use the TV for a bit, then look again." else log.joinToString("\n")
     }
 
+    /** Where the TV's memory has gone: the whole TV, and what this launcher holds. */
+    fun memory(c: Context): String {
+        val am = c.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val own = android.os.Debug.MemoryInfo().also { android.os.Debug.getMemoryInfo(it) }
+        val sys = try { java.io.File("/proc/meminfo").readLines().filter { it.startsWith("Swap") || it.startsWith("MemAvailable") }.joinToString("\n") } catch (e: Exception) { "" }
+        return "TV: ${mi.availMem / 1_048_576} of ${mi.totalMem / 1_048_576} MB free, low=${mi.lowMemory} (threshold ${mi.threshold / 1_048_576} MB), on for ${SystemClock.elapsedRealtime() / 3_600_000} h\n$sys\n" +
+            "Launcher (KB): " + own.memoryStats.entries.joinToString(", ") { "${it.key.removePrefix("summary.")}=${it.value}" }
+    }
+
     private fun timed(label: String, block: () -> String?): String {
         val t0 = now()
         val extra = try { block() } catch (e: Throwable) { "failed: ${e.javaClass.simpleName}" }
