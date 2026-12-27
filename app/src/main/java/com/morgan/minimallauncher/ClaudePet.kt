@@ -107,6 +107,7 @@ class ClaudePet(context: Context) : View(context) {
     }
 
     private var running = false
+    private val seen = Rect()
     // A small box (Fire TV Stick Lite) redraws the whole screen for every step: 10 steps a second there, 30 elsewhere -
     // still smooth for a pixel pet, and the home screen stops using most of the processor.
     private val frameGapNs = if (Device.lite(context)) 100_000_000L else 31_000_000L
@@ -116,7 +117,8 @@ class ClaudePet(context: Context) : View(context) {
         override fun doFrame(now: Long) {
             // 30 frames a second is plenty for a pixel pet, and halves the work; resting while the screen is dimmed.
             if (PetClock.resting || (last != 0L && now - last < frameGapNs)) { if (running) Choreographer.getInstance().postFrameCallback(this); if (PetClock.resting) last = 0L; return }
-            if (last != 0L) { step(((now - last) / 1e9f).coerceAtMost(maxStep)); invalidate() }
+            // Further down the page than you've scrolled: nothing to draw.
+            if (last != 0L && getGlobalVisibleRect(seen)) { step(((now - last) / 1e9f).coerceAtMost(maxStep)); invalidate() }
             last = now
             if (running) Choreographer.getInstance().postFrameCallback(this)
         }

@@ -509,7 +509,8 @@ class MainActivity : AppCompatActivity() {
                 val breathe = 0.025f * sin(2 * PI * (System.currentTimeMillis() % 120_000) / 120_000.0).toFloat()
                 (base + breathe).coerceIn(0f, 0.3f)
             }
-            ambientShade.animate().alpha(target).setDuration(AMBIENT_STEP_MS).setInterpolator(LinearInterpolator()).start()
+            // Set in tiny steps, not faded: a fade that never ends redrew the whole screen 30 times a second, all day long.
+            if (kotlin.math.abs(ambientShade.alpha - target) > 0.0005f) ambientShade.alpha = target
             handler.postDelayed(this, AMBIENT_STEP_MS)
         }
     }
@@ -1206,6 +1207,6 @@ class MainActivity : AppCompatActivity() {
         private const val GRID_GAP = 20
         private val SETTINGS_GRADIENT = intArrayOf(0xFF9A9AA0.toInt(), 0xFF6E6E73.toInt())
         private const val NIGHT_FADE_MS = 900L
-        private const val AMBIENT_STEP_MS = 60_000L
+        private const val AMBIENT_STEP_MS = 2_000L
     }
 }
