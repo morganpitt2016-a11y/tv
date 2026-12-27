@@ -232,7 +232,7 @@ class PlayerActivity : Activity() {
                 Diag.send(app, "player", "Morgan's Subtitles for \"$name\"${if (season > 0) " S${season}E$ep" else ""}: ${saved.size} lines, already made")
                 runOnUiThread {
                     if (isDestroyed || ourSubsFor != key) return@runOnUiThread
-                    ourSubs = saved; ourShown = null; ourSubsOn = want
+                    ourSubs = saved; ourShown = null; ourSubsOn = want; madeLive = false
                     handler.removeCallbacks(ourTick); handler.post(ourTick)
                     if (force) GlassUi.toast(this, "Subtitles on")
                 }
@@ -258,7 +258,7 @@ class PlayerActivity : Activity() {
         val same = liveKey == k
         liveKey = k
         if (!same) ourSubs = emptyList()
-        ourShown = null; ourSubsOn = true
+        ourShown = null; ourSubsOn = true; madeLive = true
         playheadForSubs = p.currentPosition
         val started = android.os.SystemClock.uptimeMillis()
         var first = true
@@ -277,6 +277,24 @@ class PlayerActivity : Activity() {
         handler.removeCallbacks(ourTick); handler.post(ourTick)
         if (announce) GlassUi.toast(this, "Morgan's Subtitles - made as you watch, ready in a few seconds")
         Diag.send(this, "player", "Morgan's Subtitles: making them live for \"${seriesTitle ?: titleText}\" from ${p.currentPosition / 1000}s")
+    }
+
+    /** The lines on screen are ones made here as you watch (not a finished film's from the library). */
+    private var madeLive = false
+
+    /** Subtitles off: stop making them as well, and give their speech engine's memory back - not just hide them. */
+    private fun hideOurSubs() {
+        ourSubsOn = false
+        if (liveSubs == null) return
+        stopLiveSubs()
+        Bg.run { LiveSubtitles.dropIfIdle(evenIfWarm = true) }
+    }
+
+    /** On again: carry on making them from here if that's how this film's are done. */
+    private fun showOurSubs() {
+        ourSubsOn = true
+        val k = liveKey
+        if (madeLive && liveSubs == null && !subsStarting && k != null) startLiveSubs(k, announce = false)
     }
 
     /** Stop making subtitles; the whole film done (start to end) is kept for next time and your other TVs. */
@@ -1826,11 +1844,11 @@ class PlayerActivity : Activity() {
         })
         if (type == C.TRACK_TYPE_TEXT) d.button("Off" + if (ours && !ourSubsOn) "  ✓" else "") {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-            ourSubsOn = false
+            hideOurSubs()
             rememberTrack(C.TRACK_TYPE_TEXT, "off")
         }
         if (ours && ourSubs != null) {
-            d.button("Morgan's Subtitles" + if (ourSubsOn) "  ✓" else "") { ourSubsOn = true; rememberTrack(C.TRACK_TYPE_TEXT, "en") }
+            d.button("Morgan's Subtitles" + if (ourSubsOn) "  ✓" else "") { showOurSubs(); rememberTrack(C.TRACK_TYPE_TEXT, "en") }
             d.button("Subtitles Earlier (½ s)") { ourOffset += 500; ourShown = null; GlassUi.toast(this, "Subtitles ${fmtOffset()}") }
             d.button("Subtitles Later (½ s)") { ourOffset -= 500; ourShown = null; GlassUi.toast(this, "Subtitles ${fmtOffset()}") }
         } else if (ours && SubtitleModel.engineOk) d.button("Morgan's Subtitles", GlassDialog.Style.BOLD) { rememberTrack(C.TRACK_TYPE_TEXT, "en"); fetchOurSubs(force = true) }
@@ -2588,10 +2606,10 @@ class PlayerActivity : Activity() {
             }
             "subs" -> {
                 val off = p?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) != false
-                pill("Off", off && !ourSubsOn) { ourSubsOn = false; p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
+                pill("Off", off && !ourSubsOn) { hideOurSubs(); p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
                     rememberTrack(C.TRACK_TYPE_TEXT, "off"); fillInfo("subs") }
                 val list = choices(C.TRACK_TYPE_TEXT)
-                if (list.isEmpty() && ourSubs != null) pill("Morgan's Subtitles", ourSubsOn) { ourSubsOn = true; rememberTrack(C.TRACK_TYPE_TEXT, "en"); fillInfo("subs") }
+                if (list.isEmpty() && ourSubs != null) pill("Morgan's Subtitles", ourSubsOn) { showOurSubs(); rememberTrack(C.TRACK_TYPE_TEXT, "en"); fillInfo("subs") }
                 // None yet: Morgan's Subtitles can be made on this TV as you watch.
                 else if (list.isEmpty() && SubtitleModel.engineOk) pill("Morgan's Subtitles", false) {
                     rememberTrack(C.TRACK_TYPE_TEXT, "en"); hideInfoPanel(); fetchOurSubs(force = true)
@@ -2884,10 +2902,10 @@ class PlayerActivity : Activity() {
             "skip" -> p.seekTo((p.currentPosition + b.optLong("s") * 1000).coerceAtLeast(0))
             "subs" -> when (val i = b.optInt("i", -1)) {
                 -1 -> { p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-                    ourSubsOn = false; rememberTrack(C.TRACK_TYPE_TEXT, "off") }
-                -2 -> { rememberTrack(C.TRACK_TYPE_TEXT, "en"); if (ourSubs == null) { if (!SubtitleModel.engineOk) return false; fetchOurSubs(force = true) } else ourSubsOn = true }
+                    hideOurSubs(); rememberTrack(C.TRACK_TYPE_TEXT, "off") }
+                -2 -> { rememberTrack(C.TRACK_TYPE_TEXT, "en"); if (ourSubs == null) { if (!SubtitleModel.engineOk) return false; fetchOurSubs(force = true) } else showOurSubs() }
                 else -> { val c = choices(C.TRACK_TYPE_TEXT).getOrNull(i) ?: return false
-                    ourSubsOn = false
+                    hideOurSubs()
                     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .setOverrideForType(TrackSelectionOverride(c.group.mediaTrackGroup, c.index)).build()
                     rememberTrack(C.TRACK_TYPE_TEXT, c.group.getTrackFormat(c.index).language?.takeIf { it != "und" }) }
