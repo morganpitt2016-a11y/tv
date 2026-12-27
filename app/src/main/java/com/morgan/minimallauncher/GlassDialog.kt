@@ -187,6 +187,9 @@ class GlassDialog(private val context: Context) {
                 clipChildren = false
                 clipToPadding = false
                 overScrollMode = View.OVER_SCROLL_NEVER
+                // The rest of the list stays inside the card, fading out at the edge where there's more.
+                outlineProvider = android.view.ViewOutlineProvider.BOUNDS; clipToOutline = true
+                isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(c, 26f))
                 setPadding(dp(c, 10f), dp(c, 4f), dp(c, 10f), dp(c, 8f))      // room for the focused button to grow
                 addView(buttons)
             }
