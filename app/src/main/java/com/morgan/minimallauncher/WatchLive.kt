@@ -234,7 +234,21 @@ internal fun WatchActivity.bindProgramme(h: Holder, ch: LiveGuide.Channel, p: Li
     if (h is TileHolder) {
         h.sub?.text = "${ch.name} · ${timeRange(p)}"
         h.tile.progress = if (p.isOn()) p.progress() else -1f
-        TileArt.load(h.tile, Film(p.title, p.image, null, null, quiet = true), raised = p.isOn())
+        val plain = { TileArt.load(h.tile, Film(p.title, p.image, null, null, quiet = true), raised = p.isOn()) }
+        // A film: its official wide picture when it's known for certain (same name, and same year if the guide says one).
+        val film = p.stop - p.start >= 80 * 60_000L && !NOT_FILM.containsMatchIn(p.title) && !SPORT.containsMatchIn(p.title)
+        val year = Regex("\\b(19[3-9]\\d|20[0-4]\\d)\\b").find(p.desc.take(400))?.value?.toIntOrNull()
+        val name = if (year != null) "${p.title} ($year)" else p.title
+        fun dress(t: WatchCatalog.Title?) {
+            if (t?.backdrop == null || (year != null && kotlin.math.abs(t.year - year) > 1)) plain()
+            else TileArt.load(h.tile, Film(p.title, t.backdrop, p.image, t.imdbId, quiet = true), raised = p.isOn())
+        }
+        val mine = "${p.title} on ${ch.name}"
+        when {
+            !film -> plain()
+            resumeTitles.containsKey(name) -> dress(resumeTitles[name])
+            else -> { h.tile.want = "find|$mine"; h.tile.show(null, false); resumeTitle(name, "film") { if (h.root.contentDescription == mine) dress(it) } }
+        }
     } else {
         h.progress?.let { bar -> bar.post { bar.layoutParams.width = ((h.root.width) * p.progress()).toInt(); bar.requestLayout() } }
         ImageLoader.load(h.image, p.image ?: ch.logo, ImageLoader.CARD)

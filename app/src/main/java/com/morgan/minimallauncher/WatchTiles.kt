@@ -91,7 +91,15 @@ internal object TileArt {
             fill(canvas, soft, w, h, 0.5f)
             canvas.drawColor(0x73000000)
             val pw = h * source.width / source.height.toFloat()
-            canvas.drawBitmap(source, null, RectF(w - pw, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+            // Its left edge melts into the soft copy: no line down the middle of the card.
+            val at = RectF(w - pw, 0f, w.toFloat(), h.toFloat())
+            val layer = canvas.saveLayer(at, null)
+            canvas.drawBitmap(source, null, at, Paint(Paint.FILTER_BITMAP_FLAG))
+            canvas.drawRect(at, Paint(Paint.DITHER_FLAG).apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+                shader = LinearGradient(at.left, 0f, at.left + pw * 0.42f, 0f, 0, 0xFF000000.toInt(), Shader.TileMode.CLAMP)
+            })
+            canvas.restoreToCount(layer)
         } else fill(canvas, source, w, h, 0.35f)
         source.recycle()
         val shade = Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, h.toFloat(), 0f, h * 0.35f, 0x99000000.toInt(), 0, Shader.TileMode.CLAMP) }
