@@ -86,6 +86,9 @@ class WatchActivity : AppCompatActivity() {
     // The glass pop-up that's open (title menu or sidebar), and where the highlight goes back to.
     internal var popMenu: FrameLayout? = null
     internal var popReturn: View? = null
+    /** Where the highlight is inside the open menu. */
+    internal var menuAt: View? = null
+    internal fun holdInMenu(m: ViewGroup) { (menuAt?.takeIf { it.isIn(m) } ?: m.getFocusables(View.FOCUS_DOWN).firstOrNull())?.requestFocus() }
     internal var providers: List<WatchCatalog.Provider> = emptyList()
     internal var installed: List<WatchCatalog.Provider> = emptyList()
     /** The films taking turns in the big picture on Home, Films and Shows, and whose turn it is. */
@@ -227,8 +230,13 @@ class WatchActivity : AppCompatActivity() {
         // Glide each row to the top of the rows area as focus reaches it.
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             if (new == null) return@addOnGlobalFocusChangeListener
+            // A menu is open: the highlight stays in it, whatever finishes loading behind.
+            (popMenu ?: rail)?.let { m ->
+                if (new.isIn(m)) menuAt = new
+                else m.post { if (popMenu === m || rail === m) holdInMenu(m) }
+                return@addOnGlobalFocusChangeListener
+            }
             if (detail != null) { detailFocusMoved(new); return@addOnGlobalFocusChangeListener }
-            if (popMenu != null) return@addOnGlobalFocusChangeListener
             if (new === pill || stage.has(new) || new.parent === searchBar) setHeroCollapsed(false)
             val row = rowOf(new) ?: return@addOnGlobalFocusChangeListener
             if (rows.indexOfChild(row) >= rows.childCount - 3) moreRowsFor[rows]?.invoke()
@@ -358,7 +366,8 @@ class WatchActivity : AppCompatActivity() {
             if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
             // Up and Down stop at the ends of the list.
             val f = currentFocus
-            if (event.action == KeyEvent.ACTION_DOWN && f != null && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
+            if (f == null || !f.isIn(it)) { if (event.action == KeyEvent.ACTION_DOWN) holdInMenu(it); return true }
+            if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
                 android.view.FocusFinder.getInstance().findNextFocus(it, f, if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN) == null) return true
         }
         if (stageKey(event)) return true

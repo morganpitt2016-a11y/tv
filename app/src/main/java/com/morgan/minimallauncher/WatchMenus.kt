@@ -46,6 +46,13 @@ internal fun WatchActivity.closePopMenu(): Boolean {
     return true
 }
 
+/** Whether this is somewhere inside [parent]. */
+internal fun View.isIn(parent: View): Boolean {
+    var p: android.view.ViewParent? = this.parent
+    while (p != null) { if (p === parent) return true; p = p.parent }
+    return false
+}
+
 /** Keys while a pop-up is open: Back (or Right on the sidebar) closes it; Left/Right can't wander off behind it. */
 internal fun WatchActivity.popMenuKey(event: KeyEvent): Boolean? {
     val m = popMenu ?: return null
@@ -53,6 +60,8 @@ internal fun WatchActivity.popMenuKey(event: KeyEvent): Boolean? {
         if (event.action == KeyEvent.ACTION_DOWN) closePopMenu(); return true
     }
     if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return true
+    // The highlight has to be in the menu (OK must never press something behind it).
+    if (currentFocus?.isIn(m) != true) { if (event.action == KeyEvent.ACTION_DOWN) holdInMenu(m); return true }
     // Up and Down stop at the ends instead of slipping out to the page behind.
     if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
         val f = currentFocus ?: return null

@@ -268,7 +268,7 @@ internal fun WatchActivity.layoutPage(ms: Long = 380) {
     val x = if (menu) dp(this, ASIDE).toFloat() else 0f
     val low = heroCollapsed
     val h = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-    val rest = if (low) 0f else if (onStage) h - dp(this, 116f + ROWS_TOP).toFloat() else dp(this, 262f - ROWS_TOP).toFloat()
+    val rest = if (low) 0f else if (onStage) h - dp(this, 116f + ROWS_TOP).toFloat() else dp(this, (if (tab == "search") 160f else 274f) - ROWS_TOP).toFloat()
     val searching = tab == "search" && searchBar != null
     put(nav, page && !low && !menu, 0f, 0f, ms)
     put(stage.view, page && !low && onStage && stage.film != null, x, if (low) -dp(this, 40f).toFloat() else 0f, ms)

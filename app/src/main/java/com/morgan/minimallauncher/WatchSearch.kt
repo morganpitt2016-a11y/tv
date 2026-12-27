@@ -115,7 +115,7 @@ internal fun WatchActivity.showRecentSearches() {
 // ---------- Search ----------
 
 /** OK on Search: type straight into the search bar (results appear as you type). */
-internal fun WatchActivity.askSearch() { showSearchTab(); showSearchBar(focus = true) }
+internal fun WatchActivity.askSearch() { showSearchTab(); if (detail == null) setHeroImage(null); showSearchBar(focus = true) }
 
 internal fun WatchActivity.search(query: String, focusResults: Boolean = true) {
     lastSearch = query
@@ -145,7 +145,7 @@ internal fun WatchActivity.search(query: String, focusResults: Boolean = true) {
         rows.addView(r.view)
     }
     if (focusResults) {
-        rows.post { firstItem()?.requestFocus() }
-        handler.postDelayed({ if (tab == "search" && rows.findFocus() == null) firstItem()?.requestFocus() }, 1500)
+        rows.post { if (popMenu == null) firstItem()?.requestFocus() }
+        handler.postDelayed({ if (tab == "search" && popMenu == null && detail == null && rows.findFocus() == null) firstItem()?.requestFocus() }, 1500)
     }
 }

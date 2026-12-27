@@ -107,7 +107,7 @@ internal fun WatchActivity.bindVod(h: Holder, v: Xtream.Vod) {
             .button("Cancel").show()
         true
     }
-    val rest: () -> Unit = { showPlainHero("DODGY BOX  ·  FILM", name, "OK to watch  ·  hold OK to download for later"); setHeroImage(v.icon) }
+    val rest: () -> Unit = { showPlainHero("DODGY BOX  ·  FILM", name, "OK to watch  ·  hold OK to download for later"); setHeroImage(resumeTitles[name]?.backdrop ?: v.icon) }
     if (h is TileHolder) tileFocus(h, rest) else focusEffect(h.root, rest)
 }
 
@@ -118,7 +118,7 @@ internal fun WatchActivity.bindSeries(h: Holder, s: Xtream.Series) {
     if (h is TileHolder) dressLibrary(h, name, s.cover, "episode") else ImageLoader.load(h.image, s.cover)
     h.root.setOnClickListener { openLibrarySeries(s) }
     val rest: () -> Unit = {
-        showPlainHero("DODGY BOX  ·  SERIES", name, "Press OK for the episodes."); setHeroImage(s.cover)
+        showPlainHero("DODGY BOX  ·  SERIES", name, "Press OK for the episodes."); setHeroImage(resumeTitles[name]?.backdrop ?: s.cover)
         val app = applicationContext
         Thread { try { Xtream.episodes(app, s) } catch (_: Exception) {} }.apply { priority = Thread.MIN_PRIORITY }.start()   // ready for OK
     }
