@@ -181,6 +181,7 @@ class HomeHero(
         val from = if (aUp) a else b
         aUp = !aUp
         into.animate().cancel(); from.animate().cancel()
+        if (from.drawable != null) from.alpha = 1f              // moved on mid-fade: never a dip to black
         into.setImageBitmap(art.picture)
         into.visibility = View.VISIBLE
         into.bringToFront()
