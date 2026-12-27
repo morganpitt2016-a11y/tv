@@ -597,7 +597,7 @@ class MainActivity : AppCompatActivity() {
         sceneShade.background = shadePicture { c, w, h -> HeroArt.shade(c, w, h) }
         fullShade.background = shadePicture { c, w, h ->
             val p = android.graphics.Paint(android.graphics.Paint.DITHER_FLAG)
-            p.shader = android.graphics.LinearGradient(0f, 0f, w * 0.52f, 0f, 0xA8000000.toInt(), 0, Shader.TileMode.CLAMP)
+            p.shader = android.graphics.LinearGradient(0f, 0f, w * 0.62f, 0f, intArrayOf(0xCC000000.toInt(), 0xA0000000.toInt(), 0), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, h, p)
             p.shader = android.graphics.LinearGradient(0f, h, 0f, h * 0.6f, 0x99000000.toInt(), 0, Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, h, p)
@@ -710,7 +710,16 @@ class MainActivity : AppCompatActivity() {
                 full -> { closeFull(); true }
                 else -> false
             }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> f === clockPill
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> when {
+                f === clockPill -> true
+                inFull -> {
+                    // Along the buttons only: the apps are still there, unseen, just behind them.
+                    val shown = (0 until fullButtons.childCount).map { fullButtons.getChildAt(it) }.filter { it.visibility == View.VISIBLE }
+                    shown.getOrNull(shown.indexOf(f) + if (code == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1)?.requestFocus()
+                    true
+                }
+                else -> false
+            }
             else -> false
         }
     }
@@ -728,10 +737,12 @@ class MainActivity : AppCompatActivity() {
         ui.animate().translationY(dp(46).toFloat())
         settleScene()
         fullButtons.getChildAt(0).requestFocus()
+        ui.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS      // nothing hidden can take the highlight
     }
 
     private fun closeFull() {
         full = false
+        ui.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         ui.animate().translationY(0f)
         settleScene()
         backToBar()
@@ -751,7 +762,6 @@ class MainActivity : AppCompatActivity() {
         }
         fullButtons.getChildAt(1).visibility = if (item.title != null) View.VISIBLE else View.GONE
         fullButtons.getChildAt(2).visibility = if (hero.count() > 1) View.VISIBLE else View.GONE
-        stopAtEnds(fullButtons)
     }
 
     /** Where to play it: the app you were on, else the best one you have. */
