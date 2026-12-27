@@ -250,10 +250,10 @@
                     android:layout_marginTop="6dp"
                     android:fontFamily="@font/inter_medium"
                     android:includeFontPadding="false"
-                    android:shadowColor="#66000000"
-                    android:shadowRadius="6"
+                    android:shadowColor="#99000000"
+                    android:shadowRadius="8"
                     android:text="Press up for Control Centre"
-                    android:textColor="#99FFFFFF"
+                    android:textColor="#C7FFFFFF"
                     android:textSize="11.5dp" />
             </LinearLayout>
 
@@ -271,20 +271,6 @@
                 android:paddingStart="26dp"
                 android:paddingEnd="26dp" />
 
-            <!-- Name of the app you're on -->
-            <TextView
-                android:id="@+id/dockLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="511dp"
-                android:alpha="0"
-                android:fontFamily="@font/inter_medium"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:shadowColor="#80000000"
-                android:shadowRadius="6"
-                android:textColor="#F2FFFFFF"
-                android:textSize="11dp" />
 
             <!-- Everything below: the rest of your apps (peeking up), Continue Watching, more apps, Claude's room -->
             <LinearLayout

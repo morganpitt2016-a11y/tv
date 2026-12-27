@@ -132,7 +132,7 @@ class HomeHero(
             val name = r.series ?: r.title
             findResumeTitle(activity, name, r.kind) { t ->
                 val art = t?.backdrop ?: Prefs.string(activity, "rart_$name")
-                if (art != null) out[i] = Item(name, art, t?.imdbId, t, r)
+                if (art != null) out[i] = Item(t?.name ?: name.replace(Regex("\\s*\\((19|20)\\d{2}\\)"), ""), art, t?.imdbId, t, r)
                 if (!heard[i]) { heard[i] = true; if (heard.all { it }) done(out.filterNotNull()) }
             }
         }

@@ -24,13 +24,20 @@ class HomeScreenTest {
 
     @Test fun everyAppIsShownOnceAndRemovedOnesAreSkipped() {
         val (bar, below) = HomeRow.split(listOf("gone", "b", "b", "a"), all)
-        assertEquals(listOf("b", "a"), bar)
+        assertEquals(listOf("b", "a", "c", "d"), bar)
         assertEquals(all.toSet(), (bar + below).toSet())
         assertEquals(all.size, (bar + below).size)
     }
 
+    @Test fun anEmptyPlaceGoesToAFilmAppFirst() {
+        val prime = "com.amazon.amazonvideo.livingroom"
+        val (bar, below) = HomeRow.split(listOf("b", "c", "d"), all + prime)
+        assertEquals(listOf("b", "c", "d", prime), bar)
+        assertEquals(listOf("a", "e", "f", "g"), below)
+    }
+
     @Test fun aHiddenAppYouChoseStillShows() {
-        assertEquals(listOf("a"), HomeRow.split(listOf("a"), all, hidden = setOf("a")).first)
+        assertEquals(listOf("a", "c", "d", "e"), HomeRow.split(listOf("a"), all, hidden = setOf("a", "b")).first)
     }
 
     @Test fun blurKeepsAFlatColourAndSpreadsADot() {

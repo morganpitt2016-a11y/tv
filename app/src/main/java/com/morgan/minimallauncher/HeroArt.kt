@@ -33,10 +33,11 @@ object HeroArt {
     fun make(c: Context, backdrop: String, imdb: String?): Art? {
         kept.get(backdrop)?.let { return it }
         val lite = Device.lite(c)
-        val file = ImageLoader.file(c, sharp(c, backdrop)) ?: ImageLoader.file(c, backdrop) ?: return null
         val w = if (lite) 1280 else 1600
         val h = w * 9 / 16
-        val source = decode(file.path, w) ?: return null
+        // The film's official artwork first; a still from it only when there isn't any.
+        val source = listOfNotNull(artUrl(imdb), sharp(c, backdrop), backdrop).distinct()
+            .firstNotNullOfOrNull { u -> ImageLoader.file(c, u)?.let { f -> decode(f.path, w) ?: run { f.delete(); null } } } ?: return null
         val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(picture)
         val s = maxOf(w / source.width.toFloat(), h / source.height.toFloat())
@@ -58,7 +59,7 @@ object HeroArt {
 
     /** Fetches the files only, so the picture is quick when it's wanted. */
     fun prefetch(c: Context, backdrop: String, imdb: String?) {
-        ImageLoader.file(c, sharp(c, backdrop))
+        artUrl(imdb)?.let { ImageLoader.file(c, it) } ?: ImageLoader.file(c, sharp(c, backdrop))
         imdb?.let { ImageLoader.file(c, logoUrl(it)) }
     }
 
@@ -124,6 +125,7 @@ object HeroArt {
 
     // ---------- The film's own logo ----------
 
+    private fun artUrl(imdb: String?) = imdb?.takeIf { it.startsWith("tt") }?.let { "https://images.metahub.space/background/medium/$it/img" }
     private fun logoUrl(imdb: String) = "https://images.metahub.space/logo/medium/$imdb/img"
 
     private fun logo(c: Context, imdb: String?): Bitmap? {

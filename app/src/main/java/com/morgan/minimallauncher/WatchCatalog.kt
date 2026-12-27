@@ -182,7 +182,7 @@ object WatchCatalog {
         if (genres.isNotEmpty()) filter.put("genres", JSONArray(genres))
         val vars = JSONObject().put("country", country()).put("language", "en").put("first", first)
             .put("filter", filter).put("sortBy", sort)
-        val key = "t_" + (vars.toString().hashCode().toLong() and 0xffffffffL)
+        val key = "t2_" + (vars.toString().hashCode().toLong() and 0xffffffffL)
         val fresh = if (search != null) 30 * 60_000L else FRESH_MS
         // Already loaded recently: show it instantly.
         memory[key]?.let { (at, list) -> if (System.currentTimeMillis() - at < fresh) { done(list); return } }

@@ -53,7 +53,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var keepWatchingRow: LinearLayout
     private lateinit var dock: LinearLayout
     private lateinit var rails: LinearLayout
-    private lateinit var dockLabel: TextView
     private lateinit var claudePet: ClaudePet
     private var lastSelfEnable = 0L
     private lateinit var claudePanel: FrameLayout
@@ -108,7 +107,6 @@ class MainActivity : AppCompatActivity() {
         keepWatchingRow = findViewById(R.id.keepWatchingRow)
         dock = findViewById(R.id.dock)
         rails = findViewById(R.id.rails)
-        dockLabel = findViewById(R.id.dockLabel)
         sceneShade = findViewById(R.id.sceneShade)
         heroLayer = findViewById(R.id.heroLayer)
         pageBlur = findViewById(R.id.pageBlur)
@@ -853,7 +851,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addDockTile(art: android.graphics.Bitmap, label: String, heroName: String, onClick: (View) -> Unit): View {
-        val name = label.removePrefix("Open ").substringBefore(":")
         val tile = appTile(picture(art), label) { v, has ->
             Motion.float(v, has, BAR_GROW)
             if (has) {
@@ -861,28 +858,10 @@ class MainActivity : AppCompatActivity() {
                 hero.focus(heroName)
                 if (::dogPet.isInitialized) dogPet.attend(dock.left + v.left + v.width / 2f)
             }
-            showDockLabel(if (has) v else null, name)
         }
         tile.setOnClickListener { onClick(it) }
         dock.addView(tile, LinearLayout.LayoutParams(dp(HomeRow.TILE_W), dp(HomeRow.TILE_H)).apply { if (dock.childCount > 0) marginStart = px(HomeRow.GAP) })
         return tile
-    }
-
-    /** The focused app's name, centred under its icon; fades out when focus leaves the dock. */
-    private fun showDockLabel(tile: View?, name: String) {
-        if (tile == null) {
-            dockLabel.animate().cancel()
-            dockLabel.animate().alpha(0f).setDuration(Motion.FADE).start()
-            return
-        }
-        dockLabel.text = name
-        dockLabel.post {
-            // Focus may have moved on (down into the app grid) before this ran: then the name stays hidden.
-            if (!tile.hasFocus() && !tile.isFocused) return@post
-            val centre = dock.left + tile.left + tile.width / 2f
-            dockLabel.translationX = centre - dockLabel.width / 2f
-            dockLabel.animate().alpha(1f).setInterpolator(Motion.standard).setDuration(Motion.FADE).start()
-        }
     }
 
     /** Installed in the last 3 days: a blue dot by its name, like tvOS. */

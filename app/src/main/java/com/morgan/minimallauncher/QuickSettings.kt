@@ -263,7 +263,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         val active = ProfileManager.getActiveProfile(c)
         val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
         val strip = android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) }
-        people.forEachIndexed { i, name ->
+        people.sortedByDescending { it == active }.forEachIndexed { i, name ->
             val p = LinearLayout(c).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 background = GlassUi.rowBackground(c, 17f, if (name == active) 0x40FFFFFF else 0x14FFFFFF)
