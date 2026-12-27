@@ -44,8 +44,8 @@ internal fun WatchActivity.rememberSearch(q: String) = Prefs.setString(this, rec
 
 internal fun WatchActivity.showSearchBar(focus: Boolean) {
     val c = this
-    val bar = searchBar ?: LinearLayout(c).apply {
-        gravity = Gravity.CENTER_VERTICAL
+    if (searchBar == null) LinearLayout(c).apply {
+        gravity = Gravity.CENTER_VERTICAL; alpha = 0f          // layoutPage fades it in on the Search page
         val field = android.widget.EditText(c).apply {
             hint = "Films, shows, people, channels…"
             setTextColor(0xFFFFFFFF.toInt()); setHintTextColor(0x80FFFFFF.toInt()); textSize = 20f
@@ -83,7 +83,7 @@ internal fun WatchActivity.showSearchBar(focus: Boolean) {
                     .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search films, shows and TV"))
             } catch (e: ActivityNotFoundException) { GlassUi.toast(this@showSearchBar, "Voice search isn’t available") }
         }, LinearLayout.LayoutParams(-2, dp(c, 44f)).apply { marginStart = dp(c, 12f) })
-        root.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(c, 56f), dp(c, 84f), 0, 0) })
+        root.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(c, SIDE), dp(c, 84f), 0, 0) })
         searchBar = this
         // Down from the search box or Speak: the first result (Android picked whichever sat nearest - the second
         // poster, or back into the box).
@@ -92,19 +92,12 @@ internal fun WatchActivity.showSearchBar(focus: Boolean) {
         }
         for (i in 0 until childCount) getChildAt(i).setOnKeyListener(toResults)
     }
-    bar.visibility = View.VISIBLE
-    bar.animate().cancel(); bar.alpha = if (heroCollapsed && !focus) 0f else 1f
     if (focus && heroCollapsed) setHeroCollapsed(false)
-    info.alpha = 0f
+    layoutPage(220)
     if (focus) searchField?.let { f ->
         f.requestFocus()
         f.post { (getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(f, 0) }
     }
-}
-
-internal fun WatchActivity.hideSearchBar() {
-    searchBar?.visibility = View.GONE
-    if (!heroCollapsed) info.alpha = 1f
 }
 
 internal fun WatchActivity.showRecentSearches() {
@@ -112,8 +105,8 @@ internal fun WatchActivity.showRecentSearches() {
     if (recent.isEmpty()) return
     val c = this
     val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; tag = "recent" }
-    box.addView(GlassUi.text(c, "Recent Searches", 15f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 56f); topMargin = dp(c, 10f) })
-    val pills = LinearLayout(c).apply { setPadding(dp(c, 56f), dp(c, 10f), dp(c, 56f), 0); clipChildren = false; clipToPadding = false }
+    box.addView(GlassUi.text(c, "Recent Searches", 15f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, SIDE); topMargin = dp(c, 10f) })
+    val pills = LinearLayout(c).apply { setPadding(dp(c, SIDE), dp(c, 10f), dp(c, SIDE), 0); clipChildren = false; clipToPadding = false }
     for (q in recent) pills.addView(pillButton(q) { searchField?.setText(q); search(q) }, LinearLayout.LayoutParams(-2, dp(c, 38f)).apply { marginEnd = dp(c, 10f) })
     box.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(pills) })
     rows.addView(box)
@@ -131,7 +124,6 @@ internal fun WatchActivity.search(query: String, focusResults: Boolean = true) {
     searchField?.let { f -> if (!f.hasFocus() && f.text.toString() != query) f.setText(query) }
     if (detail != null) closeDetail()
     tab = "search"
-    for (i in 0 until nav.childCount) nav.getChildAt(i).isSelected = nav.getChildAt(i).tag == "search"
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()

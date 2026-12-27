@@ -49,10 +49,7 @@ internal fun WatchActivity.buildHome(token: Int) {
     }
     titleRow(token, "top10", "Top 10 on Your Apps", ranked = true,
         more = { openCollection("Trending on Your Apps", catalogue(shorts(), sort = "TRENDING")) }) { done ->
-        WatchCatalog.titles(this, sort = "TRENDING", packages = shorts(), first = 10) { list ->
-            if (list != null && featured.isEmpty()) { featured = list.take(6); if (list.isNotEmpty() && tab == "home" && detail == null && collectionFrom == null && rowOf(currentFocus ?: nav) == null) showTitleHero(featured[0], now = true) }
-            done(list)
-        }
+        WatchCatalog.titles(this, sort = "TRENDING", packages = shorts(), first = 10, done = done)
     }
     appsRow()
     dodgyHomeRows(token)
@@ -171,10 +168,10 @@ internal fun WatchActivity.catalogue(packages: List<String>, types: List<String>
 internal fun WatchActivity.openCollection(title: String, sections: List<Triple<String, String, TitleLoader>>) {
     if (collectionFrom == null) collectionFrom = tab
     tab = "collection"
-    tabLockUntil = android.os.SystemClock.uptimeMillis() + 3000
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()
+    pill.requestFocus()                      // until the first films arrive
     showPlainHero("SEE ALL", title, "Everything, by category.")
     focusFirstLoaded = true
     Diag.send(this, "watch", "See More opened \"$title\" with ${sections.size} sections, apps=${shorts().joinToString(",")}")

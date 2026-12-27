@@ -38,61 +38,6 @@ import java.util.Date
 
 // Part of the Watch screen (WatchActivity), kept in its own file to keep each piece small.
 
-// ---------- Your Apps: each service's whole library ----------
-
-/** Every service as a tile; opens that service's page. */
-internal fun WatchActivity.appsRow() {
-    val dodgy: List<Any> = if (Xtream.isSetUp(this)) listOf("dodgy") else emptyList()
-    val list: List<Any> = dodgy + installed + providers.filter { it.installed == null }
-    if (list.isEmpty()) return
-    val r = row("apps", "Your Apps", height = 120f)
-    r.list.adapter = CardAdapter(list, { p -> serviceCard(p) }) { h, item ->
-        if (item == "dodgy") {
-            val expired = Xtream.isExpired(this)
-            h.label.text = if (expired) "Dodgy Box · Expired" else "Dodgy Box"
-            h.root.contentDescription = "Dodgy Box"
-            h.image.setImageResource(R.drawable.ic_lucide_film)
-            h.image.setColorFilter(0xFFFFFFFF.toInt())
-            h.image.setPadding(dp(this, 8f), dp(this, 8f), dp(this, 8f), dp(this, 8f))
-            h.image.background = GradientDrawable().apply { cornerRadius = dp(this@appsRow, 10f).toFloat(); setColor(0xFFE50914.toInt()) }
-            h.root.alpha = if (expired) 0.6f else 1f
-            h.root.setOnClickListener { openDodgyBoxPage("MOVIE") }
-            focusEffect(h.root) { showPlainHero("YOUR BOX", "Dodgy Box", if (expired) "The subscription has run out - renew it to watch again." else "Every film, series and channel on your Dodgy Box - it all plays right here.") }
-        } else bindProvider(h, item as WatchCatalog.Provider)
-    }
-    rows.addView(r.view)
-}
-
-internal fun WatchActivity.bindProvider(h: Holder, p: WatchCatalog.Provider) {
-    run {
-        h.image.colorFilter = null; h.image.background = null; h.image.setPadding(0, 0, 0, 0); h.root.alpha = 1f
-        h.label.text = p.displayName
-        h.root.contentDescription = p.displayName
-        ImageLoader.load(h.image, p.icon, ImageLoader.ICON)
-        h.root.setOnClickListener { openProviderPage(p) }
-        focusEffect(h.root) { showPlainHero(if (p.installed != null) "YOUR APP" else "GET THE APP", p.displayName, "Every film and series on ${p.displayName}, by category.") }
-    }
-}
-
-/** A service tile: its logo on a dark glass card, name underneath. */
-internal fun WatchActivity.serviceCard(parent: ViewGroup): Holder {
-    val c = parent.context
-    val h = card(parent, 150f, 90f)
-    (h.root.background as? GradientDrawable)?.setColor(0xFF1C1C1E.toInt())
-    h.image.scaleType = ImageView.ScaleType.FIT_CENTER
-    (h.image.layoutParams as FrameLayout.LayoutParams).apply { width = dp(c, 46f); height = dp(c, 46f); gravity = Gravity.CENTER; topMargin = -dp(c, 10f) }
-    h.image.clipToOutline = true
-    h.image.outlineProvider = object : ViewOutlineProvider() {
-        override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(c, 10f).toFloat()) }
-    }
-    h.label.apply {
-        (layoutParams as FrameLayout.LayoutParams).apply { width = -1; height = -2; gravity = Gravity.BOTTOM; bottomMargin = dp(c, 8f) }
-        textSize = 11f; maxLines = 1; setTextColor(0xD9FFFFFF.toInt())
-    }
-    h.root.removeView(h.label); h.root.addView(h.label)
-    return h
-}
-
 // ---------- Dodgy Box library (everything here really plays) ----------
 
 internal fun WatchActivity.libTitle(name: String, type: String, image: String?) = WatchCatalog.Title(
@@ -153,7 +98,7 @@ internal fun WatchActivity.bindVod(h: Holder, v: Xtream.Vod) {
     val name = Xtream.clean(v.name)
     h.label.text = name
     h.root.contentDescription = name
-    ImageLoader.load(h.image, v.icon)
+    if (h is TileHolder) dressLibrary(h, name, v.icon, "film") else ImageLoader.load(h.image, v.icon)
     h.root.setOnClickListener { openLibraryFilm(v) }
     h.root.setOnLongClickListener {
         GlassDialog(this).title(name)
@@ -162,20 +107,22 @@ internal fun WatchActivity.bindVod(h: Holder, v: Xtream.Vod) {
             .button("Cancel").show()
         true
     }
-    focusEffect(h.root) { showPlainHero("DODGY BOX  ·  FILM", name, "OK to watch  ·  hold OK to download for later"); setHeroImage(v.icon) }
+    val rest: () -> Unit = { showPlainHero("DODGY BOX  ·  FILM", name, "OK to watch  ·  hold OK to download for later"); setHeroImage(v.icon) }
+    if (h is TileHolder) tileFocus(h, rest) else focusEffect(h.root, rest)
 }
 
 internal fun WatchActivity.bindSeries(h: Holder, s: Xtream.Series) {
     val name = Xtream.clean(s.name)
     h.label.text = name
     h.root.contentDescription = name
-    ImageLoader.load(h.image, s.cover)
+    if (h is TileHolder) dressLibrary(h, name, s.cover, "episode") else ImageLoader.load(h.image, s.cover)
     h.root.setOnClickListener { openLibrarySeries(s) }
-    focusEffect(h.root) {
+    val rest: () -> Unit = {
         showPlainHero("DODGY BOX  ·  SERIES", name, "Press OK for the episodes."); setHeroImage(s.cover)
         val app = applicationContext
         Thread { try { Xtream.episodes(app, s) } catch (_: Exception) {} }.apply { priority = Thread.MIN_PRIORITY }.start()   // ready for OK
     }
+    if (h is TileHolder) tileFocus(h, rest) else focusEffect(h.root, rest)
 }
 
 /** On a Kids profile: only what's in children's categories (call off the main thread). */
@@ -191,10 +138,10 @@ internal fun WatchActivity.kidsSeries(l: List<Xtream.Series>): List<Xtream.Serie
     return l.filter { Kids.isKidsCategory(names[it.category].orEmpty()) }
 }
 
-/** A row of Dodgy Box films or series. */
-internal fun <T> WatchActivity.libRow(key: String, title: String, items: List<T>, bind: (Holder, T) -> Unit): Row {
-    val r = row(key, title, height = 196f)
-    r.list.adapter = CardAdapter(items, { p -> posterCard(p) }, bind = bind)
+/** A row of Dodgy Box films or series: wide tiles with official art, or ([posters]) its own covers on its own big page. */
+internal fun <T> WatchActivity.libRow(key: String, title: String, items: List<T>, posters: Boolean = false, bind: (Holder, T) -> Unit): Row {
+    val r = row(key, title, height = if (posters) 196f else TILE_ROW)
+    r.list.adapter = CardAdapter(items, { p -> if (posters) posterCard(p) else filmTile(p) }, bind = bind)
     return r
 }
 
@@ -256,7 +203,6 @@ internal fun WatchActivity.openDodgyBoxPage(type: String = providerType) {
     if (collectionFrom == null) collectionFrom = tab
     tab = "collection"
     providerType = type
-    tabLockUntil = android.os.SystemClock.uptimeMillis() + 3000
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()
@@ -271,16 +217,14 @@ internal fun WatchActivity.openDodgyBoxPage(type: String = providerType) {
         heads.addView(b, LinearLayout.LayoutParams(-2, dp(this, 38f)).apply { marginEnd = dp(this@openDodgyBoxPage, 12f) })
         if (id == type) selected = b
     }
-    rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@openDodgyBoxPage, 56f); topMargin = dp(this@openDodgyBoxPage, 8f) })
+    rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@openDodgyBoxPage, SIDE); topMargin = dp(this@openDodgyBoxPage, 8f) })
     selected?.requestFocus()
     // Continue Watching from Dodgy Box, of this kind.
     ResumeStore.forTab(this, if (type == "MOVIE") "films" else "shows").takeIf { it.isNotEmpty() }?.let { items ->
-        val r = row("resume_db", "Continue Watching", height = 150f)
-        r.list.adapter = CardAdapter(items, { p -> wideCard(p) }) { h, item -> bindResume(h, item) }
-        rows.addView(r.view)
+        rows.addView(resumeRow("resume_db", "Continue Watching", items).view)
     }
     val loading = GlassUi.text(this, "Loading Dodgy Box…", 13f, R.font.inter_medium, 0x99FFFFFF.toInt())
-    rows.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@openDodgyBoxPage, 56f); topMargin = dp(this@openDodgyBoxPage, 14f) })
+    rows.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@openDodgyBoxPage, SIDE); topMargin = dp(this@openDodgyBoxPage, 14f) })
     val host = rows
     val app = applicationContext
     Bg.run {
@@ -298,7 +242,7 @@ internal fun WatchActivity.openDodgyBoxPage(type: String = providerType) {
             host.removeView(loading)
             val what = if (type == "MOVIE") "Films" else "Series"
             fun add(key: String, title: String, list: List<Any>) {
-                val r = libRow(key, title, list.take(60)) { h, x -> if (x is Xtream.Vod) bindVod(h, x) else if (x is Xtream.Series) bindSeries(h, x) }
+                val r = libRow(key, title, list.take(60), posters = true) { h, x -> if (x is Xtream.Vod) bindVod(h, x) else if (x is Xtream.Series) bindSeries(h, x) }
                 host.addView(r.view)
             }
             if (newest.isNotEmpty()) add("db_new", "New $what", newest)
@@ -312,7 +256,7 @@ internal fun WatchActivity.openDodgyBoxPage(type: String = providerType) {
             }
             more()
             if (newest.isEmpty() && groups.isEmpty()) host.addView(GlassUi.text(this, "Nothing here yet.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
-                LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@openDodgyBoxPage, 56f) })
+                LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@openDodgyBoxPage, SIDE) })
         }
     }
 }
@@ -349,7 +293,6 @@ internal fun WatchActivity.openProviderPage(p: WatchCatalog.Provider, type: Stri
     if (collectionFrom == null) collectionFrom = tab
     tab = "collection"
     providerType = type
-    tabLockUntil = android.os.SystemClock.uptimeMillis() + 3000
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()
@@ -363,7 +306,7 @@ internal fun WatchActivity.openProviderPage(p: WatchCatalog.Provider, type: Stri
         heads.addView(b, LinearLayout.LayoutParams(-2, dp(this, 38f)).apply { marginEnd = dp(this@openProviderPage, 12f) })
         if (id == type) selected = b
     }
-    rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@openProviderPage, 56f); topMargin = dp(this@openProviderPage, 8f) })
+    rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@openProviderPage, SIDE); topMargin = dp(this@openProviderPage, 8f) })
     selected?.requestFocus()
     val what = if (type == "MOVIE") "Films" else "Series"
     pagedRow(token, "all", "All $what", listOf(p.short), listOf(type), emptyList())
@@ -372,10 +315,10 @@ internal fun WatchActivity.openProviderPage(p: WatchCatalog.Provider, type: Stri
 
 /** A row of a whole library that fetches the next 100 as you near its end. */
 internal fun WatchActivity.pagedRow(token: Int, key: String, title: String, packages: List<String>, types: List<String>, genres: List<String>) {
-    val r = row(key, title, height = 196f)
+    val r = row(key, title)
     val items = mutableListOf<WatchCatalog.Title>()
-    val adapter = CardAdapter(items.toList(), { p -> posterCard(p) }) { h, t -> bindTitle(h, t) }
-    r.list.adapter = SkeletonAdapter(104f, 156f)
+    val adapter = CardAdapter(items.toList(), { p -> filmTile(p) }) { h, t -> bindFilm(h as TileHolder, t) }
+    r.list.adapter = SkeletonAdapter(TileArt.W, TileArt.H)
     val host = rows
     host.addView(r.view)
     var cursor: String? = null

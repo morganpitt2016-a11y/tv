@@ -1,0 +1,53 @@
+package com.morgan.minimallauncher
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WatchPageTest {
+    private fun film(id: String, art: String? = "art$id") =
+        WatchCatalog.Title(id, "MOVIE", "Film $id", 2024, null, art, "", 7.0, emptyList(), emptyList())
+
+    @Test fun bigPictureTakesSevenFilmsWithArtInOrder() {
+        val list = listOf(film("1"), film("2", null)) + (3..12).map { film("$it") }
+        assertEquals(listOf("1", "3", "4", "5", "6", "7", "8"), stagePick(list) { false }.map { it.id })
+    }
+
+    @Test fun bigPictureSkipsRepeatsAndFilmsYouDidNotLike() {
+        val list = listOf(film("1"), film("1"), film("2"), film("3"))
+        assertEquals(listOf("1", "3"), stagePick(list) { it == "Film 2" }.map { it.id })
+    }
+
+    @Test fun cardIsCutAroundTheBiggestFace() {
+        val left = cardCut(listOf(CardFace(0.2f, 0.02f), CardFace(0.7f, 0.08f)), 0.4f, FloatArray(0))
+        assertEquals(0.5f, left, 0.001f)
+    }
+
+    @Test fun twoFacesSideBySideBothStayIn() {
+        val left = cardCut(listOf(CardFace(0.40f, 0.05f), CardFace(0.56f, 0.06f)), 0.4f, FloatArray(0))
+        assertTrue(left < 0.40f && left + 0.4f > 0.56f)
+        assertEquals(0.28f, left, 0.001f)
+    }
+
+    @Test fun aFaceAtTheEdgeNeverLeavesAGap() {
+        assertEquals(0f, cardCut(listOf(CardFace(0.05f, 0.05f)), 0.4f, FloatArray(0)), 0.001f)
+        assertEquals(0.6f, cardCut(listOf(CardFace(0.98f, 0.05f)), 0.4f, FloatArray(0)), 0.001f)
+    }
+
+    @Test fun withNoFacesTheBusiestPartIsKept() {
+        val detail = FloatArray(48) { if (it in 30..40) 100f else 1f }
+        val left = cardCut(emptyList(), 0.4f, detail)
+        assertTrue("$left", left <= 30 / 48f && left + 0.4f >= 40 / 48f)
+        assertEquals(0.3f, cardCut(emptyList(), 0.4f, FloatArray(0)), 0.001f)
+    }
+
+    @Test fun backdropBehindTheRowsIsAlwaysDark() {
+        for (p in listOf(0xFFFFFFFF.toInt(), 0xFFFF0000.toInt(), 0xFF00FF00.toInt(), 0xFF000000.toInt())) {
+            val q = duskPixel(p)
+            assertEquals(255, q ushr 24)
+            for (s in listOf(16, 8, 0)) assertTrue((q shr s and 255) <= 64)
+        }
+        val red = duskPixel(0xFFC02020.toInt())
+        assertTrue((red shr 16 and 255) > (red and 255))          // it keeps the film's colour
+    }
+}

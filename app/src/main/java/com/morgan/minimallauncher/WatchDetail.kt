@@ -48,8 +48,6 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
     if (Xtream.isSetUp(this) && t.type == "SHOW") Xtream.prefetchSeries(applicationContext, t.name, t.year)   // so the episode list is ready when you press Watch
     if (detail == null) detailReturn = from
     detail?.let { root.removeView(it) }
-    // The browse screen fades away underneath, so nothing shows through.
-    for (v in listOfNotNull<View>(info, nav, scroll, searchBar?.takeIf { it.visibility == View.VISIBLE })) v.animate().alpha(0f).setDuration(200).withEndAction { if (detail != null) v.visibility = View.INVISIBLE }.start()
     val page = FrameLayout(c).apply { isClickable = true; alpha = 0f }
     page.addView(View(c).apply {
         background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF7000000.toInt(), 0xD9000000.toInt(), 0x66000000, 0x1A000000))
@@ -62,8 +60,8 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
     page.animate().alpha(1f).setDuration(280).start()
     heroUrl = null
     setHeroImage(t.backdrop ?: t.poster, fallback = t.poster)
-    // The rows' dimming (scrolled down) mustn't darken the show's own picture.
-    heroDim.animate().alpha(0f).setDuration(280).start()
+    // The browse screen fades away underneath, so nothing shows through.
+    layoutPage(240)
 
     // One column that glides down to "More Like This".
     val col = LinearLayout(c).apply {
@@ -78,7 +76,7 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
     detailScroll = sv
     page.addView(sv, FrameLayout.LayoutParams(-1, -1))
     fun inset(v: View, top: Float, w: Int = -2) = col.addView(v, LinearLayout.LayoutParams(w, -2).apply {
-        marginStart = dp(c, 56f); marginEnd = dp(c, 40f); topMargin = dp(c, top)
+        marginStart = dp(c, SIDE); marginEnd = dp(c, 40f); topMargin = dp(c, top)
     })
 
     val main = t.bestOffer ?: t.offers.firstOrNull()
@@ -98,13 +96,7 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
     // Buttons: one Play (through Dodgy Box), and every other way to watch behind "More Ways to Watch".
     val buttons = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
     val dodgy = Xtream.isSetUp(c) && !Xtream.isExpired(c)
-    val play = when {
-        dodgy -> pillButton("▶  Play", primary = true) { watchOnDodgyBox(t) }
-        main != null && main.provider.installed != null && main.kind != "RENT" && main.kind != "BUY" ->
-            pillButton("▶  Play", primary = true) { useOffer(t, main) }
-        Xtream.isSetUp(c) -> pillButton("▶  Play", primary = true) { Xtream.showExpired(this) }
-        else -> pillButton("Ways to Watch", primary = true) { moreWays(t) }
-    }
+    val play = pillButton(if (plays(t)) "▶  Play" else "Ways to Watch", primary = true) { playTitle(t) }
     buttons.addView(play, LinearLayout.LayoutParams(-2, dp(c, 40f)).apply { marginEnd = dp(c, 10f) })
     if (dodgy || (main != null && main.provider.installed != null)) {
         buttons.addView(pillButton("More Ways to Watch") { moreWays(t) }, LinearLayout.LayoutParams(-2, dp(c, 40f)).apply { marginEnd = dp(c, 10f) })
@@ -161,7 +153,7 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
             trailerButton.setOnClickListener { WatchCatalog.playTrailer(this, id) }
         }
         if (d.similar.isNotEmpty()) {
-            more.list.adapter = CardAdapter(d.similar, { p -> posterCard(p) }) { h, s -> bindTitle(h, s, inDetail = true) }
+            more.list.adapter = CardAdapter(d.similar, { p -> posterCard(p) }) { h, s -> bindTitle(h, s) }
             more.view.visibility = View.VISIBLE
         }
     }
@@ -346,15 +338,10 @@ internal fun WatchActivity.closeDetail() {
     detail = null
     detailScroll = null
     detailMore = null
-    // Back from a title's page: the hero text only comes back if the hero isn't tucked away (else it showed through the rows).
-    searchBar?.takeIf { tab == "search" }?.let { it.visibility = View.VISIBLE; it.animate().alpha(1f).setDuration(240).start() }
-    for (v in listOf<View>(info, nav, scroll)) {
-        v.visibility = View.VISIBLE
-        v.animate().alpha(if (v === info && (heroCollapsed || searchBar?.visibility == View.VISIBLE)) 0f else 1f).setDuration(240).start()
-    }
     page.animate().alpha(0f).setDuration(200).withEndAction { root.removeView(page) }.start()
-    heroDim.animate().alpha(if (heroCollapsed) 0.9f else 0f).setDuration(280).start()
     heroUrl = null
+    restorePicture()
+    layoutPage(280)
     // Something may have been watched from the page: bring Continue Watching and My List up to date.
     if (rows.childCount > 0) { if (tab == "home") refreshPersonalRows(); refreshResumeRow() }
     detailReturn?.takeIf { it.isAttachedToWindow }?.requestFocus() ?: firstItem()?.requestFocus()

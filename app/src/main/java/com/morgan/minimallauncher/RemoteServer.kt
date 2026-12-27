@@ -492,6 +492,7 @@ class LauncherApp : Application() {
         if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
         val all = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         ImageLoader.trim(all)
+        if (all) { TileArt.trim(); AppCards.trim() }
         if (all) { AppTiles.clear(); TileRenderer.clear() }
         Bg.run { LiveSubtitles.dropIfIdle(evenIfWarm = all); Brain.stop() }
     }

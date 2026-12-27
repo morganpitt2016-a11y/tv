@@ -65,7 +65,18 @@ class WatchActivity : AppCompatActivity() {
     internal lateinit var heroText: TextView
     internal lateinit var heroWhere: TextView
     internal lateinit var info: LinearLayout
+    /** The top left corner: a small arrow and the menu button. */
     internal lateinit var nav: LinearLayout
+    internal lateinit var pill: LinearLayout
+    internal lateinit var stage: Stage
+    internal lateinit var heroLayer: FrameLayout
+    /** The dark, soft copy of the big picture that sits behind the rows. */
+    internal lateinit var deep: ImageView
+    internal lateinit var shade: View
+    internal var stagePicture: android.graphics.Bitmap? = null
+    internal var menuGlass: GlassDrawable? = null
+    /** Everything above exists. */
+    internal var built = false
     internal lateinit var scroll: ScrollView
     internal lateinit var rows: LinearLayout
     internal var detail: FrameLayout? = null
@@ -77,11 +88,13 @@ class WatchActivity : AppCompatActivity() {
     internal var popReturn: View? = null
     internal var providers: List<WatchCatalog.Provider> = emptyList()
     internal var installed: List<WatchCatalog.Provider> = emptyList()
-    internal var featured: List<WatchCatalog.Title> = emptyList()
-    internal var featuredIndex = 0
-    /** The title each of Films and Shows has in its banner (the first one its page loaded). */
-    internal val tabHero = HashMap<String, WatchCatalog.Title>()
-    internal fun forgetPages() { tabViews.clear(); tabHero.clear(); featured = emptyList(); featuredIndex = 0 }
+    /** The films taking turns in the big picture on Home, Films and Shows, and whose turn it is. */
+    internal val stageFilms = HashMap<String, List<WatchCatalog.Title>>()
+    internal val stageAt = HashMap<String, Int>()
+    internal val featured get() = stageFilms["home"].orEmpty()
+    /** A page was just opened: the highlight goes to Play (or the first card) as soon as there is one. */
+    internal var landing = false
+    internal fun forgetPages() { tabViews.clear(); stageFilms.clear(); stageAt.clear() }
     internal var pendingHero: Runnable? = null
     internal var lastSearch: String? = null
     internal var buildToken = 0
@@ -99,11 +112,16 @@ class WatchActivity : AppCompatActivity() {
         setPadding(0, 0, 0, dp(this@WatchActivity, 320f))
     }
     internal fun swapRows(c: LinearLayout) {
-        if (::heroA.isInitialized) setHeroBlur(false)        // only the Live TV tab blurs the picture
         (c.parent as? ViewGroup)?.removeView(c)
         scroll.removeAllViews()
         scroll.addView(c)
         rows = c
+        // Leaving Home, Films or Shows: their film goes too (the other pages have pictures of their own).
+        if (!onStage && heroUrl == STAGE_PICTURE) { stagePicture = null; setHeroImage(null) }
+        // Every page opens at its top.
+        heroCollapsed = false
+        namePill()
+        layoutPage(300)
         // A new page settles in rather than snapping (Apple's soft cross-fade).
         c.alpha = 0f; c.translationY = dp(this, 14f).toFloat()
         c.animate().alpha(1f).translationY(0f).setDuration(240).setInterpolator(Motion.focusEase).start()
@@ -112,8 +130,6 @@ class WatchActivity : AppCompatActivity() {
     /** Films/Shows build their rows a few at a time as you scroll down to them (not all at once), per page. */
     internal val moreRowsFor = java.util.WeakHashMap<LinearLayout, () -> Unit>()
     internal fun freshRows() = swapRows(makeRows())
-    /** Opening a See More page: the focus briefly lands on a tab while the old rows go - that mustn't switch tabs. */
-    internal var tabLockUntil = 0L
 
     internal val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { search(it) }
@@ -128,7 +144,7 @@ class WatchActivity : AppCompatActivity() {
         val c = this
         root = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()) }
 
-        val heroLayer = FrameLayout(c)
+        heroLayer = FrameLayout(c)
         heroA = heroImage(); heroB = heroImage()
         heroLayer.addView(heroA, FrameLayout.LayoutParams(-1, -1))
         heroLayer.addView(heroB, FrameLayout.LayoutParams(-1, -1))
@@ -138,8 +154,10 @@ class WatchActivity : AppCompatActivity() {
         heroDim = View(c).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f; forceHasOverlappingRendering(false) }
         window.setBackgroundDrawable(null)              // the page paints its own black
         root.addView(heroDim, FrameLayout.LayoutParams(-1, -1))
+        deep = ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_XY; alpha = 0f; visibility = View.INVISIBLE }
+        root.addView(deep, FrameLayout.LayoutParams(-1, -1))
         // Shades that keep the words readable: from the left, the bottom and the top, flattened into one.
-        root.addView(View(c).apply {
+        shade = View(c).apply {
             background = StackedShade(listOf(
                 GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF2000000.toInt(), 0xA6000000.toInt(), 0x26000000, 0x00000000)) to
                     { b: Rect -> b },
@@ -148,7 +166,8 @@ class WatchActivity : AppCompatActivity() {
                 GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x99000000.toInt(), 0x00000000)) to
                     { b: Rect -> Rect(b.left, b.top, b.right, b.top + dp(c, 90f)) },
             ))
-        }, FrameLayout.LayoutParams(-1, -1))
+        }
+        root.addView(shade, FrameLayout.LayoutParams(-1, -1))
 
         // Title details.
         info = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -169,14 +188,17 @@ class WatchActivity : AppCompatActivity() {
         info.addView(heroMeta, lp(6f))
         info.addView(heroText, lp(10f))
         info.addView(heroWhere, lp(10f))
-        root.addView(info, FrameLayout.LayoutParams(dp(c, 480f), -2).apply { setMargins(dp(c, 56f), dp(c, 72f), 0, 0) })
+        root.addView(info, FrameLayout.LayoutParams(dp(c, 480f), -2).apply { setMargins(dp(c, SIDE), dp(c, 72f), 0, 0) })
 
-        // Tabs.
-        nav = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        for ((id, label) in listOf("home" to "Home", "films" to "Films", "shows" to "Shows", "live" to "Live TV", "sport" to "Sport", "list" to "My Stuff", "search" to "Search")) {
-            nav.addView(tabButton(id, label), LinearLayout.LayoutParams(-2, dp(c, 30f)).apply { marginEnd = dp(c, 4f) })
-        }
-        root.addView(nav, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(c, 22f) })
+        stage = buildStage()
+        root.addView(stage.view, FrameLayout.LayoutParams(-1, -1))
+
+        // The way into the side menu.
+        pill = buildPill()
+        nav = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
+        nav.addView(ImageView(c).apply { setImageResource(R.drawable.ic_lucide_back) }, LinearLayout.LayoutParams(dp(c, 17f), dp(c, 17f)).apply { marginEnd = -dp(c, 1f) })
+        nav.addView(pill, LinearLayout.LayoutParams(-2, dp(c, 35f)))
+        root.addView(nav, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(c, 11f), dp(c, 26f), 0, 0) })
 
         // Rows.
         rows = LinearLayout(c).apply {
@@ -190,33 +212,30 @@ class WatchActivity : AppCompatActivity() {
             clipChildren = false; clipToPadding = false
             addView(rows)
         }
-        root.addView(scroll, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(c, 262f) })
+        root.addView(scroll, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(c, ROWS_TOP) })
         // Rows never draw above their own area (scrolled-away rows were showing over the tabs at the top).
         scroll.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
             val pad = dp(c, 400f)
             v.clipBounds = android.graphics.Rect(-pad, -dp(c, 14f), v.width + pad, v.height + pad)
         }
 
+        built = true
+        layoutPage(0)
         setContentView(root)
         UiSounds.attach(this)
 
         // Glide each row to the top of the rows area as focus reaches it.
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
             if (new == null) return@addOnGlobalFocusChangeListener
-            // On the tabs, the score box (top right, over My Stuff / Search) slides out of the way.
-            ScoreOverlay.stepAside(new.parent === nav || new === nav)
             if (detail != null) { detailFocusMoved(new); return@addOnGlobalFocusChangeListener }
-            // Coming up out of the rows onto the tabs: land on the tab you're in, not whichever is nearest.
-            if (new.parent === nav && old != null && rowOf(old) != null && new.tag != tab) {
-                (0 until nav.childCount).map { nav.getChildAt(it) }.firstOrNull { it.tag == tab }?.let { cur -> new.post { cur.requestFocus() } }
-            }
-            if (new.parent === nav) setHeroCollapsed(false)
+            if (popMenu != null) return@addOnGlobalFocusChangeListener
+            if (new === pill || stage.has(new) || new.parent === searchBar) setHeroCollapsed(false)
             val row = rowOf(new) ?: return@addOnGlobalFocusChangeListener
             if (rows.indexOfChild(row) >= rows.childCount - 3) moreRowsFor[rows]?.invoke()
-            setHeroCollapsed(firstContentRow() !== row)
+            setHeroCollapsed(onStage && stage.film != null || firstContentRow() !== row)
             val guideRow = row.getTag(R.id.blur_radius) == "guide"
             if (guideRow) (row.getTag(R.id.blur_anim) as? Runnable)?.run()
-            scroll.smoothScrollTo(0, (row.top - if (guideRow) dp(this, 64f) else 0).coerceAtLeast(0))
+            scroll.smoothScrollTo(0, (row.top - if (guideRow) dp(this, 32f) else 0).coerceAtLeast(0))
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -224,7 +243,7 @@ class WatchActivity : AppCompatActivity() {
                     detail != null && pageFromHome -> finish()          // back where you came from
                     detail != null -> closeDetail()
                     collectionFrom != null -> closeCollection()
-                    rowOf(currentFocus ?: nav) != null -> { scroll.smoothScrollTo(0, 0); (nav.getChildAt(tabIndex()) ?: nav).requestFocus() }
+                    rowOf(currentFocus ?: nav) != null -> topFocus()
                     else -> finish()
                 }
             }
@@ -280,7 +299,11 @@ class WatchActivity : AppCompatActivity() {
     internal var builtFor: String? = null
 
     override fun onStart() { super.onStart(); SoundbarWake.hold(this, "watch") }
-    override fun onStop() { super.onStop(); SoundbarWake.release("watch") }
+    override fun onStop() {
+        super.onStop(); SoundbarWake.release("watch")
+        // A film is on, or another app: give the pictures' memory back (they're painted again from the saved files).
+        if (built) HeroArt.trim(1)
+    }
 
     override fun onResume() {
         super.onResume()
@@ -291,7 +314,6 @@ class WatchActivity : AppCompatActivity() {
         Xtream.recheckIfExpired(this) { still -> if (!still && !isDestroyed && providers.isNotEmpty()) { tabViews.clear(); showTab(tab, focusContent = false) } }
         handler.postDelayed(rotateFeatured, FEATURE_MS)
         armSaver()
-        if (heroCollapsed || searchBar?.visibility == View.VISIBLE) info.alpha = 0f
         Coach.resume(this, "watch") { coachTarget(it) }
         if (tab == "home" && rows.childCount > 0 && detail == null) { refreshPersonalRows(); refreshResumeRow() }
         else if (rows.childCount > 0 && detail == null) refreshResumeRow()
@@ -300,9 +322,9 @@ class WatchActivity : AppCompatActivity() {
     }
 
     internal fun coachTarget(name: String): View? = when {
-        name == "nav" -> nav.findViewWithTag<View>(tab) ?: nav.getChildAt(0)
+        name == "nav" -> pill
+        name == "stage" -> stage.play.takeIf { onStage && stage.film != null } ?: pill
         name == "rows" -> firstItem() ?: rows
-        name.startsWith("tab:") -> nav.findViewWithTag(name.removePrefix("tab:"))
         else -> null
     }
 
@@ -310,9 +332,6 @@ class WatchActivity : AppCompatActivity() {
         if (VoiceActivity.isVoiceKey(event)) { if (event.action == KeyEvent.ACTION_UP) VoiceActivity.open(this); return true }
         // A glass pop-up is open: it gets the keys (Back closes it).
         if (popMenu != null) { popMenuKey(event)?.let { return it }; return super.dispatchKeyEvent(event) }
-        // Left on the first tab: the tvOS 26 sidebar.
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && rail == null && detail == null &&
-            currentFocus != null && currentFocus === nav.getChildAt(0)) { openSidebar(); return true }
         // Screensaver up: any button puts it away (OK on a show you're watching carries on with it).
         saver?.let { sv ->
             if (event.action == KeyEvent.ACTION_DOWN) {
@@ -322,8 +341,14 @@ class WatchActivity : AppCompatActivity() {
             }
             return true
         }
-        if (event.action == KeyEvent.ACTION_DOWN) armSaver()
+        if (event.action == KeyEvent.ACTION_DOWN) { armSaver(); lastKeyAt = android.os.SystemClock.uptimeMillis() }
+        if (Coach.onKey(this, event) { coachTarget(it) }) return true
         rail?.let {
+            // Left again: on to the side menu.
+            if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (event.repeatCount == 0) { val back = railReturn; closeRail(); (back?.takeIf { v -> v.isAttachedToWindow } ?: firstItem())?.requestFocus(); openSidebar() }
+                return true
+            }
             if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
                 val back = railReturn
                 closeRail()
@@ -332,19 +357,7 @@ class WatchActivity : AppCompatActivity() {
             }
             if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
         }
-        // Down from the tabs: the first title of the first row, not whichever card happens to sit under the tab.
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && rail == null && detail == null &&
-            currentFocus?.parent === nav && tab != "live" && tab != "search") {
-            val list = firstContentRow()?.let { rowList(it) }
-            val lm = list?.layoutManager as? LinearLayoutManager
-            if (list != null && lm != null && list.childCount > 0) {
-                val first = lm.findViewByPosition(0)
-                if (first != null && first.isFocusable) { first.requestFocus(); return true }
-                lm.scrollToPositionWithOffset(0, 0)
-                list.post { lm.findViewByPosition(0)?.requestFocus() }
-                return true
-            }
-        }
+        if (stageKey(event)) return true
         // Up/Down between rows: land on the first card showing in the new row (like Apple TV), never a card half off screen.
         if (event.action == KeyEvent.ACTION_DOWN && rail == null && detail == null && (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN || event.keyCode == KeyEvent.KEYCODE_DPAD_UP)) {
             val f = currentFocus
@@ -375,22 +388,17 @@ class WatchActivity : AppCompatActivity() {
                 val next = android.view.FocusFinder.getInstance().findNextFocus(rv, f, dir)
                 if (next == null) {
                     val sign = if (dir == View.FOCUS_RIGHT) 1 else -1
-                    // Left at the very start of a Films/Shows row opens the categories (below); otherwise stay put.
-                    val openRail = sign < 0 && (tab == "films" || tab == "shows") && detail == null && rv.getChildAdapterPosition(f) == 0
-                    if (!openRail) {
-                        if (rv.canScrollHorizontally(sign)) rv.smoothScrollBy(sign * dp(this, 160f), 0)
+                    // Left at the very start of a row: the side menu (on Films and Shows, the categories first). Holding it down stops there.
+                    if (sign < 0 && detail == null && rv.getChildAdapterPosition(f) == 0) {
+                        if (event.repeatCount == 0) { if ((tab == "films" || tab == "shows") && rowOf(f) != null) openRail() else openSidebar() }
                         return true
                     }
+                    if (rv.canScrollHorizontally(sign)) rv.smoothScrollBy(sign * dp(this, 160f), 0)
+                    return true
                 }
                 if (event.repeatCount > 0 && rv.scrollState != RecyclerView.SCROLL_STATE_IDLE && next != null && next.parent !== rv) return true
             }
         }
-        if ((tab == "films" || tab == "shows") && rail == null && detail == null && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-            val f = currentFocus
-            val rv = f?.parent as? RecyclerView
-            if (f != null && rv != null && rowOf(f) != null && rv.getChildAdapterPosition(f) == 0) { openRail(); return true }
-        }
-        if (Coach.onKey(this, event) { coachTarget(it) }) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -413,7 +421,6 @@ class WatchActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        ScoreOverlay.stepAside(false)
         super.onPause()
         handler.removeCallbacks(showSaver)
         saver?.let { root.removeView(it) }; saver = null
@@ -423,63 +430,18 @@ class WatchActivity : AppCompatActivity() {
 
     // ---------- Tabs ----------
 
-    /**
-     * Rows that finish loading late only take the highlight if nothing else has it. Never while you're
-     * moving along the tabs at the top (that's what made the highlight jump into a row mid-glide).
-     */
+    /** Rows that finish loading late take the highlight if the page was just opened, or nothing else has it. */
     internal fun focusContentIfIdle() {
         rows.post {
             val f = currentFocus
-            val onTabs = f != null && (f === nav || f.parent === nav)
-            if (!onTabs && rows.findFocus() == null && (f == null || f === scroll || f === rows)) firstItem()?.requestFocus()
+            if (popMenu != null || detail != null) return@post
+            if (rows.findFocus() == null && (f == null || f === scroll || f === rows || landing && f === pill)) firstItem()?.takeIf { it.isFocusable }?.let { landing = false; it.requestFocus() }
         }
     }
-
-    internal fun tabButton(id: String, label: String): View {
-        val c = this
-        return GlassUi.rowText(c, label, 13.5f, R.font.inter_semibold, android.content.res.ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf(android.R.attr.state_selected), intArrayOf()),
-            intArrayOf(GlassUi.INK, 0xFFFFFFFF.toInt(), 0x99FFFFFF.toInt()))).apply {
-            isDuplicateParentStateEnabled = false
-            gravity = Gravity.CENTER
-            setPadding(dp(c, 16f), 0, dp(c, 16f), 0)
-            background = GlassUi.rowBackground(c, 15f)
-            isFocusable = true; isClickable = true
-            tag = id
-            setOnClickListener {
-                when {
-                    id == "live" -> openGuide()
-                    id == "search" -> askSearch()
-                    id != tab -> showTab(id, focusContent = true)
-                    else -> firstItem()?.requestFocus()
-                }
-            }
-            if (id == "live") setOnKeyListener { _, k, e ->
-                if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_DOWN) { openGuide(); true } else false
-            }
-            // tvOS: moving onto a tab shows it (after a short pause, so passing over doesn't load everything).
-            setOnFocusChangeListener { v, has ->
-                v.animate().scaleX(if (has) 1.05f else 1f).scaleY(if (has) 1.05f else 1f)
-                    .setInterpolator(DecelerateInterpolator(2f)).setDuration(200).start()
-                pendingTab?.let { handler.removeCallbacks(it) }
-                if (has && id != tab && android.os.SystemClock.uptimeMillis() > tabLockUntil) {
-                    val r = Runnable {
-                        if (!v.isFocused || android.os.SystemClock.uptimeMillis() < tabLockUntil) return@Runnable
-                        when (id) { "search" -> showSearchTab(); "live" -> showLiveTab(); else -> showTab(id, focusContent = false) }
-                    }
-                    pendingTab = r
-                    handler.postDelayed(r, 200)
-                }
-            }
-        }
-    }
-
-    internal var pendingTab: Runnable? = null
 
     // ---------- Hero that steps aside (Apple TV): once you're down in the rows they get the whole screen ----------
 
     internal var heroCollapsed = false
-    internal var heroAnim: android.animation.ValueAnimator? = null
 
     internal lateinit var heroDim: View
 
@@ -488,16 +450,16 @@ class WatchActivity : AppCompatActivity() {
     internal var searchBar: LinearLayout? = null
     internal var searchField: android.widget.EditText? = null
     internal val typedSearch = Runnable { searchField?.text?.toString()?.trim()?.takeIf { it.length >= 2 }?.let { search(it, focusResults = false) } }
-    internal fun tabIndex() = (0 until nav.childCount).firstOrNull { nav.getChildAt(it).tag == tab } ?: 0
 
     internal fun showTab(id: String, focusContent: Boolean) {
+        // Onto the menu button first: the old page's cards are about to go, and the highlight mustn't fall just anywhere.
+        if (focusContent && detail == null) { landing = true; nav.visibility = View.VISIBLE; pill.requestFocus() }
         setHeroCollapsed(false)
-        if (id != "search") hideSearchBar()
+        stopTrailer()
         tab = id
         showTabHero(id)
         collectionFrom = null
         focusFirstLoaded = false
-        for (i in 0 until nav.childCount) nav.getChildAt(i).isSelected = nav.getChildAt(i).tag == id
         ++buildToken                      // anything still loading for a search or "See All" page is dropped
         scroll.scrollTo(0, 0)
         val ttl = cacheTtl(id)
@@ -506,7 +468,7 @@ class WatchActivity : AppCompatActivity() {
             swapRows(cached.first)
             if (id == "home") refreshPersonalRows()
             refreshResumeRow()
-            if (focusContent) rows.post { firstItem()?.requestFocus() }
+            if (focusContent) land()
             return
         }
         freshRows()
@@ -523,7 +485,13 @@ class WatchActivity : AppCompatActivity() {
             "search" -> lastSearch?.let { search(it) }
         }
         refreshResumeRow()
-        if (focusContent) rows.post { firstItem()?.requestFocus() }
+        if (focusContent) land()
+    }
+
+    /** Where the highlight goes when a page opens: Play on the pages with a big picture, otherwise the first card. */
+    private fun land() {
+        if (detail != null) return
+        if (onStage) { if (stage.film != null) { landing = false; topFocus() } } else focusContentIfIdle()
     }
 
     // ---------- Films / Shows ----------
@@ -574,14 +542,12 @@ class WatchActivity : AppCompatActivity() {
 
     // ---------- Hero ----------
 
+    private var lastKeyAt = 0L
     internal val rotateFeatured = object : Runnable {
         override fun run() {
-            // A small box keeps the banner still (it changes as you move through Top 10 instead).
-            if (!Device.lite(this@WatchActivity) && tab == "home" && detail == null && collectionFrom == null && featured.isNotEmpty() && rowOf(currentFocus ?: nav) == null) {
-                featuredIndex = (featuredIndex + 1) % featured.size
-                showTitleHero(featured[featuredIndex], now = true)
-                queueTrailer(null)
-            }
+            // Only while you're looking at it, not in the middle of choosing. A small box keeps it still.
+            if (!Device.lite(this@WatchActivity) && onStage && !heroCollapsed && detail == null && popMenu == null && saver == null && trailerFor == null &&
+                hasWindowFocus() && android.os.SystemClock.uptimeMillis() - lastKeyAt > 6000) turnStage(byHand = false)
             handler.postDelayed(this, FEATURE_MS)
         }
     }
@@ -619,7 +585,7 @@ class WatchActivity : AppCompatActivity() {
 
     // ---------- Cards ----------
 
-    internal class Holder(val root: FrameLayout, val image: ImageView, val label: TextView, val sub: TextView? = null, val progress: View? = null) :
+    internal open class Holder(val root: FrameLayout, val image: ImageView, val label: TextView, val sub: TextView? = null, val progress: View? = null) :
         RecyclerView.ViewHolder(root)
 
     internal class CardAdapter<T>(
@@ -661,7 +627,7 @@ class WatchActivity : AppCompatActivity() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val c = parent.context
             val root = FrameLayout(c).apply {
-                layoutParams = RecyclerView.LayoutParams(dp(c, w), dp(c, h)).apply { marginEnd = dp(c, 14f) }
+                layoutParams = RecyclerView.LayoutParams(dp(c, w), dp(c, h)).apply { marginEnd = dp(c, 20f) }
                 background = GradientDrawable().apply { cornerRadius = dp(c, 10f).toFloat(); setColor(0x1AFFFFFF) }
                 isFocusable = false
             }
@@ -678,9 +644,6 @@ class WatchActivity : AppCompatActivity() {
         override fun onViewRecycled(holder: Holder) { holder.root.animate().cancel() }
     }
 
-    /** Titles in a Top 10 row (for the "TOP 10" badge). */
-    internal val top10Ids = HashSet<String>()
-
     // ---------- Bits ----------
 
     internal fun timeRange(p: LiveGuide.Programme): String {
@@ -693,7 +656,7 @@ class WatchActivity : AppCompatActivity() {
     internal fun lp(top: Float) = LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@WatchActivity, top) }
 
     companion object {
-        internal const val FEATURE_MS = 8000L
+        internal const val FEATURE_MS = 10_000L
         /** "Who's watching?" when Watch opens: off (the profile is picked at home). */
         internal const val WATCH_WHO = false
         const val EXTRA_TAB = "tab"

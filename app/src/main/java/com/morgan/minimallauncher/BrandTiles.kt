@@ -47,6 +47,23 @@ object BrandTiles {
         else -> null
     }
 
+    /** An app's logo shape (24 x 24), or null. */
+    fun shape(pkg: String): Path? = brand(pkg)?.let { PathParser.createPathFromPathData(it.path) }
+
+    /** The app as a small round button, for the side menu. */
+    fun round(pkg: String, px: Int): Bitmap? {
+        val b = brand(pkg) ?: return null
+        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawCircle(px / 2f, px / 2f, px / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, 0f, px.toFloat(), b.top.toInt(), b.bottom.toInt(), Shader.TileMode.CLAMP) })
+        val s = px * 0.56f / 24f
+        val path = PathParser.createPathFromPathData(b.path)
+        path.transform(Matrix().apply { setScale(s, s); postTranslate((px - 24 * s) / 2f, (px - 24 * s) / 2f) })
+        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = b.ink.toInt() })
+        return bmp
+    }
+
     private val PRIME = setOf("com.amazon.amazonvideo.livingroom", "com.amazon.avod.thirdpartyclient")
 
     fun has(pkg: String) = brand(pkg) != null || pkg in PRIME

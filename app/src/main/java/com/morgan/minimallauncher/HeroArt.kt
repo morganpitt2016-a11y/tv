@@ -25,13 +25,17 @@ object HeroArt {
 
     /** A picture or two kept ready, so going back to the app you just left is instant. */
     private val kept by lazy { LruCache<String, Art>(3) }
-    fun ready(backdrop: String): Art? = kept.get(backdrop)
+    fun ready(backdrop: String, watch: Boolean = false): Art? = kept.get(name(backdrop, watch))
+    private fun name(backdrop: String, watch: Boolean) = if (watch) "w|$backdrop" else backdrop
     /** Another app is on screen: keep only the picture home will come back to. */
     fun trim(keep: Int) = kept.trimToSize(keep)
 
-    /** Makes the picture (blocking: call off the main thread). Null when it can't be fetched. */
-    fun make(c: Context, backdrop: String, imdb: String?): Art? {
-        kept.get(backdrop)?.let { return it }
+    /**
+     * Makes the picture (blocking: call off the main thread). Null when it can't be fetched.
+     * [watch]: shaded for the Watch page (words down the left, rows along the bottom) instead of home.
+     */
+    fun make(c: Context, backdrop: String, imdb: String?, watch: Boolean = false): Art? {
+        ready(backdrop, watch)?.let { return it }
         val lite = Device.lite(c)
         val w = if (lite) 1280 else 1920          // dot for dot on the screen: never enlarged
         val h = w * 9 / 16
@@ -45,13 +49,13 @@ object HeroArt {
             setScale(s, s); postTranslate((w - source.width * s) / 2f, (h - source.height * s) * 0.35f)
         }, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
         source.recycle()
-        shade(canvas, w.toFloat(), h.toFloat())
+        if (watch) shadeWatch(canvas, w.toFloat(), h.toFloat()) else shade(canvas, w.toFloat(), h.toFloat())
         val blur = blurred(picture)
         val logo = try { logo(c, imdb) } catch (e: Throwable) { null }
         // Handed to the graphics chip here, not in the middle of the fade.
         val fast = try { picture.copy(Bitmap.Config.HARDWARE, false) } catch (e: Throwable) { null }
         if (fast != null) picture.recycle()
-        return Art(fast ?: picture, blur, logo).also { kept.put(backdrop, it) }
+        return Art(fast ?: picture, blur, logo).also { kept.put(name(backdrop, watch), it) }
     }
 
     /** The largest copy JustWatch has (1920 wide); small boxes keep the 1440 one. */
@@ -63,7 +67,7 @@ object HeroArt {
         imdb?.let { ImageLoader.file(c, logoUrl(it)) }
     }
 
-    private fun decode(path: String, want: Int): Bitmap? {
+    fun decode(path: String, want: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0) return null
@@ -82,6 +86,15 @@ object HeroArt {
             setLocalMatrix(Matrix().apply { setScale(1f, 0.517f) })
         }
         canvas.drawRect(0f, 0f, r, r * 0.517f, p)
+    }
+
+    /** The Watch page: darker along the bottom (behind the rows) and down the left (behind the words). */
+    private fun shadeWatch(canvas: Canvas, w: Float, h: Float) {
+        val p = Paint(Paint.DITHER_FLAG)
+        p.shader = LinearGradient(0f, h, 0f, h * 0.6f, 0xB8000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, h * 0.6f, w, h, p)
+        p.shader = LinearGradient(0f, 0f, w * 0.52f, 0f, 0xA8000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w * 0.52f, h, p)
     }
 
     // ---------- The blurred copy, for the glass ----------
@@ -125,19 +138,20 @@ object HeroArt {
 
     // ---------- The film's own logo ----------
 
-    private fun artUrl(imdb: String?) = imdb?.takeIf { it.startsWith("tt") }?.let { "https://images.metahub.space/background/medium/$it/img" }
+    /** The film's official artwork: 1920 wide, or a small copy (480) for tiles. */
+    fun artUrl(imdb: String?, small: Boolean = false) = imdb?.takeIf { it.startsWith("tt") }?.let { "https://images.metahub.space/background/${if (small) "small" else "medium"}/$it/img" }
     private fun logoUrl(imdb: String) = "https://images.metahub.space/logo/medium/$imdb/img"
 
-    private fun logo(c: Context, imdb: String?): Bitmap? {
+    /** The film's logo, trimmed, as large as fits in [maxW] x [maxH] pixels. */
+    fun logo(c: Context, imdb: String?, maxW: Float = 280f * c.resources.displayMetrics.density, maxH: Float = 86f * c.resources.displayMetrics.density): Bitmap? {
         if (imdb == null || !imdb.startsWith("tt")) return null
         val file = ImageLoader.file(c, logoUrl(imdb)) ?: return null
-        val raw = decode(file.path, 600) ?: return null
+        val raw = decode(file.path, if (maxW < 400) 400 else 600) ?: return null
         val w = raw.width; val h = raw.height
         val px = IntArray(w * h)
         raw.getPixels(px, 0, w, 0, 0, w, h)
         val look = inspect(px, w, h) ?: return null
-        val d = c.resources.displayMetrics.density
-        val (tw, th) = fit(look.right - look.left, look.bottom - look.top, 280f * d, 86f * d)
+        val (tw, th) = fit(look.right - look.left, look.bottom - look.top, maxW, maxH)
         val out = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         Canvas(out).drawBitmap(raw, Rect(look.left, look.top, look.right, look.bottom), Rect(0, 0, tw, th),
             Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {

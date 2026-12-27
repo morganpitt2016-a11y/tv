@@ -75,7 +75,7 @@ internal fun WatchActivity.startSaver() {
     val title = GlassUi.text(c, "", 30f, R.font.inter_semibold)
     val hint = GlassUi.text(c, "", 13f, R.font.inter_medium, 0xB3FFFFFF.toInt())
     val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(hint) }
-    sv.addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(c, 56f), 0, 0, dp(c, 44f)) })
+    sv.addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(c, SIDE), 0, 0, dp(c, 44f)) })
     root.addView(sv, FrameLayout.LayoutParams(-1, -1))
     saver = sv
     sv.animate().alpha(1f).setDuration(900).start()

@@ -39,7 +39,7 @@ import java.util.Date
 
 // Part of the Watch screen (WatchActivity), kept in its own file to keep each piece small.
 
-internal fun WatchActivity.row(key: String, title: String, height: Float = 196f, icon: String? = null): Row {
+internal fun WatchActivity.row(key: String, title: String, height: Float = TILE_ROW, icon: String? = null): Row {
     val c = this
     val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; tag = key }
     if (title.isNotEmpty()) {
@@ -52,19 +52,19 @@ internal fun WatchActivity.row(key: String, title: String, height: Float = 196f,
             ImageLoader.load(iv, icon, ImageLoader.ICON)
             header.addView(iv, LinearLayout.LayoutParams(dp(c, 20f), dp(c, 20f)).apply { marginEnd = dp(c, 9f) })
         }
-        header.addView(GlassUi.text(c, title, 15f, R.font.inter_semibold))
-        box.addView(header, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 56f); topMargin = dp(c, 10f) })
+        header.addView(GlassUi.text(c, title, 15f, R.font.inter_semibold, 0xB8FFFFFF.toInt()))
+        box.addView(header, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, SIDE); topMargin = dp(c, 10f) })
     }
     val list = EdgeStopRecyclerView(c).apply {
         layoutManager = object : LinearLayoutManager(c, HORIZONTAL, false) {
             override fun requestChildRectangleOnScreen(parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean): Boolean {
-                val dx = child.left - dp(c, 56f)
+                val dx = child.left - dp(c, SIDE)
                 if (dx != 0) parent.smoothScrollBy(dx, 0, DecelerateInterpolator(2f))
                 return true
             }
         }
         clipChildren = false; clipToPadding = false
-        setPadding(dp(c, 56f), dp(c, 12f), dp(c, 56f), dp(c, 8f))
+        setPadding(dp(c, SIDE), dp(c, 12f), dp(c, SIDE), dp(c, 8f))
         itemAnimator = null
         setHasFixedSize(true)
         setItemViewCacheSize(6)
@@ -80,28 +80,27 @@ internal fun WatchActivity.titleRow(
     more: (() -> Unit)? = null,
     load: ((List<WatchCatalog.Title>?) -> Unit) -> Unit,
 ): Row {
-    val r = row(key, title, icon = icon, height = 196f)
-    val moreCard: ((ViewGroup) -> Holder)? = if (more != null) { p -> seeMoreCard(p) } else null
-    val adapter = CardAdapter(emptyList<WatchCatalog.Title>(), { p -> posterCard(p, ranked) }, more, moreCard) { h, t -> bindTitle(h, t) }
-    r.list.adapter = SkeletonAdapter(104f, 156f)            // soft placeholders until the titles arrive
+    val r = row(key, title, icon = icon, height = if (ranked) RANK_ROW else TILE_ROW)
+    val moreCard: ((ViewGroup) -> Holder)? = if (more != null) { p -> seeMoreTile(p) } else null
+    val adapter = CardAdapter(emptyList<WatchCatalog.Title>(), { p -> filmTile(p, ranked) }, more, moreCard) { h, t -> bindFilm(h as TileHolder, t) }
+    r.list.adapter = SkeletonAdapter(TileArt.W, TileArt.H)            // soft placeholders until the titles arrive
     val host = rows
     host.addView(r.view)
     load { raw ->
         if (containerToken[host] != token || isDestroyed) return@load
         val liked = raw?.filterNot { Ratings.disliked(this, it.name) }   // "Not for me" titles stay hidden
         // Each title once per page: a row only shows what earlier rows haven't (and goes if little is left).
-        if (ranked) liked?.forEach { top10Ids.add(it.id) }
         val titles = if (liked == null || ranked || key == "results" || key == "loved" || key == "because" || key == "soon") liked
             else liked.partition { it.id !in shownTitles }.let { (fresh, seen) -> if (fresh.size >= 12) fresh else fresh + seen.take(12 - fresh.size) }
         titles?.forEach { shownTitles.add(it.id) }
         when {
             titles.isNullOrEmpty() && (quietFail || titles != null) -> host.removeView(r.view)
             titles == null -> { r.list.adapter = adapter; r.view.addView(GlassUi.text(this, "Couldn’t load - check the internet connection", 12f, R.font.inter_regular, 0x99FFFFFF.toInt()),
-                LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@titleRow, 56f) }) }
+                LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@titleRow, SIDE) }) }
             else -> {
                 r.list.adapter = adapter
                 adapter.update(titles)
-                if (key != "soon") offerTabHero(host, titles)
+                if (key != "soon") offerTabHero(host, titles, key)
                 // A collection page puts the highlight on its first title as soon as it arrives.
                 if (focusFirstLoaded) { focusFirstLoaded = false; r.list.post { r.list.getChildAt(0)?.requestFocus() } }
             }
@@ -112,44 +111,51 @@ internal fun WatchActivity.titleRow(
 
 internal fun WatchActivity.staticTitleRow(key: String, title: String, titles: List<WatchCatalog.Title>): Row {
     val r = row(key, title)
-    r.list.adapter = CardAdapter(titles, { p -> posterCard(p) }) { h, t -> bindTitle(h, t) }
+    r.list.adapter = CardAdapter(titles, { p -> filmTile(p) }) { h, t -> bindFilm(h as TileHolder, t) }
     return r
 }
 
 // ---------- Continue Watching ----------
 
-internal fun WatchActivity.bindResume(h: Holder, item: ResumeStore.Item) {
+/** Something you're part way through: its art and logo, how far you got, and what's left. */
+internal fun WatchActivity.bindResume(h: TileHolder, item: ResumeStore.Item) {
     val left = if (item.durSec > 0) ((item.durSec - item.posSec) / 60).coerceAtLeast(1) else 0
-    h.label.text = item.title
-    h.sub?.text = when {
+    val name = item.series ?: item.title
+    h.label.text = name
+    h.about.text = when {
         item.kind == "live" -> "Live"
         item.kind == "episode" && item.posSec == 0 -> "Up next · S${item.season} E${item.episode}"
-        item.kind == "episode" -> "S${item.season} E${item.episode}  ·  $left min left"
+        item.kind == "episode" -> "S${item.season} E${item.episode} · $left min left"
         else -> "$left min left"
     }
-    h.progress?.let { bar -> bar.post { bar.layoutParams.width = if (item.durSec > 0) (h.root.width * item.posSec.toFloat() / item.durSec).toInt() else 0; bar.requestLayout() } }
-    // The show's wide artwork (a tall cover squeezed into a wide card cut heads off), remembered once found.
-    val name = item.series ?: item.title
-    val saved = if (item.kind == "live") null else Prefs.string(this, "rart_$name")
+    val part = if (item.kind == "live" || item.durSec <= 0) -1f else item.posSec.toFloat() / item.durSec
+    h.tile.progress = if (part > 0f) part else -1f
+    h.tile.badge = if (item.kind == "episode" && item.posSec == 0) "New Episode" else null
     val desc = "Continue ${item.title}"
     h.root.contentDescription = desc
-    val first = saved ?: item.image
-    if (first != null) ImageLoader.load(h.image, first, ImageLoader.CARD) { bmp ->
-        // The saved picture didn't load (dead link): use the looked-up one.
-        if (bmp == null && h.root.contentDescription == desc) resumeTitles[name]?.let { t -> (t.backdrop ?: t.poster)?.let { ImageLoader.load(h.image, it, ImageLoader.CARD) } }
-    } else h.image.setImageDrawable(null)
-    if (item.kind != "live") resumeTitle(name, item.kind) { t ->
-        val art = t?.backdrop ?: t?.poster ?: return@resumeTitle
-        if (art != saved) {
-            Prefs.setString(this, "rart_$name", art)
-            if (h.root.contentDescription == desc) ImageLoader.load(h.image, art, ImageLoader.CARD)
+    // The show's wide artwork, remembered once found (the box's own picture is often a tall cover).
+    val saved = if (item.kind == "live") null else Prefs.string(this, "rart_$name")
+    fun dress(t: WatchCatalog.Title?) = TileArt.load(h.tile, Film(name, t?.backdrop ?: saved, item.image ?: t?.poster, t?.imdbId), raised = part > 0f)
+    if (item.kind == "live") TileArt.load(h.tile, Film(item.title, item.image, null, null))
+    else if (resumeTitles.containsKey(name)) dress(resumeTitles[name])
+    else {
+        h.tile.want = "find|$name"; h.tile.show(null, false)
+        resumeTitle(name, item.kind) { t ->
+            (t?.backdrop ?: t?.poster)?.let { if (it != saved) Prefs.setString(this, "rart_$name", it) }
+            if (h.root.contentDescription == desc) dress(t)
         }
     }
     h.root.setOnClickListener { openResume(item) }
     // Hold OK: take it off the row (or start it again).
     h.root.setOnLongClickListener { resumeOptions(item); true }
-    // Resting on it: the big picture shows this one (it used to keep whatever was there before).
-    focusEffect(h.root) { showResumeHero(item, h.sub?.text?.toString().orEmpty()) }
+    tileFocus(h) { showResumeHero(item, h.about.text.toString()) }
+}
+
+/** A row of what you're part way through. */
+internal fun WatchActivity.resumeRow(key: String, title: String, items: List<ResumeStore.Item>): Row {
+    val r = row(key, title)
+    r.list.adapter = CardAdapter(items, { p -> filmTile(p, always = true) }) { h, item -> bindResume(h as TileHolder, item) }
+    return r
 }
 
 /** The film or show behind a Continue Watching card (for its artwork and story), looked up once. */
@@ -178,7 +184,7 @@ internal fun WatchActivity.showResumeHero(item: ResumeStore.Item, line: String) 
     if (item.kind != "live" && AvBadges.get(this, name) == null)
         AvBadges.fetch(this, name, t?.year ?: 0, item.series != null) { if (heroTitle.text.toString() == name) heroMeta.text = AvBadges.withBadges(this, line, name) }
     setHero(false) {
-        queueTrailer(null)
+        if (onStage) return@setHero
         eyebrow.text = if (item.kind == "live") "WATCH AGAIN" else "CONTINUE WATCHING"
         heroTitle.text = name
         heroMeta.text = if (item.kind == "live") line else AvBadges.withBadges(this, line, name)
@@ -241,9 +247,7 @@ internal fun WatchActivity.refreshResumeRow() {
     if (tab != "home") return
     val items = ResumeStore.forTab(this, tab)
     if (items.isEmpty()) return
-    val r = row("resume", if (tab == "live") "Recently Watched" else "Continue Watching", height = 150f)
-    r.list.adapter = CardAdapter(items, { p -> wideCard(p) }) { h, item -> bindResume(h, item) }
-    rows.addView(r.view, 0)
+    rows.addView(resumeRow("resume", if (tab == "live") "Recently Watched" else "Continue Watching", items).view, 0)
 }
 
 internal fun WatchActivity.findRow(key: String): View? = (0 until rows.childCount).map { rows.getChildAt(it) }.firstOrNull { it.tag == key }

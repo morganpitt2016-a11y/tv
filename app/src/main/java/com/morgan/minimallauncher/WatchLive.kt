@@ -58,9 +58,9 @@ internal fun WatchActivity.buildLiveProvider(token: Int) {
         setOnFocusChangeListener { v, has -> Motion.spring(v, if (has) 1.05f else 1f) }
         contentDescription = "Open the TV Guide"
     }
-    host.addView(guideBtn, LinearLayout.LayoutParams(-2, dp(this, 46f)).apply { setMargins(dp(this@buildLiveProvider, 56f), dp(this@buildLiveProvider, 6f), 0, dp(this@buildLiveProvider, 10f)) })
+    host.addView(guideBtn, LinearLayout.LayoutParams(-2, dp(this, 46f)).apply { setMargins(dp(this@buildLiveProvider, SIDE), dp(this@buildLiveProvider, 6f), 0, dp(this@buildLiveProvider, 10f)) })
     val loading = GlassUi.text(this, "Loading channels…", 13f, R.font.inter_medium, 0x99FFFFFF.toInt())
-    host.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveProvider, 56f), dp(this@buildLiveProvider, 8f), 0, 0) })
+    host.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveProvider, SIDE), dp(this@buildLiveProvider, 8f), 0, 0) })
     Bg.run {
         val ready = java.util.concurrent.CountDownLatch(1)
         runOnUiThread { LiveGuide.load(this) { ready.countDown() } }
@@ -103,7 +103,7 @@ internal fun WatchActivity.channelRow(ch: Xtream.Live, group: List<Xtream.Live>)
     val c = this
     val row = LinearLayout(c).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(c, 56f), dp(c, 4f), dp(c, 56f), dp(c, 4f))
+        setPadding(dp(c, SIDE), dp(c, 4f), dp(c, SIDE), dp(c, 4f))
         isFocusable = true; isClickable = true
         background = GlassUi.panel(c, 12f, 0x14)
     }
@@ -135,13 +135,13 @@ internal fun WatchActivity.buildLiveGuide(token: Int) {
     val host = rows
     // Just the TV guide (the live TV apps are on the home screen).
     val loading = GlassUi.text(this, "Loading the TV guide…", 13f, R.font.inter_medium, 0x99FFFFFF.toInt())
-    host.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveGuide, 56f), dp(this@buildLiveGuide, 20f), 0, 0) })
+    host.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveGuide, SIDE), dp(this@buildLiveGuide, 20f), 0, 0) })
     LiveGuide.load(this) { channels ->
         if (containerToken[host] != token || isDestroyed) return@load
         host.removeView(loading)
         if (channels.isNullOrEmpty()) {
             host.addView(GlassUi.text(this, "The TV guide couldn’t be loaded. Check the internet connection.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
-                LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveGuide, 56f), dp(this@buildLiveGuide, 20f), 0, 0) })
+                LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveGuide, SIDE), dp(this@buildLiveGuide, 20f), 0, 0) })
             return@load
         }
         // "On Now": big picture cards for the main channels.
@@ -152,7 +152,7 @@ internal fun WatchActivity.buildLiveGuide(token: Int) {
             host.addView(r.view)
         }
         host.addView(GlassUi.text(this, "Guide", 15f, R.font.inter_semibold),
-            LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveGuide, 56f), dp(this@buildLiveGuide, 16f), 0, dp(this@buildLiveGuide, 4f)) })
+            LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveGuide, SIDE), dp(this@buildLiveGuide, 16f), 0, dp(this@buildLiveGuide, 4f)) })
         // Channel rows are built as you reach them: a first screenful now, then more each time the
         // highlight gets near the bottom (building all 150 up front made the tab stutter).
         val list = channels.take(150)
@@ -184,7 +184,7 @@ internal fun WatchActivity.guideRow(ch: LiveGuide.Channel): View {
     val c = this
     val row = LinearLayout(c).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(c, 56f), dp(c, 4f), dp(c, 40f), dp(c, 4f))
+        setPadding(dp(c, SIDE), dp(c, 4f), dp(c, 40f), dp(c, 4f))
         clipChildren = false; clipToPadding = false
         setTag(R.id.blur_radius, "guide")
     }
@@ -322,7 +322,7 @@ internal fun WatchActivity.buildTonight(token: Int, onHome: Boolean = false) {
     if (!onHome) showPlainHero("TONIGHT", "What’s On Tonight", "The best of tonight’s TV, the newest films on Dodgy Box, and your new episodes - all in one place.")
     val host = rows
     val loading = GlassUi.text(this, "Finding tonight’s best…", 13f, R.font.inter_medium, 0x99FFFFFF.toInt())
-    if (!onHome) host.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildTonight, 56f); topMargin = dp(this@buildTonight, 14f) })
+    if (!onHome) host.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildTonight, SIDE); topMargin = dp(this@buildTonight, 14f) })
     val app = applicationContext
     handler.postDelayed({
         if (containerToken[host] == token && loading.parent != null) loading.text = "Still loading the TV guide… (it can take a minute the first time)"
@@ -361,7 +361,7 @@ internal fun WatchActivity.buildTonight(token: Int, onHome: Boolean = false) {
                 progRow("tn_sport", "Sport Tonight", sport)
                 if (!onHome && films.isEmpty() && picks.isEmpty() && sport.isEmpty() && guide == null)
                     host.addView(GlassUi.text(this, "The TV guide hasn’t loaded yet - try again in a moment.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
-                        LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildTonight, 56f); topMargin = dp(this@buildTonight, 14f) })
+                        LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildTonight, SIDE); topMargin = dp(this@buildTonight, 14f) })
                 focusContentIfIdle()
             }
             // Then what's new on Dodgy Box (that list can be slow to fetch). Home has its own Dodgy Box rows.

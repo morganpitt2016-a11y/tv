@@ -48,7 +48,7 @@ internal fun WatchActivity.buildSport(token: Int) {
     if (follows.isEmpty()) {
         showPlainHero("SPORT", "Follow Your Sport", "Follow any teams and sports - football, F1, rugby, NFL, NBA, golf, tennis, UFC. See what’s coming up, results, which of your channels it’s on, and live scores in the corner.")
         head("Add a Team or Sport", primary = true) { addFollow() }
-        rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, 56f); topMargin = dp(this@buildSport, 8f) })
+        rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, SIDE); topMargin = dp(this@buildSport, 8f) })
         return
     }
     showPlainHero("SPORT", "Your Sport", "What’s on now, what’s coming up, tables and where to watch.")
@@ -82,10 +82,10 @@ internal fun WatchActivity.buildSport(token: Int) {
         Prefs.setBool(this, "sport_overlay", !overlayOn); showTab("sport", focusContent = false)
     }
     head("Score Pop-ups") { scorePopups() }
-    rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, 56f); topMargin = dp(this@buildSport, 8f) })
+    rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, SIDE); topMargin = dp(this@buildSport, 8f) })
     sportTables(token)?.let { rows.addView(it) }
     val loading = GlassUi.text(this, "Loading…", 13f, R.font.inter_medium, 0x99FFFFFF.toInt())
-    rows.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, 56f); topMargin = dp(this@buildSport, 14f) })
+    rows.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, SIDE); topMargin = dp(this@buildSport, 14f) })
     val host = rows
     LiveGuide.load(this) { guide ->
         Bg.run {
@@ -106,7 +106,7 @@ internal fun WatchActivity.buildSport(token: Int) {
                 if (all.isEmpty()) {
                     host.addView(GlassUi.text(this, if (unreachable) "Couldn’t reach the scores service. Come back to Sport in a minute to try again."
                         else "No matches in the next few weeks for what you follow - it may be the off-season.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
-                        LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, 56f); topMargin = dp(this@buildSport, 14f) })
+                        LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, SIDE); topMargin = dp(this@buildSport, 14f) })
                     return@runOnUiThread
                 }
                 fun matchRow(key: String, title: String, list: List<Sport.Match>) {
@@ -249,8 +249,8 @@ internal fun WatchActivity.sportTables(token: Int): View? {
     if (paths.isEmpty()) return null
     val c = this
     val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; tag = "sp_tables" }
-    box.addView(GlassUi.text(c, "Tables", 15f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 56f); topMargin = dp(c, 16f) })
-    val strip = LinearLayout(c).apply { clipChildren = false; clipToPadding = false; setPadding(dp(c, 56f), dp(c, 12f), dp(c, 56f), dp(c, 8f)) }
+    box.addView(GlassUi.text(c, "Tables", 15f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, SIDE); topMargin = dp(c, 16f) })
+    val strip = LinearLayout(c).apply { clipChildren = false; clipToPadding = false; setPadding(dp(c, SIDE), dp(c, 12f), dp(c, SIDE), dp(c, 8f)) }
     val hs = android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(strip) }
     box.addView(hs, LinearLayout.LayoutParams(-1, -2))
     val host = rows
@@ -340,8 +340,8 @@ internal fun WatchActivity.manageFollows() {
             Sport.remove(this, f)
             showTab("sport", focusContent = false)
             GlassUi.toast(this, "Stopped following ${f.name}")
-            // Stay on Sport: the button you pressed is rebuilt, so focus would otherwise fall to the first tab (Home) and open it.
-            val keep = { nav.findViewWithTag<View>("sport")?.requestFocus() }
+            // Stay on Sport: the button you pressed is rebuilt, so focus would otherwise fall just anywhere.
+            val keep = { pill.requestFocus() }
             keep(); handler.post { keep() }; handler.postDelayed({ keep() }, 120)
             // Back to the list, to stop following another (or Done).
             if (Sport.follows(this).isNotEmpty()) handler.postDelayed({ if (tab == "sport" && !isFinishing) manageFollows() }, 250)
@@ -384,9 +384,7 @@ internal fun WatchActivity.buildList() {
     // Its own picture (what you're watching most recently), not the last tab's.
     setHeroImage(ResumeStore.forTab(this, "home").firstOrNull()?.image)
     ResumeStore.forTab(this, "home").takeIf { it.isNotEmpty() }?.let { items ->
-        val r = row("resume_ms", "Continue Watching", height = 150f)
-        r.list.adapter = CardAdapter(items, { p -> wideCard(p) }) { h, item -> bindResume(h, item) }
-        rows.addView(r.view)
+        rows.addView(resumeRow("resume_ms", "Continue Watching", items).view)
     }
     DodgyAlerts.all(this).takeIf { it.isNotEmpty() }?.let { wants ->
         rows.addView(staticTitleRow("wants", "Remind Me · Waiting for Dodgy Box", wants.map {
@@ -399,8 +397,8 @@ internal fun WatchActivity.buildList() {
     if (list.isEmpty()) {
         showPlainHero("MY STUFF", "Nothing here yet", "Open any film or show and choose “+ My List” or “Remind Me”. What you’re watching shows here too.")
         rows.addView(GlassUi.text(this, "Your saved films and shows appear here.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
-            LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildList, 56f), dp(this@buildList, 20f), 0, 0) })
+            LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildList, SIDE), dp(this@buildList, 20f), 0, 0) })
         return
     }
-    list.chunked(7).forEachIndexed { i, chunk -> rows.addView(staticTitleRow("list$i", if (i == 0) "My List" else "", chunk).view) }
+    list.chunked(5).forEachIndexed { i, chunk -> rows.addView(staticTitleRow("list$i", if (i == 0) "My List" else "", chunk).view) }
 }

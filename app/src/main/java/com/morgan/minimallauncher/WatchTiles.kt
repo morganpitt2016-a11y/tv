@@ -1,0 +1,300 @@
+package com.morgan.minimallauncher
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.LruCache
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
+import com.morgan.minimallauncher.GlassUi.dp
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+
+// The Watch page's film tiles: wide official art with the film's own logo, Apple TV style. Each one is painted once,
+// off the main thread, into a single picture (art, shading, logo, rounded corners), so a row slides as one image per tile.
+
+/** What a tile shows. [wide]: a still; [tall]: a poster, used only when there's nothing wide. */
+internal class Film(val name: String, val wide: String?, val tall: String?, val imdb: String?) {
+    constructor(t: WatchCatalog.Title) : this(t.name, t.backdrop, t.poster, t.imdbId)
+    val key get() = imdb ?: wide ?: tall ?: name
+}
+
+internal object TileArt {
+    const val W = 160f
+    const val H = 90f
+    /** How much a tile grows when you're on it. It's painted at that size, so the one you're looking at is the sharpest. */
+    const val GROW = 1.08f
+    const val ROUND = 10f
+
+    private val main = Handler(Looper.getMainLooper())
+    private val pool = ThreadPoolExecutor(3, 3, 20, TimeUnit.SECONDS, LinkedBlockingQueue()) { r ->
+        Thread(r, "tiles").apply { priority = Thread.MIN_PRIORITY + 1; isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }
+    private val cache = object : LruCache<String, Bitmap>(22 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.width * value.height * 4
+    }
+    /** Another app is on screen: hand the memory back (tiles are painted again from the saved files). */
+    fun trim() = cache.evictAll()
+
+    fun load(v: TileView, film: Film, raised: Boolean = false) {
+        val key = "${film.key}|$raised"
+        if (v.want == key && v.picture != null) return
+        v.want = key
+        cache.get(key)?.let { v.show(it, false); return }
+        v.show(null, false)
+        val c = v.context.applicationContext
+        pool.execute {
+            if (v.want != key) return@execute                       // scrolled away before its turn
+            val bmp = cache.get(key) ?: try { paint(c, film, raised) } catch (e: Throwable) { null }
+            if (bmp != null) cache.put(key, bmp)
+            main.post { if (v.want == key) v.show(bmp, true) }
+        }
+    }
+
+    private fun paint(c: Context, film: Film, raised: Boolean): Bitmap? {
+        val d = c.resources.displayMetrics.density * GROW
+        val w = Math.round(W * d); val h = Math.round(H * d)
+        val small = film.wide?.replace("/s1440", "/s640")
+        val wide = listOfNotNull(HeroArt.artUrl(film.imdb, small = true), small, film.wide).distinct().firstNotNullOfOrNull { open(c, it, w) }
+        val tall = if (wide == null) film.tall?.let { open(c, it, h) } else null
+        val source = wide ?: tall ?: return null
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val r = ROUND * d
+        canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
+        val poster = source.height > source.width
+        if (poster) {
+            // Only a tall poster: whole on the right, over a soft copy of itself, with the name beside it.
+            val soft = HeroArt.blurred(cover(source, 240, 135, 0.3f))
+            fill(canvas, soft, w, h, 0.5f)
+            canvas.drawColor(0x73000000)
+            val pw = h * source.width / source.height.toFloat()
+            canvas.drawBitmap(source, null, RectF(w - pw, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+        } else fill(canvas, source, w, h, 0.35f)
+        source.recycle()
+        val shade = Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, h.toFloat(), 0f, h * 0.35f, 0x99000000.toInt(), 0, Shader.TileMode.CLAMP) }
+        canvas.drawRect(0f, h * 0.35f, w.toFloat(), h.toFloat(), shade)
+        val side = 9.5f * d
+        val base = h - (if (raised) 17f else 9f) * d
+        val logo = if (poster) null else try { HeroArt.logo(c, film.imdb, 92f * d, 36f * d) } catch (e: Throwable) { null }
+        if (logo != null) {
+            canvas.drawBitmap(logo, side, base - logo.height, Paint(Paint.FILTER_BITMAP_FLAG))
+            logo.recycle()
+        } else {
+            val room = if (poster) w - h * 0.67f - side * 2 else w * 0.78f
+            val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = -1; textSize = 12.5f * d; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.01f
+                setShadowLayer(3f * d, 0f, 0f, 0x99000000.toInt())
+            }
+            val l = StaticLayout.Builder.obtain(film.name, 0, film.name.length, p, room.toInt().coerceAtLeast(1))
+                .setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
+            canvas.save(); canvas.translate(side, base - l.height); l.draw(canvas); canvas.restore()
+        }
+        rim(canvas, w, h, r, d)
+        return fast(out)
+    }
+
+    /** Handed to the graphics chip here, off the main thread, not while a row is moving. */
+    fun fast(b: Bitmap): Bitmap = (try { b.copy(Bitmap.Config.HARDWARE, false) } catch (e: Throwable) { null })?.also { b.recycle() } ?: b
+
+    fun open(c: Context, url: String, want: Int): Bitmap? =
+        ImageLoader.file(c, url)?.let { f -> HeroArt.decode(f.path, want) ?: run { f.delete(); null } }
+
+    /** Fills [w] x [h] with the picture, keeping its shape; [lean]: 0 keeps the top, 1 the bottom. */
+    fun fill(canvas: Canvas, b: Bitmap, w: Int, h: Int, lean: Float) {
+        val s = maxOf(w / b.width.toFloat(), h / b.height.toFloat())
+        canvas.drawBitmap(b, Matrix().apply { setScale(s, s); postTranslate((w - b.width * s) / 2f, (h - b.height * s) * lean) },
+            Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
+    }
+
+    private fun cover(b: Bitmap, w: Int, h: Int, lean: Float) =
+        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { fill(Canvas(it), b, w, h, lean) }
+
+    /** A hairline of light round the edge, brightest along the top. */
+    fun rim(canvas: Canvas, w: Int, h: Int, r: Float, d: Float) {
+        val t = 0.75f * d
+        canvas.drawRoundRect(RectF(t / 2, t / 2, w - t / 2, h - t / 2), r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = t
+            shader = LinearGradient(0f, 0f, 0f, h * 0.5f, 0x3DFFFFFF, 0x1AFFFFFF, Shader.TileMode.CLAMP)
+        })
+    }
+}
+
+/** One picture with rounded corners, plus what changes: a small label, a progress line, a brighter edge when you're on it. */
+internal class TileView(c: Context, private val round: Float = TileArt.ROUND) : View(c) {
+    @Volatile var want: String? = null
+    var picture: Bitmap? = null; private set
+    var badge: String? = null; set(v) { if (v != field) { field = v; invalidate() } }
+    var badgeColour = 0xB8101114.toInt()
+    /** Bottom right: 4K, Dolby. */
+    var corner: String? = null; set(v) { if (v != field) { field = v; invalidate() } }
+    /** How far through you are (0 to 1); less than 0 = no line. */
+    var progress = -1f; set(v) { if (v != field) { field = v; invalidate() } }
+    /** Words in the middle instead of a picture ("See More"). */
+    var words: String? = null
+
+    private val d = c.resources.displayMetrics.density
+    private val box = RectF()
+    private val art = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val flat = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f * d; color = 0x66FFFFFF }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; textSize = 8.5f * d; typeface = GlassUi.font(c, R.font.inter_semibold) }
+    private var fade: ValueAnimator? = null
+    private var on = false
+
+    init {
+        outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, round * d) }
+        }
+    }
+
+    fun show(b: Bitmap?, soft: Boolean) {
+        fade?.cancel(); fade = null
+        picture = b
+        art.alpha = 255
+        if (b != null && soft && !Device.lite(context)) {
+            art.alpha = 0
+            fade = ValueAnimator.ofInt(0, 255).apply { duration = 200; addUpdateListener { art.alpha = it.animatedValue as Int; invalidate() }; start() }
+        }
+        invalidate()
+    }
+
+    /** The highlight arrives or leaves: it lifts off the page with a shadow, like an Apple TV tile. */
+    fun lift(has: Boolean, grow: Float) {
+        on = has
+        clipToOutline = has                       // the light that sweeps across keeps to the rounded corners
+        Motion.float(this, has, grow, 12f)
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { box.set(0f, 0f, w.toFloat(), h.toFloat()) }
+    override fun hasOverlappingRendering() = false
+
+    override fun onDraw(canvas: Canvas) {
+        val r = round * d
+        val b = picture
+        if (b == null || art.alpha < 255) { flat.color = if (words != null) 0x24FFFFFF else 0xFF1B1C20.toInt(); canvas.drawRoundRect(box, r, r, flat) }
+        if (b != null) canvas.drawBitmap(b, null, box, art)
+        words?.let {
+            label.textSize = 12.5f * d
+            canvas.drawText(it, (width - label.measureText(it)) / 2f, height / 2f - (label.ascent() + label.descent()) / 2f, label)
+        }
+        badge?.let { chip(canvas, it, 7f * d, 7f * d, badgeColour) }
+        corner?.let { label.textSize = 7.5f * d; chip(canvas, it, width - 6f * d - label.measureText(it) - 9f * d, height - 6f * d - 14f * d, 0x99101114.toInt()) }
+        if (progress >= 0f) {
+            val left = 9f * d; val room = width - left * 2; val top = height - 10.5f * d; val th = 3f * d
+            flat.color = 0x59FFFFFF; canvas.drawRoundRect(left, top, left + room, top + th, th / 2, th / 2, flat)
+            flat.color = -1; canvas.drawRoundRect(left, top, left + (room * progress.coerceIn(0f, 1f)).coerceAtLeast(th), top + th, th / 2, th / 2, flat)
+        }
+        if (on) { val i = edge.strokeWidth / 2; canvas.drawRoundRect(i, i, width - i, height - i, r - i, r - i, edge) }
+    }
+
+    private fun chip(canvas: Canvas, s: String, x: Float, y: Float, colour: Int) {
+        if (x < width / 2f) label.textSize = 8.5f * d
+        flat.color = colour
+        val h = if (x < width / 2f) 16f * d else 14f * d
+        canvas.drawRoundRect(x, y, x + label.measureText(s) + 9f * d, y + h, 4.5f * d, 4.5f * d, flat)
+        canvas.drawText(s, x + 4.5f * d, y + h / 2f - (label.ascent() + label.descent()) / 2f, label)
+    }
+}
+
+/** A tile with its name underneath: always there in a Top 10 (with its big number) and Continue Watching, otherwise when you're on it. */
+internal class TileHolder(root: FrameLayout, val tile: TileView, name: TextView, val about: TextView, val rank: TextView?, val always: Boolean) :
+    WatchActivity.Holder(root, ImageView(root.context), name, about)
+
+/** The rows' heights: tile, words underneath and the space before the next row. */
+internal const val TILE_ROW = 146f
+internal const val RANK_ROW = 172f
+/** The page's side margin (81 of 1920). */
+internal const val SIDE = 40.5f
+
+internal fun WatchActivity.filmTile(parent: ViewGroup, ranked: Boolean = false, always: Boolean = ranked): TileHolder {
+    val c = parent.context
+    val root = FrameLayout(c).apply {
+        layoutParams = RecyclerView.LayoutParams(dp(c, TileArt.W), dp(c, TileArt.H + 38f)).apply { marginEnd = dp(c, 20f) }
+        clipChildren = false; clipToPadding = false
+        isFocusable = true; isClickable = true
+    }
+    val tile = TileView(c)
+    root.addView(tile, FrameLayout.LayoutParams(-1, dp(c, TileArt.H)))
+    val rank = if (!ranked) null else GlassUi.text(c, "", 31f, R.font.inter_semibold, 0x6BFFFFFF).apply {
+        GlassUi.flex(this, 800, 80)
+        root.addView(this, FrameLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, TileArt.H + 9f) })
+        root.setTag(R.id.blur_anim, this)                // the row fills in its place (1, 2, 3...)
+    }
+    val left = if (ranked) 25f else 1f
+    fun line(size: Float, colour: Int, top: Float) = GlassUi.text(c, "", size, R.font.inter_medium, colour).apply {
+        maxLines = 1; ellipsize = TextUtils.TruncateAt.END; alpha = if (always) 1f else 0f
+        root.addView(this, FrameLayout.LayoutParams(-1, -2).apply { leftMargin = dp(c, left); topMargin = dp(c, TileArt.H + top) })
+    }
+    return TileHolder(root, tile, line(12f, 0xE6FFFFFF.toInt(), 11f), line(10.5f, 0x85FFFFFF.toInt(), 26f), rank, always)
+}
+
+/** The highlight on a tile: the picture lifts, its words come up. */
+internal fun WatchActivity.tileFocus(h: TileHolder, onFocus: () -> Unit) {
+    h.root.setOnFocusChangeListener { _, has ->
+        h.tile.lift(has, TileArt.GROW)
+        if (!h.always) for (v in listOf(h.label, h.about)) v.animate().alpha(if (has) 1f else 0f).setDuration(160).start()
+        for (v in listOf(h.label, h.about)) v.animate().translationY(if (has) dp(this, 3f).toFloat() else 0f)
+        if (has) onFocus()
+    }
+}
+
+/** A film or show from the catalogue on a tile. */
+internal fun WatchActivity.bindFilm(h: TileHolder, t: WatchCatalog.Title) {
+    h.label.text = t.name
+    h.about.text = (if (h.rank != null) t.genres.take(2) else listOfNotNull(t.year.takeIf { it > 0 }?.toString(), t.imdb?.let { "IMDb %.1f".format(it) }, t.genres.firstOrNull())).joinToString(" · ")
+    h.root.contentDescription = t.name
+    TileArt.load(h.tile, Film(t))
+    // A quiet label: new, a new episode, very well rated (a Top 10 row has its numbers instead).
+    h.tile.badge = badgeFor(t)?.takeIf { h.rank == null }
+    h.tile.corner = avLabel(t.name)
+    h.root.setOnClickListener { openDetail(t, h.root) }
+    // Hold OK: Play / Go to Film / My List (Apple TV app).
+    h.root.setOnLongClickListener { titleMenu(t, h.root); true }
+    tileFocus(h) { showTitleHero(t) }
+}
+
+/** The last tile of a row: "See More". */
+internal fun WatchActivity.seeMoreTile(parent: ViewGroup): TileHolder = filmTile(parent).also { h ->
+    h.tile.words = "See More"
+    h.root.contentDescription = "See More"
+    tileFocus(h) { }
+}
+
+/** A Dodgy Box film or show: its official art and logo once found by name, or its own poster if nobody knows it. */
+internal fun WatchActivity.dressLibrary(h: TileHolder, name: String, poster: String?, kind: String) {
+    h.label.text = name
+    h.root.contentDescription = name
+    h.about.text = Regex("\\b(19|20)\\d{2}\\b").find(name)?.value.orEmpty()
+    fun dress(t: WatchCatalog.Title?) {
+        h.label.text = t?.name ?: name
+        if (t != null) h.about.text = listOfNotNull(t.year.takeIf { it > 0 }?.toString(), t.imdb?.let { "IMDb %.1f".format(it) }, t.genres.firstOrNull()).joinToString(" · ")
+        TileArt.load(h.tile, Film(name.replace(Regex("\\s*\\((19|20)\\d{2}\\)\\s*$"), ""), t?.backdrop, poster ?: t?.poster, t?.imdbId))
+    }
+    if (resumeTitles.containsKey(name)) return dress(resumeTitles[name])
+    h.tile.want = "find|$name"; h.tile.show(null, false)
+    resumeTitle(name, kind) { t -> if (h.root.contentDescription == name) dress(t) }
+}
