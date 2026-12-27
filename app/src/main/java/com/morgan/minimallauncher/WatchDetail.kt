@@ -380,10 +380,10 @@ internal fun WatchActivity.closeDetail() {
     detailReturn = null
 }
 
-internal fun WatchActivity.metaLine(t: WatchCatalog.Title, d: WatchCatalog.Detail?): CharSequence {
+internal fun Context.metaLine(t: WatchCatalog.Title, d: WatchCatalog.Detail?, episodes: String? = null): CharSequence {
     val parts = listOfNotNull(
         t.year.takeIf { it > 0 }?.toString(),
-        d?.seasons?.takeIf { it > 0 }?.let { if (it == 1) "1 Season" else "$it Seasons" },
+        episodes ?: d?.seasons?.takeIf { it > 0 }?.let { if (it == 1) "1 Season" else "$it Seasons" },
         d?.age?.takeIf { it.isNotBlank() }?.let { "\u0000$it" },          // the age rating, in a box like tvOS
         d?.runtime?.takeIf { it > 0 }?.let { if (it >= 60 && t.type == "MOVIE") "${it / 60}h ${it % 60}m" else "$it min" },
         t.imdb?.let { "IMDb %.1f".format(it) },

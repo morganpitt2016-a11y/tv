@@ -69,6 +69,7 @@ class WatchPageTest {
     @Test fun plansOfTheSameServiceAreOneWayToWatch() {
         assertEquals(WatchCatalog.plainName("Prime Video"), WatchCatalog.plainName("Amazon Prime Video with Ads"))
         assertEquals(WatchCatalog.plainName("Netflix"), WatchCatalog.plainName("Netflix Standard with Ads"))
+        assertEquals(WatchCatalog.plainName("Prime Video"), WatchCatalog.plainName("Amazon Prime Video Free with Ads"))
         assertEquals("lionsgate+ amazon channel", WatchCatalog.plainName("Lionsgate+ Amazon Channel"))
     }
 
@@ -112,12 +113,22 @@ class WatchPageTest {
         assertTrue(worthStage("The Great Escape"))
         assertEquals(1963, yearIn("(1963) Allied prisoners plan a mass escape."))
         assertNull(yearIn("Quiz show."))
+        assertTrue(soundsLikeFilm("Bond film reboot starring Daniel Craig and Eva Green, 2006."))
+        assertTrue(soundsLikeFilm("Quentin Tarantino's Western, with Samuel L Jackson."))
+        assertFalse(soundsLikeFilm("Tender: Crime drama. Vera is on track to uncover an intriguing case."))
     }
 
     @Test fun brightTeamColoursAreCalmed() {
         fun light(c: Int) = ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10
         assertTrue(light(HeroArt.calm(0xFFE8E8E8.toInt())) <= 95)
         assertEquals(0xFF670E36.toInt(), HeroArt.calm(0xFF670E36.toInt()))      // claret stays claret
+    }
+
+    @Test fun aCrestGivesItsTeamsColour() {
+        val red = 0xFFD11317.toInt(); val white = -1; val gold = 0xFFFFCD00.toInt()
+        assertEquals(red, HeroArt.crestColour(IntArray(1000) { if (it % 2 == 0) white else if (it % 10 == 1) gold else red }))
+        assertNull(HeroArt.crestColour(IntArray(1000) { if (it % 2 == 0) white else 0xFF111111.toInt() }))      // black and white
+        assertNull(HeroArt.crestColour(IntArray(1000)))
     }
 
     @Test fun skippingGetsFasterTheLongerYouHold() {

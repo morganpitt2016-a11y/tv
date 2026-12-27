@@ -140,7 +140,7 @@ object LiveGuide {
     /** Drop finished programmes and channels with nothing left. */
     private fun trimmed(list: List<Channel>): List<Channel> {
         val now = System.currentTimeMillis()
-        return list.map { it.copy(programmes = it.programmes.filter { p -> p.stop > now }) }.filter { it.programmes.isNotEmpty() }
+        return dedupeRegions(list).map { it.copy(programmes = it.programmes.filter { p -> p.stop > now }) }.filter { it.programmes.isNotEmpty() }
     }
 
     // ---------- Download + parse ----------
@@ -264,8 +264,8 @@ object LiveGuide {
     private fun cleanName(n: String) = n.replace("&amp;", "&").removeSuffix(" HD").trim()
 
     /** BBC One, ITV1 etc. come in many regional versions: keep one of each (London if there). */
-    private fun dedupeRegions(list: List<Channel>): List<Channel> {
-        val families = listOf("BBC One", "BBC Two", "ITV1", "ITV 1", "STV", "UTV")
+    internal fun dedupeRegions(list: List<Channel>): List<Channel> {
+        val families = listOf("BBC One", "BBC Two", "ITV1", "ITV 1", "Channel 4", "STV", "UTV")
         val seen = HashMap<String, Channel>()
         val out = mutableListOf<Channel>()
         for (ch in list) {
@@ -395,7 +395,7 @@ object LiveGuide {
     fun hasTiviMate(c: Context) = launchIntent(c, TIVIMATE) != null
 
     private val ACRONYMS = setOf("BBC", "ITV", "HD", "FHD", "UHD", "4K", "E4", "US", "UK", "CNN", "TNT", "BT", "MTV", "TLC", "QVC", "CBBC", "S4C", "RTE", "TG4", "GB", "ID",
-        "PBS", "AMC", "NBC", "CBS", "ABC", "TCM", "TV", "UTV", "STV", "ITVX", "FX", "DMAX", "W", "U", "5USA", "NHK", "RT", "CNBC", "EWTN", "ESPN", "F1", "TWO", "UTV")
+        "PBS", "AMC", "NBC", "CBS", "ABC", "TCM", "TV", "UTV", "STV", "ITVX", "FX", "DMAX", "W", "U", "5USA", "NHK", "RT", "CNBC", "EWTN", "ESPN", "F1", "TWO", "USA", "5STAR", "5ACTION", "ITV1", "ITV2", "ITV3", "ITV4")
     /** A channel name as people write it: "BBC ONE" -> "BBC One", "BBC Four (7PM START)" -> "BBC Four". */
     fun pretty(name: String): String {
         val n = name.replace(Regex("""\s*\([^)]*\)"""), "").replace(Regex("""^(UK|EN|GB)\s*[:|]\s*""", RegexOption.IGNORE_CASE), "").trim()

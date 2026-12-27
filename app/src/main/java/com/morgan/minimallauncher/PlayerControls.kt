@@ -136,7 +136,7 @@ internal class PlayerControls(private val c: Activity, host: FrameLayout, privat
         if (want.map { it.first } != tabs.keys.toList()) makeTabs(want)
         if (!shown) {
             shown = true
-            open = false; tab = tabs.keys.firstOrNull().orEmpty()
+            open = false; tab = tabs.keys.firstOrNull().orEmpty(); paint()
             body.removeAllViews(); body.visibility = View.INVISIBLE; body.alpha = 0f
             column.animate().cancel(); shade.animate().cancel()
             column.translationY = drop.toFloat(); shade.translationY = drop.toFloat()

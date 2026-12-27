@@ -62,8 +62,15 @@ internal fun worthStage(title: String) = title.isNotBlank() && !PLAIN_TV.contain
 
 internal fun WatchActivity.clock(ms: Long): String = DateFormat.getTimeFormat(this).format(Date(ms))
 
-internal fun WatchActivity.isFilm(p: LiveGuide.Programme) =
+internal fun WatchActivity.isFilm(p: LiveGuide.Programme) = longOne(p) && soundsLikeFilm(p.desc)
+
+/** Long enough for a film, and not the news or a match. */
+internal fun WatchActivity.longOne(p: LiveGuide.Programme) =
     p.stop - p.start >= 80 * 60_000L && !NOT_FILM.containsMatchIn(p.title) && !SPORT.containsMatchIn(p.title)
+
+/** The guide gives a film's year, or calls it one; a two-hour Vera gets neither. */
+private val FILM_WORDS = Regex("(?i)\\b(film|movie|western|remake|sequel|prequel|blockbuster|biopic|rom-?com)\\b")
+internal fun soundsLikeFilm(desc: String) = yearIn(desc) != null || FILM_WORDS.containsMatchIn(desc.take(400))
 
 /** The year a guide description gives ("(1963) Allied prisoners..."), if it does. */
 internal fun yearIn(desc: String) = Regex("\\b(19[3-9]\\d|20[0-4]\\d)\\b").find(desc.take(400))?.value?.toIntOrNull()

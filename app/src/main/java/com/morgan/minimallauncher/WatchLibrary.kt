@@ -201,12 +201,12 @@ internal fun warFilms(c: Context): List<Xtream.Vod> {
 /** Dodgy Box's own page, like a streaming app: Films / Series, new first, then every category. */
 internal fun WatchActivity.openDodgyBoxPage(type: String = providerType) {
     if (Xtream.isExpired(this)) { Xtream.showExpired(this); return }
-    enterCollection()
+    enterCollection(); collectionName = "Dodgy Box"
     providerType = type
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()
-    showPlainHero("DODGY BOX", "Dodgy Box", "Everything on your Dodgy Box - it all plays right here.")
+    showPlainHero("", "Dodgy Box", "Everything on your Dodgy Box - it all plays right here.")
     val heads = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false; tag = "heads" }
     var selected: View? = null
     for ((id, label) in listOf("MOVIE" to "Films", "SHOW" to "Series", "LIVE" to "Live TV")) {
@@ -290,12 +290,12 @@ internal fun WatchActivity.dodgySearchRows(token: Int, query: String) {
  */
 internal fun WatchActivity.openProviderPage(p: WatchCatalog.Provider, type: String = providerType) {
     Diag.send(this, "watch", "See More opened ${p.displayName} (${p.short}) ${type.lowercase()}s")
-    enterCollection()
+    enterCollection(); collectionName = p.displayName
     providerType = type
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()
-    showPlainHero(if (p.installed != null) "YOUR APP" else "GET THE APP", p.displayName,
+    showPlainHero("", p.displayName,
         "Everything on ${p.displayName}" + if (p.installed == null) ". Choose a title to get the app." else ", by category.")
     // Films | Series
     val heads = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false; tag = "heads" }

@@ -56,9 +56,6 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_settings)
         val settingsRoot = findViewById<FrameLayout>(R.id.settingsRoot)
         GlassUi.installBackdrop(settingsRoot)
-        // Which build is installed, small in the top-right corner.
-        settingsRoot.addView(GlassUi.text(this, "Version 1.${Updater.installedBuild(this)}", 11.5f, R.font.inter_medium, 0x80FFFFFF.toInt()),
-            FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(this@SettingsActivity, 18f); marginEnd = dp(this@SettingsActivity, 28f) })
         findViewById<View>(R.id.settingsIconTile).background = GlassUi.panel(this, 34f, 0x30)
         list = findViewById(R.id.settingsList)
         UiSounds.attach(this)
@@ -866,17 +863,26 @@ class SettingsActivity : AppCompatActivity() {
         }
         cur?.let { if (it.any { x -> x.visibility == View.VISIBLE }) pages += name to it }
         pageScroll = list.parent as ScrollView
+        // Soft edges top and bottom, and always a glimpse of the next row past the one you're on.
+        pageScroll.setPadding(0, 0, 0, 0)
+        list.setPadding(list.paddingLeft, dp(this, 40f), list.paddingRight, dp(this, 60f))
+        pageScroll.isVerticalFadingEdgeEnabled = true; pageScroll.setFadingEdgeLength(dp(this, 46f))
 
         // The left column becomes the category list.
         val left = findViewById<View>(R.id.settingsIconTile).parent as LinearLayout
         left.removeAllViews()
         left.gravity = Gravity.CENTER_VERTICAL
-        left.addView(GlassUi.text(this, "Settings", 26f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@SettingsActivity, 34f); bottomMargin = dp(this@SettingsActivity, 14f); marginStart = dp(this@SettingsActivity, 14f) })   // clear of the TV's edge
+        left.addView(GlassUi.text(this, "Settings", 26f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@SettingsActivity, 34f); marginStart = dp(this@SettingsActivity, 14f) })   // clear of the TV's edge
+        // Which build is installed.
+        left.addView(GlassUi.text(this, "Version 1.${Updater.installedBuild(this)}", 11.5f, R.font.inter_medium, 0x80FFFFFF.toInt()),
+            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@SettingsActivity, 5f); bottomMargin = dp(this@SettingsActivity, 10f); marginStart = dp(this@SettingsActivity, 15f) })
         val cats = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
             setPadding(dp(context, 10f), dp(context, 8f), dp(context, 24f), dp(context, 40f)) }
         val catScroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipChildren = false; clipToPadding = false
+            isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(context, 30f))
             isFillViewport = false; addView(cats) }
-        left.clipChildren = false; left.clipToPadding = false
+        // The list melts away under the heading instead of running over it.
+        left.clipChildren = true; left.clipToPadding = false
         (left.parent as? ViewGroup)?.let { it.clipChildren = false; it.clipToPadding = false }
         left.addView(catScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(this@SettingsActivity, 24f) })
         pages.forEachIndexed { i, (title, _) ->

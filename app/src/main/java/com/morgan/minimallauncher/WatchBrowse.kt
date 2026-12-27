@@ -167,7 +167,7 @@ internal fun WatchActivity.catalogue(packages: List<String>, types: List<String>
 
 /** Into a page of its own (an app's library, See More): Back returns to where you were. */
 internal fun WatchActivity.enterCollection() {
-    personFrom = null
+    personFrom = null; collectionName = null; collectionPerson = null
     if (collectionFrom == null) { collectionFrom = tab; collectionReturn = currentFocus }
     tab = "collection"
 }
@@ -187,16 +187,17 @@ internal fun WatchActivity.showPerson(p: WatchCatalog.Person) {
         if (p.id != null) WatchCatalog.titles(this, types = listOf(type), person = p.id, first = 60, done = d)
         else WatchCatalog.titles(this, types = listOf(type), search = p.name, first = 30, done = d)
     }
-    openCollection(p.name, listOf(Triple("p_films", "Films", list("MOVIE")), Triple("p_shows", "Series", list("SHOW"))), top = "", text = "")
+    openCollection(p.name, listOf(Triple("p_films", "Films", list("MOVIE")), Triple("p_shows", "Series", list("SHOW"))), text = "", person = p)
 }
 
-internal fun WatchActivity.openCollection(title: String, sections: List<Triple<String, String, TitleLoader>>, top: String = "SEE ALL", text: String = "Everything, by category.") {
+internal fun WatchActivity.openCollection(title: String, sections: List<Triple<String, String, TitleLoader>>, text: String = "Everything, by category.", person: WatchCatalog.Person? = null) {
     enterCollection()
+    collectionName = title; collectionPerson = person
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()
     pill.requestFocus()                      // until the first films arrive
-    showPlainHero(top, title, text)
+    showPlainHero("", title, text)
     focusFirstLoaded = true
     Diag.send(this, "watch", "See More opened \"$title\" with ${sections.size} sections, apps=${shorts().joinToString(",")}")
     for ((key, name, load) in sections) titleRow(token, key, name, quietFail = true) { done ->

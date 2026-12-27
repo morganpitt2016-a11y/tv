@@ -80,7 +80,8 @@ internal object TileArt {
         canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
         canvas.drawColor(0xFF17181D.toInt())
         fun soft(colour: Int) = HeroArt.calm(colour) and 0xFFFFFF or (0xB3 shl 24)
-        val ca = LiveScores.colourOf(m.homeColor, m.homeAbbr, m.homeAlt); val cb = LiveScores.colourOf(m.awayColor, m.awayAbbr, m.awayAlt)
+        val ca = HeroArt.teamColour(LiveScores.colourOf(m.homeColor, m.homeAbbr, m.homeAlt), a)
+        val cb = HeroArt.teamColour(LiveScores.colourOf(m.awayColor, m.awayAbbr, m.awayAlt), b)
         HeroArt.glow(canvas, w * 0.12f, h * 0.35f, w * 0.62f, soft(ca)); HeroArt.glow(canvas, w * 0.88f, h * 0.35f, w * 0.62f, soft(if (b != null) cb else ca))
         val size = 46f * d
         fun put(crest: Bitmap, x: Float) {

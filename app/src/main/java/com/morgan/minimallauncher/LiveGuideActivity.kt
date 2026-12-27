@@ -102,9 +102,9 @@ class LiveGuideActivity : Activity() {
         left.addView(pip, LinearLayout.LayoutParams(-1, dp(c, 134f)).apply { setMargins(dp(c, 20f), 0, dp(c, 20f), 0) })
         left.addView(GlassUi.text(c, "Categories", 12f, R.font.inter_semibold, 0x8CFFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(c, 24f), dp(c, 12f), 0, dp(c, 4f)) })
         catList = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(c, 14f), 0, dp(c, 14f), dp(c, 10f)) }
-        left.addView(ScrollView(c).apply { isVerticalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(catList) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        left.addView(ScrollView(c).apply { isVerticalScrollBarEnabled = false; clipChildren = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(c, 24f)); addView(catList) }, LinearLayout.LayoutParams(-1, 0, 1f))
         storage = GlassUi.text(c, "", 10.5f, R.font.inter_medium, 0x80FFFFFF.toInt())
-        left.addView(storage, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(c, 24f), 0, 0, dp(c, 10f)) })
+        left.addView(storage, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(c, 24f), dp(c, 6f), 0, dp(c, 10f)) })
         root.addView(left, FrameLayout.LayoutParams(dp(c, 250f), -1, Gravity.START))
 
         // ---- right side ----

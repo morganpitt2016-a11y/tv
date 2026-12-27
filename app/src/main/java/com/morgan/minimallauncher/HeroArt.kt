@@ -95,9 +95,10 @@ object HeroArt {
         ready(key, watch = true)?.let { return it }
         fun open(u: String?) = u?.let { ImageLoader.file(c, it) }?.let { decode(it.path, 400) }
         val one = open(home); val two = open(away)
+        val left = teamColour(a, one); val right = if (two != null) teamColour(b, two) else left
         return paint(c, key) { canvas, w, h ->
-            glow(canvas, w * 0.5f, h * 0.26f, w * 0.52f, calm(a) and 0xFFFFFF or (0xD9 shl 24))
-            glow(canvas, w * 0.98f, h * 0.3f, w * 0.52f, calm(if (two != null) b else a) and 0xFFFFFF or (0xD9 shl 24))
+            glow(canvas, w * 0.5f, h * 0.26f, w * 0.52f, calm(left) and 0xFFFFFF or (0xD9 shl 24))
+            glow(canvas, w * 0.98f, h * 0.3f, w * 0.52f, calm(right) and 0xFFFFFF or (0xD9 shl 24))
             val size = h * 0.33f
             val spots = if (one != null && two != null) listOf(one to 0.615f, two to 0.865f) else listOfNotNull((one ?: two)?.let { it to 0.74f })
             for ((crest, x) in spots) {
@@ -131,6 +132,34 @@ object HeroArt {
         val none = colour and 0xFFFFFF
         val half = none or ((colour ushr 24) * 45 / 100 shl 24)
         canvas.drawCircle(x, y, r, Paint(Paint.DITHER_FLAG).apply { shader = RadialGradient(x, y, r, intArrayOf(colour, half, none), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP) })
+    }
+
+    /** The team's own colour if the scores feed gave one, otherwise the main colour of its crest. */
+    fun teamColour(known: Int, crest: Bitmap?): Int {
+        if (known != LiveScores.NO_COLOUR || crest == null) return known
+        val small = Bitmap.createScaledBitmap(crest, 48, 48, true)
+        val px = IntArray(48 * 48); small.getPixels(px, 0, 48, 0, 0, 48, 48)
+        if (small !== crest) small.recycle()
+        return crestColour(px) ?: known
+    }
+
+    /** The colour there's most of on a crest, leaving out white, black and grey. Null if it hardly has any. */
+    fun crestColour(px: IntArray): Int? {
+        val n = IntArray(12); val r = LongArray(12); val g = LongArray(12); val b = LongArray(12)
+        var seen = 0
+        for (p in px) {
+            if ((p ushr 24) < 128) continue
+            seen++
+            val pr = p shr 16 and 255; val pg = p shr 8 and 255; val pb = p and 255
+            val hi = maxOf(pr, pg, pb); val span = hi - minOf(pr, pg, pb)
+            if (hi < 40 || span * 100 < hi * 35) continue
+            val hue = when (hi) { pr -> 60f * (pg - pb) / span; pg -> 120f + 60f * (pb - pr) / span; else -> 240f + 60f * (pr - pg) / span }
+            val i = (((hue + 375f) % 360f) / 30f).toInt().coerceIn(0, 11)          // reds either side of 0 count together
+            n[i]++; r[i] += pr.toLong(); g[i] += pg.toLong(); b[i] += pb.toLong()
+        }
+        val top = n.indices.maxByOrNull { n[it] } ?: return null
+        if (n[top] == 0 || n[top] * 100 < seen * 4) return null
+        return (255 shl 24) or ((r[top] / n[top]).toInt() shl 16) or ((g[top] / n[top]).toInt() shl 8) or (b[top] / n[top]).toInt()
     }
 
     /** A team's colour, never so bright that white words or its own crest are lost on it. */

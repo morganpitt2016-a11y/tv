@@ -48,9 +48,9 @@ class EpisodesActivity : Activity() {
     private val adapter = EpisodeAdapter()
     private var season = -1
     private var epsText = "Loading episodes…"
-    private var facts = ""
+    private var about: Pair<WatchCatalog.Title, WatchCatalog.Detail>? = null
     // With the picture and sound badges (HD / 4K, Dolby, 5.1) like the Watch pages, once they're known.
-    private fun setHeading() { head.facts.text = AvBadges.withBadges(this, listOf(epsText, facts).filter { it.isNotBlank() }.joinToString("  ·  "), name) }
+    private fun setHeading() { head.facts.text = AvBadges.withBadges(this, about?.let { (t, d) -> metaLine(t, d, epsText) } ?: epsText, name) }
     private val seasonViews = LinkedHashMap<Int, TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -197,9 +197,7 @@ class EpisodesActivity : Activity() {
     private fun showExtras(d: WatchCatalog.Detail, t: WatchCatalog.Title) {
         val c = this
         extras.removeAllViews(); rows.clear()
-        val facts = listOfNotNull(t.year.takeIf { it > 0 }?.toString(), d.age.ifBlank { null }, t.genres.take(3).joinToString(", ").ifBlank { null },
-            t.imdb?.let { "IMDb %.1f".format(it) }).joinToString("  ·  ")
-        this.facts = facts; setHeading()
+        about = t to d; setHeading()
         AvBadges.fetch(this, name, t.year, true) { setHeading() }
         fun add(key: String, title: String, height: Float, a: RecyclerView.Adapter<*>) {
             val (box, line) = tileRow(c, key, title, height)

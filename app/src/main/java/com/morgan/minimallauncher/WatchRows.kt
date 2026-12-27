@@ -131,32 +131,37 @@ internal fun resumeLine(item: ResumeStore.Item): String {
 /** Something you're part way through: its art and logo, how far you got, and what's left. */
 internal fun WatchActivity.bindResume(h: TileHolder, item: ResumeStore.Item) {
     val name = item.series ?: item.title
-    h.label.text = name
+    h.label.text = name.replace(YEAR_TAG, "")
     h.about.text = resumeLine(item)
     val part = if (item.kind == "live" || item.durSec <= 0) -1f else item.posSec.toFloat() / item.durSec
     h.tile.progress = if (part > 0f) part else -1f
     h.tile.badge = if (item.kind == "episode" && item.posSec == 0) "New Episode" else null
-    val desc = "Continue ${item.title}"
-    h.root.contentDescription = desc
-    // The show's wide artwork, remembered once found (the box's own picture is often a tall cover).
-    val saved = if (item.kind == "live") null else Prefs.string(this, "rart_$name")
-    val imdb = if (item.kind == "live") null else Prefs.string(this, "rid_$name")
-    fun dress(t: WatchCatalog.Title?) = TileArt.load(h.tile, Film(name, t?.backdrop ?: saved, item.image ?: t?.poster, t?.imdbId ?: imdb), raised = part > 0f)
-    if (item.kind == "live") TileArt.load(h.tile, Film(item.title, item.image, null, null))
-    else if (resumeTitles.containsKey(name)) dress(resumeTitles[name])
-    else {
-        // Known from last time: its picture straight away, without asking again first.
-        if (imdb != null) dress(null) else { h.tile.want = "find|$name"; h.tile.show(null, false) }
-        resumeTitle(name, item.kind) { t ->
-            t?.imdbId?.let { if (it != imdb) Prefs.setString(this, "rid_$name", it) }
-            (t?.backdrop ?: t?.poster)?.let { if (it != saved) Prefs.setString(this, "rart_$name", it) }
-            if (h.root.contentDescription == desc) dress(t)
-        }
-    }
+    h.root.contentDescription = "Continue ${item.title}"
+    dressResume(this, h, item) { !isDestroyed }
     h.root.setOnClickListener { openResume(item) }
     // Hold OK: take it off the row (or start it again).
     h.root.setOnLongClickListener { resumeOptions(item); true }
     tileFocus(h) { showResumeHero(item, h.about.text.toString()) }
+}
+
+/** The picture and logo on a Continue Watching card, here and in the player: found once, then remembered. */
+internal fun dressResume(c: Context, h: TileHolder, item: ResumeStore.Item, alive: () -> Boolean) {
+    if (item.kind == "live") { TileArt.load(h.tile, Film(item.title, item.image, null, null)); return }
+    val name = item.series ?: item.title
+    val mine = h.root.contentDescription
+    // The show's wide artwork (the box's own picture is often a tall cover).
+    val saved = Prefs.string(c, "rart_$name")
+    val imdb = Prefs.string(c, "rid_$name")
+    fun dress(t: WatchCatalog.Title?) = TileArt.load(h.tile, Film(name, t?.backdrop ?: saved, item.image ?: t?.poster, t?.imdbId ?: imdb), raised = item.posSec > 0 && item.durSec > 0)
+    if (resumeTitles.containsKey(name)) { dress(resumeTitles[name]); return }
+    // Known from last time: its picture straight away, without asking again first.
+    if (imdb != null) dress(null) else { h.tile.want = "find|$name"; h.tile.show(null, false) }
+    findResumeTitle(c, name, item.kind) { t ->
+        if (!alive()) return@findResumeTitle
+        t?.imdbId?.let { if (it != imdb) Prefs.setString(c, "rid_$name", it) }
+        (t?.backdrop ?: t?.poster)?.let { if (it != saved) Prefs.setString(c, "rart_$name", it) }
+        if (h.root.contentDescription == mine) dress(t)
+    }
 }
 
 /** A row of what you're part way through. */

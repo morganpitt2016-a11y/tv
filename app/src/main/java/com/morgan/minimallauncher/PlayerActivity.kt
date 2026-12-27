@@ -2510,14 +2510,14 @@ class PlayerActivity : Activity() {
         val out = ArrayList<PlayerControls.Row>()
         fun row(label: String, value: String = "", on: Boolean = false, go: () -> Unit) { out += PlayerControls.Row(label, value, on, go = go) }
         val p = player
-        val off = (p?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) != false || autoSubsHidden) && !ourSubsOn
+        val list = choices(C.TRACK_TYPE_TEXT)
+        val off = (list.isEmpty() || p?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) != false || autoSubsHidden) && !ourSubsOn
         out += PlayerControls.Row("Subtitles", head = true)
         row("Off", on = off) {
             hideOurSubs()
             p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
             rememberTrack(C.TRACK_TYPE_TEXT, "off")
         }
-        val list = choices(C.TRACK_TYPE_TEXT)
         for (ch in list) row(ch.label, on = !off && ch.group.isTrackSelected(ch.index)) {
             p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                 .setOverrideForType(TrackSelectionOverride(ch.group.mediaTrackGroup, ch.index)).build() }
@@ -2638,7 +2638,7 @@ class PlayerActivity : Activity() {
                     h.about.text = resumeLine(item)
                     h.root.contentDescription = "$name, ${h.about.text}"
                     h.tile.progress = if (item.posSec > 0 && item.durSec > 0) item.posSec.toFloat() / item.durSec else -1f
-                    TileArt.load(h.tile, Film(name, Prefs.string(this, "rart_$name"), item.image, Prefs.string(this, "rid_$name")), raised = item.posSec > 0)
+                    dressResume(this, h, item) { !isDestroyed }
                     h.root.setOnClickListener { switchTo(item) }
                     tileFocus(h) { }
                 }

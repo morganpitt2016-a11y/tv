@@ -8,13 +8,16 @@ import java.util.concurrent.ConcurrentHashMap
  * once: the tuner compares hundreds of names a second.
  */
 object TextMatch {
-    private val leadingNumber = Regex("^\\s*\\d{1,4}[.)]?\\s+")
+    private val leadingNumber = Regex("^\\s*(?!5\\s+(usa|star|action|select|drama|hd|fhd|uhd|sd|4k|hevc)\\b)\\d{1,4}[.)]?\\s+")
     private val noise = Regex("\\b(uk|gb|hd|fhd|uhd|sd|4k|hevc|h265|raw|vip|backup)\\b|[|:\\[\\]()_.\\-]")
     private val spaces = Regex("\\s+")
+    /** "U&Dave" is Dave, and "5 USA" is 5USA. */
+    private val uktv = Regex("\\bu ?& ?(?=[a-z])")
+    private val fives = Regex("\\b5 (usa|star|action|select|drama)\\b")
 
     /** "UK: BBC One HD" -> "bbc one"; "101 ITV1 FHD" -> "itv1". */
     fun normalise(s: String): String = s.lowercase()
-        .replace(leadingNumber, "")
+        .replace(leadingNumber, "").replace(uktv, "").replace(fives, "5$1")
         .replace(noise, " ")
         .replace("bbc 1", "bbc one").replace("bbc1", "bbc one").replace("bbc 2", "bbc two").replace("bbc2", "bbc two")
         .replace("itv 1", "itv1").replace("channel 5", "5").replace("channel5", "5").replace("ch4", "channel 4")

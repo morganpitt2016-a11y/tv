@@ -536,6 +536,9 @@ class WatchActivity : AppCompatActivity() {
 
     internal var collectionFrom: String? = null
     internal var collectionReturn: View? = null
+    /** Whose page (or what list) this is, for the name at the top left. */
+    internal var collectionName: String? = null
+    internal var collectionPerson: WatchCatalog.Person? = null
     internal var focusFirstLoaded = false
 
     internal var providerType = "MOVIE"
@@ -554,7 +557,7 @@ class WatchActivity : AppCompatActivity() {
 
     internal val BIG_CHANNELS = listOf("bbc one", "bbc two", "itv1", "channel 4", "5", "sky showcase", "sky max", "sky atlantic", "sky cinema premiere",
         "sky cinema hits", "film4", "e4", "more4", "dave", "itv2", "bbc three", "bbc four", "sky sports main event", "sky sports premier league", "tnt sports 1")
-    internal val NOT_FILM = Regex("(?i)\\b(news|weather|live|football|darts|snooker|racing|rugby|cricket|golf|boxing|f1|grand prix|teleshopping|programmes resume|close)\\b")
+    internal val NOT_FILM = Regex("(?i)\\b(news|weather|live|football|darts|snooker|racing|rugby|cricket|golf|boxing|f1|grand prix|teleshopping|programmes (resume|start)|close|omnibus|gogglebox)\\b|^this is ")
     internal val SPORT = Regex("(?i)(\\bv\\b|\\bvs\\b|live:|premier league|champions league|football|darts|boxing|grand prix|rugby|snooker|cricket|golf)")
 
 

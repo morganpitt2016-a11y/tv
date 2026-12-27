@@ -20,6 +20,21 @@ class TextMatchTest {
         assertEquals("5", TextMatch.normalise("Channel 5"))
     }
 
+    @Test fun channelsKeepTheNumberInTheirName() {
+        assertEquals("5", TextMatch.normalise("5 HD"))
+        assertEquals("5usa", TextMatch.normalise("5 USA"))
+        assertEquals("5star", TextMatch.normalise("5STAR"))
+        assertEquals("dave", TextMatch.normalise("U&Dave"))
+        assertEquals("drama +1", TextMatch.normalise("U&Drama +1"))
+        assertEquals("u", TextMatch.normalise("U"))
+    }
+
+    @Test fun regionsOfOneChannelAreMerged() {
+        fun ch(n: String) = LiveGuide.Channel(n, n, null, emptyList())
+        assertEquals(listOf("Channel 4", "Channel 4+1 London", "4Seven"),
+            LiveGuide.dedupeRegions(listOf("Channel 4 Midlands", "Channel 4+1 London", "Channel 4 London", "Channel 4 ROI", "4Seven").map(::ch)).map { it.name })
+    }
+
     @Test fun plusOneChannelsAreNotTheMainChannel() {
         assertEquals("quest +1", TextMatch.normalise("Quest +1"))
         assertFalse(TextMatch.matches("bbc one +1", "bbc one"))

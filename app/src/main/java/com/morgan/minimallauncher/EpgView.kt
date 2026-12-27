@@ -91,7 +91,7 @@ class EpgView(context: Context) : View(context) {
             if (!asked.add(r.ch.id)) continue
             f(r) { g ->
                 if (g != null) post {
-                    r.guide = g; r.fromProvider = true
+                    r.guide = if (g.logo == null) g.copy(logo = r.guide?.logo) else g; r.fromProvider = true
                     if (rows.getOrNull(selRow) === r) notifySelect()
                     invalidate()
                 }
@@ -201,7 +201,7 @@ class EpgView(context: Context) : View(context) {
         // The red "now" line, drawn first so it runs behind the programme names (and under the selected programme).
         val nowX = timeX(now)
         if (nowX > chW && nowX < w) {
-            p.style = Paint.Style.FILL; p.color = 0xCCFF453A.toInt()
+            p.style = Paint.Style.FILL; p.color = 0x66FF453A
             c.drawRect(nowX - 0.75f * d, headH, nowX + 0.75f * d, height.toFloat(), p)
         }
 

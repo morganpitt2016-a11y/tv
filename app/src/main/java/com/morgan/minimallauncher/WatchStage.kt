@@ -413,9 +413,25 @@ internal fun WatchActivity.namePill() {
         "home" -> "Watch" to R.drawable.ic_lucide_play
         else -> SECTIONS.firstOrNull { it.id == (collectionFrom.takeIf { tab == "collection" } ?: tab) }?.let { (if (it.id == "home") "Watch" else it.label) to it.icon } ?: ("Watch" to R.drawable.ic_lucide_play)
     }
-    (pill.getChildAt(0) as ImageView).setImageResource(icon)
-    (pill.getChildAt(1) as TextView).text = label
-    pill.contentDescription = "$label. Menu"
+    val who = collectionPerson.takeIf { tab == "collection" }
+    val name = collectionName.takeIf { tab == "collection" } ?: label
+    val face = pill.getChildAt(0) as ImageView
+    val p = dp(this, 7.5f)
+    face.tag = who?.photo
+    face.setPadding(p, p, p, p); face.clipToOutline = false; face.scaleType = ImageView.ScaleType.FIT_CENTER
+    face.imageTintList = GlassUi.primaryText()
+    face.setImageResource(if (who != null) R.drawable.ic_lucide_user else icon)
+    // An actor's page has their face by their name.
+    who?.photo?.let { url -> Bg.run {
+        val b = TileArt.open(applicationContext, url, dp(this, 30f)) ?: return@run
+        runOnUiThread {
+            if (face.tag != url || isDestroyed) return@runOnUiThread
+            face.imageTintList = null; face.setPadding(0, 0, 0, 0); face.scaleType = ImageView.ScaleType.CENTER_CROP; face.clipToOutline = true
+            face.setImageBitmap(b)
+        }
+    } }
+    (pill.getChildAt(1) as TextView).text = name
+    pill.contentDescription = "$name. Menu"
 }
 
 /** The remote's arrows between the big picture, the rows and the menu. True = dealt with. */

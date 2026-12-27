@@ -147,9 +147,12 @@ object WatchCatalog {
         return list
     }
 
+    /** The film guide lists its own free channels, which aren't an app you can get on a TV. */
+    private fun real(p: Provider) = p.installed != null || !p.displayName.startsWith("JustWatch", true)
+
     /** The service itself, whichever plan it's listed under: "Amazon Prime Video with Ads" is Prime Video. */
     internal fun plainName(name: String) =
-        name.lowercase().replace(Regex("( standard| basic)? with ads$"), "").removePrefix("amazon ").trim()
+        name.lowercase().replace(Regex("( standard| basic| free)? with ads$"), "").removePrefix("amazon ").trim()
 
     /** One provider per installed app (e.g. Netflix, not also "Netflix with Ads"). */
     fun installedProviders(c: Context): List<Provider> = providers(c).filter { it.installed != null }.distinctBy { it.installed }
@@ -332,6 +335,7 @@ object WatchCatalog {
                     ?: Provider(pkg.optString("shortName"), pkg.optString("technicalName"), pkg.optString("clearName"), null)
                 Offer(provider, o.optString("standardWebURL"), o.optString("monetizationType"))
             }
+                .filter { real(it.provider) }
                 // Included-in-subscription first, then free, then rent/buy; one per app.
                 .sortedBy { when (it.kind) { "FLATRATE" -> 0; "FREE", "ADS" -> 1; else -> 2 } }
                 .distinctBy { it.provider.installed ?: it.provider.short }
@@ -455,7 +459,7 @@ object WatchCatalog {
             o.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.getString(it) } }.orEmpty(),
             (0 until offers.length()).mapNotNull { i ->
                 val x = offers.getJSONObject(i)
-                byShort[x.optString("p")]?.let { Offer(it, x.optString("u"), x.optString("k")) }
+                byShort[x.optString("p")]?.takeIf { real(it) }?.let { Offer(it, x.optString("u"), x.optString("k")) }
             })
     }
 

@@ -124,9 +124,9 @@ internal fun WatchActivity.showTitleHero(t: WatchCatalog.Title, now: Boolean = f
     if (t.type == "SHOW" && Xtream.isSetUp(this) && prefetchFor != t.id) { prefetchFor = t.id; Xtream.prefetchSeries(applicationContext, t.name, t.year) }
     if (onStage) return@setHero                  // the tiles carry their own words; the big picture has its own film
     val on = t.offers.filter { it.provider.installed != null }.map { it.provider.displayName }.distinct()
-    eyebrow.text = listOfNotNull(on.firstOrNull()?.uppercase(), if (t.type == "SHOW") "SERIES" else "FILM").joinToString("  ·  ")
-    heroTitle.text = t.name
-    heroMeta.text = AvBadges.withBadges(this, metaLine(t, null), t.name)
+    eyebrow.text = ""
+    heroTitle.text = t.name.replace(YEAR_TAG, "")
+    heroMeta.text = AvBadges.withBadges(this, android.text.SpannableStringBuilder(if (t.type == "SHOW") "Series  ·  " else "Film  ·  ").append(metaLine(t, null)), t.name)
     heroText.text = t.description
     heroWhere.text = when {
         on.isNotEmpty() -> "On " + on.joinToString(", ")

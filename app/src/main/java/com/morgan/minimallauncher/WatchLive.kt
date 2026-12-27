@@ -67,7 +67,7 @@ internal fun WatchActivity.buildLiveProvider(token: Int) {
         val airing = popular.mapNotNull { ch -> LiveGuide.guideFor(ch.name)?.let { g -> g.now()?.let { Airing(g, it, ch) } } }
         // Everything on right now, once each, for the films and the sport.
         val onNow = if (kids) emptyList() else LiveGuide.cached().orEmpty().mapNotNull { g -> g.now()?.let { g to it } }.distinctBy { LibraryRecordings.cleanTitle(it.second.title).lowercase() }
-        val films = onNow.filter { (ch, p) -> isFilm(p) && Regex("(?i)film|cinema|movie|bbc|itv|channel 4|4seven|^5|e4|more4|sky").containsMatchIn(ch.name) && !SERIES.containsMatchIn(p.title) }.take(20)
+        val films = onNow.filter { (ch, p) -> (isFilm(p) || longOne(p) && Regex("(?i)film|cinema|movie").containsMatchIn(ch.name)) && Regex("(?i)film|cinema|movie|bbc|itv|channel 4|4seven|^5|e4|more4|sky").containsMatchIn(ch.name) && !SERIES.containsMatchIn(p.title) }.take(20)
         val sport = onNow.filter { (_, p) -> SPORT.containsMatchIn(p.title) && worthStage(p.title) }.take(20)
         runOnUiThread {
             if (containerToken[host] != token || isDestroyed) return@runOnUiThread

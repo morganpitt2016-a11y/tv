@@ -170,6 +170,7 @@ object LiveScores {
             val clean = h.trim().removePrefix("#")
             if (clean.length == 6 && clean.lowercase() !in setOf("000000", "ffffff")) try { return Color.parseColor("#$clean") } catch (e: Exception) {}
         }
-        return 0xFF5A5F6B.toInt()
+        return NO_COLOUR
     }
+    internal const val NO_COLOUR = 0xFF5A5F6B.toInt()
 }
