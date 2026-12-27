@@ -122,12 +122,19 @@ internal object TileArt {
                 color = -1; textSize = 12.5f * d; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.01f
                 setShadowLayer(3f * d, 0f, 0f, 0x99000000.toInt())
             }
+            wholeWords(p, film.name, room)
             val l = StaticLayout.Builder.obtain(film.name, 0, film.name.length, p, room.toInt().coerceAtLeast(1))
                 .setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
             canvas.save(); canvas.translate(side, base - l.height); l.draw(canvas); canvas.restore()
         }
         rim(canvas, w, h, r, d)
         return fast(out)
+    }
+
+    /** Smaller writing when a long word wouldn't fit across, so no word is broken over two lines. */
+    private fun wholeWords(p: TextPaint, name: String, room: Float) {
+        val widest = name.split(' ').maxOfOrNull { p.measureText(it) } ?: return
+        if (widest > room && room > 0) p.textSize *= (room / widest * 0.98f).coerceAtLeast(0.6f)
     }
 
     /** No picture anywhere: its name on a quiet dark card. */
@@ -138,6 +145,7 @@ internal object TileArt {
         canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
         canvas.drawPaint(Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, w * 0.4f, h.toFloat(), 0xFF34363F.toInt(), 0xFF17181C.toInt(), Shader.TileMode.CLAMP) })
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); textSize = 13f * d; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.01f }
+        wholeWords(p, name, w - 24 * d)
         val l = StaticLayout.Builder.obtain(name, 0, name.length, p, (w - 24 * d).toInt()).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END)
             .setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         canvas.translate(12 * d, (h - l.height) / 2f); l.draw(canvas); canvas.translate(-12 * d, -(h - l.height) / 2f)
