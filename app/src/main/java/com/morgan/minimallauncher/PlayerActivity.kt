@@ -1190,6 +1190,9 @@ class PlayerActivity : Activity() {
         }
     }
 
+    /** TV mode was chosen while this is playing: the lights join in now. */
+    fun lightsFollow() { if (player?.isPlaying == true) startColourSync() }
+
     private fun startColourSync() {
         val lights = PhilipsLights.room(this)
         val r = room

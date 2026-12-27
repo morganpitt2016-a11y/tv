@@ -34,14 +34,23 @@ object PhilipsLights {
     private const val KEY_SECRET = "wiz_key"             // sealed (see [seal])
     private const val KEY_SYNC = "lights_sync"
     private const val KEY_LIT = "philips_lit"            // which were on when Lights Down switched them off
+    private const val KEY_MAIN = "philips_main"          // the main (ceiling) light's hardware id, told to us by My Room
     private const val PORT = 38899
     private const val GET = """{"method":"getPilot","params":{}}"""
     private const val OFF = "\"state\":false"
     /** How strongly the white LEDs are used next to the coloured ones (they're much brighter). */
     private const val WHITE = 0.5f
+    /** The main light lights the whole room, so while following the picture it's dimmer and slower than the lamp. */
+    private const val MAIN_LEVEL = 0.6f
+    private const val MAIN_MS = 700f
+
+    /** Someone picked a colour: whatever is following the picture leaves the lights alone until TV mode is chosen again. */
+    @Volatile var handsOff = false
 
     /** The lights in this room and the key they obey. */
     class Room internal constructor(private val app: Context, @Volatile internal var ips: List<String>, internal val key: ByteArray) {
+        /** The main light's address, if we've been told which it is. */
+        @Volatile internal var main: String? = saved(app)[Prefs.string(app, KEY_MAIN).orEmpty()]
         private var lookedAt = 0L
         override fun toString() = ips.joinToString()      // never the key
 
@@ -53,7 +62,7 @@ object PhilipsLights {
             Bg.run {
                 val known = saved(app); val seen = discover()
                 val moved = known.mapValues { (mac, ip) -> seen[mac] ?: ip }
-                if (moved != known) { save(app, moved); ips = moved.values.toList() }
+                if (moved != known) { save(app, moved); ips = moved.values.toList(); main = moved[Prefs.string(app, KEY_MAIN).orEmpty()] }
             }
         }
     }
@@ -78,6 +87,29 @@ object PhilipsLights {
     fun setSync(c: Context, on: Boolean) = Prefs.setBool(c, KEY_SYNC, on)
     /** Cinema Mode has switched the lights off: nothing turns them back on until it ends. */
     fun allowed(c: Context) = !RoomLights.isDown(c)
+
+    // ---------- My Room (the page on the Mac) ----------
+
+    private var lastAsk = 0L
+
+    /** What My Room signs with the lights' key, which both of us hold: nothing secret crosses the Wi-Fi. */
+    internal fun request(mode: String, main: String, at: Long) = "my-room\n$mode\n$main\n$at"
+
+    internal fun genuine(mode: String, main: String, at: Long, sig: String, key: ByteArray, now: Long, last: Long) =
+        at in (now - 60_000)..(now + 60_000) && at > last &&
+            java.security.MessageDigest.isEqual(signature(request(mode, main, at), key).toByteArray(), sig.toByteArray())
+
+    /** My Room asks for the lights to follow the TV ("tv") or to be left alone ("room"). False if it isn't really My Room. */
+    @Synchronized fun fromMyRoom(c: Context, o: JSONObject): Boolean {
+        val room = room(c) ?: return false
+        val mode = o.optString("mode"); val main = o.optString("main"); val at = o.optLong("at")
+        if (mode != LightsMode.TV && mode != LightsMode.ROOM) return false
+        if (!genuine(mode, main, at, o.optString("sig"), room.key, System.currentTimeMillis(), lastAsk)) return false
+        lastAsk = at
+        if (main.isNotEmpty()) { Prefs.setString(c, KEY_MAIN, main); room.main = saved(c)[main] }
+        LightsMode.setMode(c, mode)
+        return true
+    }
 
     // ---------- Setting up ----------
 
@@ -283,11 +315,29 @@ object PhilipsLights {
         }
     }
 
+    /** The main light's own version of the colours: dimmer, and gliding, so cuts and flashes don't make it jump. */
+    internal class Softly(private var at: FloatArray) {
+        fun next(to: IntArray, ms: Long): IntArray {
+            val k = 1f - kotlin.math.exp(-ms.coerceIn(0, 60) / MAIN_MS)   // after a still scene it must glide too, not jump
+            val aim = dimmed(to)
+            for (i in 0..2) at[i] += (aim[i] - at[i]) * k
+            if (there(to)) at = FloatArray(3) { aim[it].toFloat() }
+            return now()
+        }
+        fun now() = IntArray(3) { at[it].roundToInt() }
+        fun there(to: IntArray) = dimmed(to).let { aim -> (0..2).all { kotlin.math.abs(aim[it] - at[it]) < 1.5f } }
+        companion object { fun dimmed(c: IntArray) = IntArray(3) { (c[it] * MAIN_LEVEL).roundToInt() } }
+    }
+
     /** Anything colours can be sent to. */
     interface Sink { fun colour(r: Int, g: Int, b: Int) }
 
-    /** One user of the lights (a film, the wallpaper, a soundscape...). Everything happens on its own thread, in order. */
-    class Link(private val room: Room, private val log: (String) -> Unit = {}) : Sink {
+    /**
+     * One user of the lights (a film, the wallpaper, a soundscape...). Everything happens on its own thread, in order.
+     * [follows]: it follows the picture or the sound, rather than showing a colour someone picked.
+     */
+    class Link(private val room: Room, private val follows: Boolean = false, private val log: (String) -> Unit = {}) : Sink {
+        private var soft: Softly? = null
         private val exec = Executors.newSingleThreadScheduledExecutor()
         @Volatile private var pending: IntArray? = null
         @Volatile private var busy = false
@@ -324,13 +374,13 @@ object PhilipsLights {
 
         /** The next colour to show. Only the newest is sent if the lights fall behind - never a queue of old ones. */
         override fun colour(r: Int, g: Int, b: Int) {
-            if (closed) return
+            if (closed || letGo()) return
             pending = intArrayOf(r, g, b)
             if (busy) return
             busy = true
             val taken = later {
                 try {
-                    while (!closed) {
+                    while (!closed && !letGo()) {
                         val c = pending ?: break
                         pending = null
                         val wait = 50L - (SystemClock.uptimeMillis() - sentAt)      // the 20 a second they were measured at
@@ -340,18 +390,35 @@ object PhilipsLights {
                 } finally { busy = false }
                 // A colour that arrived while we were finishing: send it too.
                 pending?.let { colour(it[0], it[1], it[2]) }
-                // These messages can get lost: once the colour settles, say it once more.
-                val c = last
-                if (!closed && c != null) exec.schedule(Runnable { try { if (!closed && last === c) send(c) } catch (_: Exception) {} }, 250, TimeUnit.MILLISECONDS)
+                last?.let { settle(it) }
             }
             if (!taken) busy = false
         }
 
+        private fun letGo() = follows && handsOff
+        private fun isMain(ip: String) = follows && ip == room.main
+
+        /** No new colour: let the main light finish gliding, then say it once more, as these messages can get lost. */
+        private fun settle(c: IntArray) {
+            if (closed || letGo()) return
+            val gliding = soft?.there(c) == false
+            exec.schedule(Runnable {
+                try { if (!closed && !letGo() && last === c) { send(c); if (gliding) settle(c) } } catch (_: Exception) {}
+            }, if (gliding) 50L else 250L, TimeUnit.MILLISECONDS)
+        }
+
         private fun send(c: IntArray) {
-            last = c; sentAt = SystemClock.uptimeMillis()
-            val b = command(params(c), room.key).toByteArray()
+            val now = SystemClock.uptimeMillis(); val gap = now - sentAt
+            last = c; sentAt = now
+            val main = room.ips.firstOrNull { isMain(it) }?.let { ip ->
+                val s = soft ?: Softly((was[ip]?.let { shown(it) } ?: Softly.dimmed(c)).let { from -> FloatArray(3) { from[it].toFloat() } }).also { soft = it }
+                s.next(c, gap)
+            }
             val s = sock ?: DatagramSocket().also { sock = it }
-            for (ip in room.ips) s.send(DatagramPacket(b, b.size, InetAddress.getByName(ip), PORT))
+            for (ip in room.ips) {
+                val b = command(params(if (main != null && isMain(ip)) main else c), room.key).toByteArray()
+                s.send(DatagramPacket(b, b.size, InetAddress.getByName(ip), PORT))
+            }
         }
 
         /** Settle on the colour [to], or put every light back exactly as it was; then let go. */
@@ -359,12 +426,13 @@ object PhilipsLights {
             closed = true
             later {
                 try {
+                    if (letGo()) return@later                  // the colour someone picked stays
                     if (asleep) ask(room.ips, command(OFF, room.key))
                     else {
                         // Switched off by someone else meanwhile ("All off" in My Room, the WiZ app): leave them off.
                         val lit = last?.let { params(it) != OFF } == true
                         val off = if (lit) states(room.ips).filterValues { !it.optBoolean("state") }.keys else emptySet()
-                        room.ips.filter { it !in off }.mapNotNull { ip -> (to?.let { params(it) } ?: was[ip]?.let { asItWas(it) })?.let { ip to it } }
+                        room.ips.filter { it !in off }.mapNotNull { ip -> (to?.let { params(if (isMain(ip)) Softly.dimmed(it) else it) } ?: was[ip]?.let { asItWas(it) })?.let { ip to it } }
                             .groupBy({ it.second }, { it.first }).forEach { (p, ips) -> ask(ips, command(p, room.key)) }
                     }
                 } finally { close() }
@@ -375,7 +443,12 @@ object PhilipsLights {
         fun hangUp() {
             later {
                 closed = true
-                try { last?.let { ask(room.ips, command(params(it), room.key)) } } finally { close() }
+                try {
+                    if (!letGo()) last?.let { c ->
+                        room.ips.groupBy { ip -> params(if (isMain(ip)) soft?.now() ?: Softly.dimmed(c) else c) }
+                            .forEach { (p, ips) -> ask(ips, command(p, room.key)) }
+                    }
+                } finally { close() }
             }
         }
 

@@ -236,6 +236,7 @@ class MainActivity : AppCompatActivity() {
         handler.post(clockTick)
         rotator.start()
         lastPhoto?.let { wallLights.show(it) }
+        WallpaperLights.onHome = { lastPhoto?.let { wallLights.show(it) } }
         widgets.start()
         refreshAll(onlyIfChanged = true)
         if (!Accounts.needsSetup(this)) Coach.firstRun(this)
@@ -268,6 +269,7 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(startDimming)
         handler.removeCallbacks(startIdleScreen)
         rotator.stop()
+        WallpaperLights.onHome = null
         wallLights.leave()
         widgets.stop()
         if (::claudePet.isInitialized) claudePet.pause()

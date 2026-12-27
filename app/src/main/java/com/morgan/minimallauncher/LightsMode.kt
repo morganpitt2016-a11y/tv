@@ -7,12 +7,14 @@ import android.graphics.Color
  * What the Philips lights are doing, chosen in the Control Centre (hold Home → Lights):
  *  - TV: they follow the picture during films and the wallpaper on the home screen (TV Colour Lights);
  *  - Colour: one colour you picked (a preset or the colour wheel) - films leave it alone;
- *  - Off: off, and films leave them off.
+ *  - Off: off, and films leave them off;
+ *  - Room: My Room (the page on the Mac) has set them - films and the wallpaper leave them alone.
  */
 object LightsMode {
     const val TV = "tv"
     const val COLOUR = "colour"
     const val OFF = "off"
+    const val ROOM = "room"
 
     // ---------- Sleep timer ----------
 
@@ -77,7 +79,7 @@ object LightsMode {
     fun summary(c: Context): String = when {
         PhilipsLights.room(c) == null -> "Not set up"
         RoomLights.isDown(c) -> "Off for Cinema/Night"
-        else -> when (mode(c)) { TV -> "TV mode"; COLOUR -> colourName(c) + " · " + brightness(c) + "%"; else -> "Off" }
+        else -> when (mode(c)) { TV -> "TV mode"; COLOUR -> colourName(c) + " · " + brightness(c) + "%"; ROOM -> "Set in My Room"; else -> "Off" }
     }
 
     /** Switch mode. TV turns TV Colour Lights on; Colour shows the picked colour; Off switches the lights off. */
@@ -85,10 +87,18 @@ object LightsMode {
         val app = c.applicationContext
         Prefs.setString(app, KEY, m)
         PhilipsLights.setSync(app, m == TV)
+        PhilipsLights.handsOff = m != TV
         when (m) {
             COLOUR -> show(app)
             OFF -> switchOff(app)
-            TV -> afterFilm(app)?.let { show(app, it) }        // films take over from this soft white
+            // A film that's playing, or the wallpaper, takes over at once; anywhere else, a soft white until one does.
+            TV -> android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val film = PlayerActivity.onScreen?.get()
+                val home = WallpaperLights.onHome
+                if (film != null) film.lightsFollow()
+                else if (home != null && Prefs.bool(app, "wallpaper_lights", true)) home()
+                else afterFilm(app)?.let { show(app, it, follows = true) }
+            }
         }
     }
 
@@ -98,10 +108,10 @@ object LightsMode {
     fun setBrightness(c: Context, v: Int) = Prefs.setInt(c, "lights_v", v.coerceIn(5, 100))
 
     /** Show the picked colour once (and leave the lights on it). */
-    fun show(c: Context, col: IntArray = rgb(c)) {
+    fun show(c: Context, col: IntArray = rgb(c), follows: Boolean = false) {
         val lights = PhilipsLights.room(c) ?: return
         if (RoomLights.isDown(c)) return
-        val l = PhilipsLights.Link(lights)
+        val l = PhilipsLights.Link(lights, follows)
         l.begin()
         l.end(col)          // sent on the link's own thread after begin(), then hang up (colour() + hangUp() dropped it)
     }

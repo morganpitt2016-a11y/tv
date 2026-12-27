@@ -22,7 +22,7 @@ class TvColourSync(private val app: android.content.Context, private val surface
                    shared: PhilipsLights.Link? = null, seed: IntArray? = null) {
     /** A film's Cinema Room already holds the connection (and puts the lights back itself). */
     private val owns = shared == null
-    private val link = shared ?: PhilipsLights.Link(lights) { msg -> Diag.send(app, "lights", msg) }
+    private val link = shared ?: PhilipsLights.Link(lights, follows = true) { msg -> Diag.send(app, "lights", msg) }
     private val engine = ColourEngine(link, Prefs.int(app, "lights_style", 1).also { ColourEngine.loadWb(app) }).also { e ->
         // [seed] is what the lights are showing (LED output): carry on from it as the same colour, not re-converted.
         seed?.let { ColourEngine.fromLed(it).let { (screen, lvl) -> e.seed(screen, lvl) } }

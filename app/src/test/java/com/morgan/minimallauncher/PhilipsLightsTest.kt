@@ -2,6 +2,7 @@ package com.morgan.minimallauncher
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,5 +42,46 @@ class PhilipsLightsTest {
             val back = PhilipsLights.shown(v[0], v[1], v[2], v[3], v[4], v[5])
             for (i in 0..2) assertTrue("${c.toList()} came back as ${back.toList()}", abs(c[i] - back[i]) <= 2)
         }
+    }
+
+    // ---------- The main light: dimmer and calmer than the lamp ----------
+
+    @Test fun aFlashBarelyMovesTheMainLight() {
+        val main = PhilipsLights.Softly(floatArrayOf(20f, 20f, 20f))
+        var peak = 0
+        repeat(3) { peak = maxOf(peak, main.next(intArrayOf(255, 255, 255), 50)[0]) }      // a 150 ms flash
+        assertTrue("jumped to $peak", peak < 50)
+    }
+
+    @Test fun theMainLightArrivesAtADimmerVersionOfTheColour() {
+        val main = PhilipsLights.Softly(floatArrayOf(0f, 0f, 0f)); val to = intArrayOf(250, 100, 0)
+        var steps = 0
+        while (!main.there(to) && steps < 200) { main.next(to, 50); steps++ }
+        assertArrayEquals(intArrayOf(150, 60, 0), main.now())
+        assertTrue("took $steps steps", steps in 20..100)
+    }
+
+    @Test fun aCutAfterAStillSceneDoesNotJumpEither() {
+        assertTrue(PhilipsLights.Softly(floatArrayOf(20f, 20f, 20f)).next(intArrayOf(255, 255, 255), 8000)[0] < 40)
+    }
+
+    @Test fun theMainLightReachesFullDark() {
+        val main = PhilipsLights.Softly(floatArrayOf(150f, 60f, 0f)); val dark = intArrayOf(0, 0, 0)
+        repeat(100) { main.next(dark, 50) }
+        assertArrayEquals(dark, main.now())
+    }
+
+    // ---------- My Room's requests ----------
+
+    /** The signature is the one My Room's own code makes (with a made-up key). */
+    private val sig = "QfNdgbKhyicd5mmKRlnGbZoOl11kRpL47HEmE0PfCWA="
+    private val at = 1700000000000L
+    private fun ok(mode: String = "tv", main: String = "aabbccddeeff", t: Long = at, s: String = sig, now: Long = at + 500, last: Long = 0) =
+        PhilipsLights.genuine(mode, main, t, s, madeUpKey, now, last)
+
+    @Test fun onlyMyRoomIsObeyed() {
+        assertTrue(ok())
+        assertFalse("changed", ok(mode = "room")); assertFalse("changed", ok(main = "000000000000")); assertFalse("changed", ok(t = at + 1))
+        assertFalse("unsigned", ok(s = "")); assertFalse("old", ok(now = at + 61_000)); assertFalse("sent again", ok(last = at))
     }
 }
