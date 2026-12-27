@@ -527,6 +527,7 @@ class WatchActivity : AppCompatActivity() {
         "rly" to "Reality TV", "hst" to "History", "spt" to "Sport", "war" to "War")
 
     internal var collectionFrom: String? = null
+    internal var collectionReturn: View? = null
     internal var focusFirstLoaded = false
 
     internal var providerType = "MOVIE"

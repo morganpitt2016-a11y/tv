@@ -165,9 +165,14 @@ internal fun WatchActivity.catalogue(packages: List<String>, types: List<String>
     return list
 }
 
-internal fun WatchActivity.openCollection(title: String, sections: List<Triple<String, String, TitleLoader>>) {
-    if (collectionFrom == null) collectionFrom = tab
+/** Into a page of its own (an app's library, See More): Back returns to where you were. */
+internal fun WatchActivity.enterCollection() {
+    if (collectionFrom == null) { collectionFrom = tab; collectionReturn = currentFocus }
     tab = "collection"
+}
+
+internal fun WatchActivity.openCollection(title: String, sections: List<Triple<String, String, TitleLoader>>) {
+    enterCollection()
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()
@@ -182,6 +187,9 @@ internal fun WatchActivity.openCollection(title: String, sections: List<Triple<S
 
 internal fun WatchActivity.closeCollection() {
     val back = collectionFrom ?: return
-    collectionFrom = null
+    val card = collectionReturn
+    collectionFrom = null; collectionReturn = null
     showTab(back, focusContent = true)
+    // Back on the very card you opened it from.
+    if (card != null) rows.post { if (card.isAttachedToWindow && card.isIn(rows) && detail == null && popMenu == null) { landing = false; card.requestFocus() } }
 }

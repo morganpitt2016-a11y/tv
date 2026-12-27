@@ -200,8 +200,7 @@ internal fun warFilms(c: Context): List<Xtream.Vod> {
 /** Dodgy Box's own page, like a streaming app: Films / Series, new first, then every category. */
 internal fun WatchActivity.openDodgyBoxPage(type: String = providerType) {
     if (Xtream.isExpired(this)) { Xtream.showExpired(this); return }
-    if (collectionFrom == null) collectionFrom = tab
-    tab = "collection"
+    enterCollection()
     providerType = type
     freshRows()
     scroll.scrollTo(0, 0)
@@ -290,8 +289,7 @@ internal fun WatchActivity.dodgySearchRows(token: Int, query: String) {
  */
 internal fun WatchActivity.openProviderPage(p: WatchCatalog.Provider, type: String = providerType) {
     Diag.send(this, "watch", "See More opened ${p.displayName} (${p.short}) ${type.lowercase()}s")
-    if (collectionFrom == null) collectionFrom = tab
-    tab = "collection"
+    enterCollection()
     providerType = type
     freshRows()
     scroll.scrollTo(0, 0)
@@ -335,6 +333,8 @@ internal fun WatchActivity.pagedRow(token: Int, key: String, title: String, pack
             val first = items.isEmpty()
             items += list
             if (first) { r.list.adapter = adapter; adapter.update(items.toList()) } else adapter.append(list)
+            // The page opens on its most popular film's picture.
+            if (first && key == "all" && heroUrl == null && detail == null) setHeroImage(list.firstNotNullOfOrNull { it.backdrop })
             cursor = next
             if (next == null) finished = true
             // Show how much there is: "Comedy · 412".
@@ -387,9 +387,9 @@ internal fun WatchActivity.comingSoon(type: String): TitleLoader = { done ->
     }
 }
 
-/** Quietly load the other tabs (and their first posters) so switching is instant. */
+/** Quietly load the other tabs (and their first pictures) so switching is instant. */
 internal fun WatchActivity.prefetch() {
-    val warm: (List<WatchCatalog.Title>?) -> Unit = { list -> list?.take(8)?.forEach { t -> t.poster?.let { ImageLoader.prefetch(this, it) } } }
+    val warm: (List<WatchCatalog.Title>?) -> Unit = { list -> list?.take(8)?.forEach { t -> (HeroArt.artUrl(t.imdbId, small = true) ?: t.poster)?.let { ImageLoader.prefetch(this, it) } } }
     // Just the first few rows of Films and Shows (the rest load as you scroll there) - fetching
     // every row at once fought with scrolling for the first few seconds.
     for (type in listOf("MOVIE", "SHOW")) categoryLoads(type).take(4).forEach { (_, _, load) -> load(warm) }
