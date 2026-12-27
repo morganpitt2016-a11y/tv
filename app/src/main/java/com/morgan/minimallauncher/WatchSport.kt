@@ -298,7 +298,7 @@ internal fun WatchActivity.miniTable(path: String, g: SportTables.Group, showGro
     shown.forEachIndexed { i, r ->
         val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
         row.addView(num(r.rank.toString(), 0x8CFFFFFF.toInt()).apply { gravity = Gravity.START }, LinearLayout.LayoutParams(dp(c, 22f), -2))
-        if (!f1) row.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; r.logo?.let { ImageLoader.load(this, it, ImageLoader.ICON) } },
+        if (!f1) row.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; r.logo?.let { ImageLoader.crest(this, it) } },
             LinearLayout.LayoutParams(dp(c, 20f), dp(c, 20f)).apply { marginEnd = dp(c, 10f) })
         else row.addView(View(c).apply { setBackgroundColor(F1.teamFor(r.abbr)?.colour ?: 0x55FFFFFF) }, LinearLayout.LayoutParams(dp(c, 3f), dp(c, 16f)).apply { marginEnd = dp(c, 10f) })
         val nm = if (f1) r.name.substringAfterLast(' ') else r.name.replace(" & Hove Albion", "").replace("Wolverhampton Wanderers", "Wolves").ifBlank { r.abbr }

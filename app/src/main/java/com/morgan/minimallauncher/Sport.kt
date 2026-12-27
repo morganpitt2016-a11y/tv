@@ -362,6 +362,25 @@ object SportTables {
     }
     fun setPicked(c: android.content.Context, paths: List<String>) = Prefs.setString(c, ProfileManager.scope(c, "sport_tables"), paths.joinToString(","))
 
+    /** Matches within a few days of each other go together under their dates: "26 – 28 Dec". */
+    internal fun byDates(list: List<Fixture>): List<Fixture> {
+        val groups = ArrayList<ArrayList<Fixture>>()
+        for (f in list.sortedBy { it.start }) {
+            val g = groups.lastOrNull()?.takeIf { f.start - it.last().start <= 36 * 3_600_000L && f.start - it.first().start <= 4 * 86_400_000L }
+            if (g != null) g.add(f) else groups.add(arrayListOf(f))
+        }
+        fun put(p: String, at: Long) = java.text.SimpleDateFormat(p, java.util.Locale.UK).format(java.util.Date(at))
+        return groups.flatMap { g ->
+            val a = g.first().start; val b = g.last().start
+            val name = when {
+                put("d MMM", a) == put("d MMM", b) -> put("EEE d MMM", a)
+                put("MMM", a) == put("MMM", b) -> put("d", a) + " – " + put("d MMM", b)
+                else -> put("d MMM", a) + " – " + put("d MMM", b)
+            }
+            g.map { if (it.round.isBlank()) it.copy(round = name) else it }
+        }
+    }
+
     /** Every match this season (and what's coming), with its round and venue. */
     fun season(path: String): List<Fixture> {
         val now = System.currentTimeMillis()
@@ -384,6 +403,8 @@ object SportTables {
                 listOfNotNull(v?.optString("fullName")?.ifBlank { null }, v?.optJSONObject("address")?.optString("city")?.ifBlank { null }).joinToString(", "),
                 t(h).optString("id"), t(a).optString("id"))
         }.sortedBy { it.start }
+        // Football clubs play at all sorts of times (cups, postponements), so counting match weekends gives a wrong round: say the dates.
+        if (path.startsWith("soccer/")) return byDates(list)
         // No round numbers in the feed: group by match weekend (matches within 4 days of each other).
         if (list.all { it.round.isNotBlank() }) return list
         var n = 0; var last = 0L

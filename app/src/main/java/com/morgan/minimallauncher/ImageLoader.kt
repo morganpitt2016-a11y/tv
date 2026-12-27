@@ -56,6 +56,12 @@ object ImageLoader {
         synchronized(pending) { pending[view] = job }
     }
 
+    /** A team's crest on a dark page: a football club's own version for dark backgrounds where it has one (Tottenham's navy vanishes otherwise). */
+    fun crest(view: ImageView, url: String) {
+        val dark = url.replace("/soccer/500/", "/soccer/500-dark/")
+        if (dark == url) load(view, url, ICON) else load(view, dark, ICON) { if (it == null) load(view, url, ICON) }
+    }
+
     /** Downloads and caches in the background, for images about to be shown. */
     fun prefetch(c: Context, url: String, maxWidth: Int = POSTER) {
         val app = c.applicationContext
@@ -71,12 +77,17 @@ object ImageLoader {
         pool.execute { try { dir.listFiles()?.takeIf { it.size > 800 }?.sortedBy { it.lastModified() }?.take(300)?.forEach { it.delete() } } catch (e: Exception) {} }
     }
 
+    private val downloading = Array(32) { Any() }
+
     /** The picture's file on this TV, downloaded if it isn't here yet (blocking). */
     fun file(c: Context, url: String): File? {
         val dir = File(c.cacheDir, "img").apply { mkdirs() }
         val file = File(dir, (url.hashCode().toLong() and 0xffffffffL).toString() + ".img")
         if (file.exists()) return file
-        return try { file.takeIf { Net.download(url, it) } } catch (e: Exception) { null }
+        // Two tiles after the same picture: the second waits for the first's download instead of racing it.
+        return synchronized(downloading[(url.hashCode() and 0x7fffffff) % downloading.size]) {
+            if (file.exists()) file else try { file.takeIf { Net.download(url, it) } } catch (e: Exception) { null }
+        }
     }
 
     /** Fetches (blocking), scaled down to at most [maxWidth] pixels wide. */

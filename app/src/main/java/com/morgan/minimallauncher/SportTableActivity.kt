@@ -404,7 +404,7 @@ class SportTableActivity : Activity() {
                 setOnClickListener { TeamActivity.open(c, path, r.name, r.abbr, r.logo, r.id) }
             }
             bar.addView(cell(r.rank.toString(), 18f, ACCENT, bold = true), LinearLayout.LayoutParams(dp(c, 26f), -2))
-            bar.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; r.logo?.let { ImageLoader.load(this, it, ImageLoader.ICON) } },
+            bar.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; r.logo?.let { ImageLoader.crest(this, it) } },
                 LinearLayout.LayoutParams(dp(c, 26f), dp(c, 26f)).apply { marginStart = dp(c, 8f) })
             bar.addView(TextView(c).apply { text = if (alone) r.name.ifBlank { r.abbr } else r.abbr.ifBlank { r.name }.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
                 typeface = Typeface.create(GlassUi.font(c, R.font.inter_semibold), Typeface.BOLD); maxLines = 1 },
@@ -512,7 +512,7 @@ class SportTableActivity : Activity() {
         }
         fun side(logo: String?, abbr: String) = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; logo?.let { ImageLoader.load(this, it, ImageLoader.ICON) } }, LinearLayout.LayoutParams(dp(c, 40f), dp(c, 40f)))
+            addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; logo?.let { ImageLoader.crest(this, it) } }, LinearLayout.LayoutParams(dp(c, 40f), dp(c, 40f)))
             addView(TextView(c).apply { text = abbr.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 11f; gravity = Gravity.CENTER; typeface = GlassUi.font(c, R.font.inter_semibold) },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 3f) })
         }

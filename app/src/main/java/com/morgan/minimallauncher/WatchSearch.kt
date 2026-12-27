@@ -54,8 +54,8 @@ internal fun WatchActivity.showSearchBar(focus: Boolean) {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             setPadding(dp(c, 20f), dp(c, 12f), dp(c, 20f), dp(c, 12f))
             background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = dp(c, 14f).toFloat(); setColor(0x40FFFFFF); setStroke(dp(c, 2f), 0xFFFFFFFF.toInt()) })
-                addState(intArrayOf(), GradientDrawable().apply { cornerRadius = dp(c, 14f).toFloat(); setColor(0x26FFFFFF) })
+                addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = dp(c, 26f).toFloat(); setColor(0x38FFFFFF); setStroke(dp(c, 1f), 0x80FFFFFF.toInt()) })
+                addState(intArrayOf(), GradientDrawable().apply { cornerRadius = dp(c, 26f).toFloat(); setColor(0x1FFFFFFF) })
             }
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
@@ -76,12 +76,15 @@ internal fun WatchActivity.showSearchBar(focus: Boolean) {
         }
         searchField = field
         addView(field, LinearLayout.LayoutParams(dp(c, 440f), -2))
-        addView(pillButton("🎤  Speak") {
+        addView(pillButton("Speak") {
             try {
                 voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search films, shows and TV"))
             } catch (e: ActivityNotFoundException) { GlassUi.toast(this@showSearchBar, "Voice search isn’t available") }
+        }.also { b ->
+            val mic = ContextCompat.getDrawable(c, R.drawable.ic_lucide_mic)?.mutate()?.apply { setBounds(0, 0, dp(c, 16f), dp(c, 16f)); setTintList(GlassUi.primaryText()) }
+            (b as? TextView)?.apply { setCompoundDrawables(mic, null, null, null); compoundDrawablePadding = dp(c, 8f) }
         }, LinearLayout.LayoutParams(-2, dp(c, 44f)).apply { marginStart = dp(c, 12f) })
         root.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(c, SIDE), dp(c, 84f), 0, 0) })
         searchBar = this

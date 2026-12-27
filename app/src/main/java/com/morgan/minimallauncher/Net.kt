@@ -24,7 +24,7 @@ object Net {
         val conn = open(url, headers, 20_000)
         return try {
             if (conn.responseCode !in 200..299) return false
-            val tmp = File(to.path + ".part")
+            val tmp = File(to.path + "." + Thread.currentThread().id + ".part")      // two asking for the same file mustn't share it
             conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
             tmp.renameTo(to)
         } catch (e: Exception) {

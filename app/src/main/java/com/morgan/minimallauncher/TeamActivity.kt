@@ -54,7 +54,7 @@ class TeamActivity : Activity() {
 
         // Crest, name, competition and where they sit.
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; logo?.let { ImageLoader.load(this, it, ImageLoader.ICON) } }, LinearLayout.LayoutParams(dp(c, 92f), dp(c, 92f)))
+        head.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; logo?.let { ImageLoader.crest(this, it) } }, LinearLayout.LayoutParams(dp(c, 92f), dp(c, 92f)))
         val names = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         names.addView(TextView(c).apply { text = "${SportTables.iconOf(path)}  ${SportTables.nameOf(path).uppercase()}"; setTextColor(theme.accent); textSize = 12f; letterSpacing = 0.18f; typeface = bold() })
         names.addView(TextView(c).apply { text = team.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 34f; typeface = bold(Typeface.BOLD_ITALIC); includeFontPadding = false },
@@ -157,7 +157,7 @@ class TeamActivity : Activity() {
             card.addView(TextView(c).apply { text = letter; gravity = Gravity.CENTER; setTextColor(0xFFFFFFFF.toInt()); textSize = 15f; typeface = bold()
                 background = GradientDrawable().apply { cornerRadius = dp(c, 8f).toFloat(); setColor(colour) } }, LinearLayout.LayoutParams(dp(c, 30f), dp(c, 30f)).apply { marginEnd = dp(c, 12f) })
         }
-        card.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; oppLogo?.let { ImageLoader.load(this, it, ImageLoader.ICON) } }, LinearLayout.LayoutParams(dp(c, 36f), dp(c, 36f)))
+        card.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; oppLogo?.let { ImageLoader.crest(this, it) } }, LinearLayout.LayoutParams(dp(c, 36f), dp(c, 36f)))
         val txt = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         txt.addView(TextView(c).apply {
             text = (if (homeSide) "v " else "@ ") + opp + if ((m.finished || m.live) && !hide) "   ${m.homeScore}–${m.awayScore}" else ""
