@@ -87,9 +87,9 @@ class LiveGuideActivity : Activity() {
         val accent = try { ProfileStyle.of(c).accent } catch (e: Exception) { 0xFFFF453A.toInt() }
 
         // ---- left panel ----
-        val left = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; background = GlassUi.panel(c, 0f, 0x14) }
+        val left = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(0x52000000) }
         val top = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 20f), dp(c, 14f), dp(c, 20f), dp(c, 8f)) }
-        top.addView(GlassUi.text(c, "TV Guide", 13f, R.font.inter_semibold, 0xB3FFFFFF.toInt()), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(GlassUi.text(c, "TV Guide", 17f, R.font.inter_semibold), LinearLayout.LayoutParams(0, -2, 1f))
         clockView = GlassUi.text(c, "", 13f, R.font.inter_medium, 0xB3FFFFFF.toInt())
         top.addView(clockView)
         left.addView(top)
@@ -100,7 +100,7 @@ class LiveGuideActivity : Activity() {
             outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(c, 10f).toFloat()) } }
         }
         left.addView(pip, LinearLayout.LayoutParams(-1, dp(c, 134f)).apply { setMargins(dp(c, 20f), 0, dp(c, 20f), 0) })
-        left.addView(GlassUi.text(c, "Categories", 17f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(c, 24f), dp(c, 12f), 0, dp(c, 4f)) })
+        left.addView(GlassUi.text(c, "Categories", 12f, R.font.inter_semibold, 0x8CFFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(c, 24f), dp(c, 12f), 0, dp(c, 4f)) })
         catList = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(c, 14f), 0, dp(c, 14f), dp(c, 10f)) }
         left.addView(ScrollView(c).apply { isVerticalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(catList) }, LinearLayout.LayoutParams(-1, 0, 1f))
         storage = GlassUi.text(c, "", 10.5f, R.font.inter_medium, 0x80FFFFFF.toInt())
@@ -131,8 +131,8 @@ class LiveGuideActivity : Activity() {
         root.addView(right, FrameLayout.LayoutParams(-1, -1).apply { marginStart = dp(c, 250f) })
         setContentView(root)
 
-        val fmt = SimpleDateFormat("h.mma", Locale.UK)
-        val tick = object : Runnable { override fun run() { clockView.text = fmt.format(Date()).lowercase(); handler.postDelayed(this, 20_000) } }
+        val fmt = SimpleDateFormat("HH:mm", Locale.UK)
+        val tick = object : Runnable { override fun run() { clockView.text = fmt.format(Date()); handler.postDelayed(this, 20_000) } }
         tick.run()
 
         epg.onSelect = sel@{ row, prog ->
@@ -147,7 +147,7 @@ class LiveGuideActivity : Activity() {
                 val len = if (mins >= 60) "${mins / 60}h${if (mins % 60 > 0) " ${mins % 60}m" else ""}" else "${mins}m"
                 val q = when { Regex("(?i)\\b(uhd|4k)\\b").containsMatchIn(row.ch.name) -> "UHD"; Regex("(?i)\\b(fhd|hd)\\b").containsMatchIn(row.ch.name) -> "HD"; else -> "" }
                 val started = if (prog.start <= System.currentTimeMillis()) "Started at" else "Starts at"
-                listOf(LiveGuide.pretty(row.ch.name).replace(Regex("(?i)\\s*\\b(uhd|fhd|hd|4k)\\b"), "").trim(), len, q, "$started ${fmt.format(Date(prog.start)).lowercase()}").filter { it.isNotEmpty() }.joinToString("   ·   ")
+                listOf(LiveGuide.pretty(row.ch.name).replace(Regex("(?i)\\s*\\b(uhd|fhd|hd|4k)\\b"), "").trim(), len, q, "$started ${fmt.format(Date(prog.start))}").filter { it.isNotEmpty() }.joinToString(" · ")
             }
             handler.removeCallbacks(pipJob); handler.postDelayed(pipJob, 420)        // once you settle on a channel
             selected?.let { r -> Xtream.preResolve(Xtream.liveUrl(applicationContext, r.ch.id)); showPipLogo(r) }      // connection ready, logo straight away
@@ -357,7 +357,7 @@ class LiveGuideActivity : Activity() {
     private fun recordDialog(row: EpgView.Row, prog: LiveGuide.Programme?) {
         val g = row.guide
         val fav = row.ch.id in Xtream.favourites(this)
-        val d = GlassDialog(this).title(prog?.title ?: row.ch.name).message(row.ch.name + (prog?.let { "  ·  " + SimpleDateFormat("h.mma", Locale.UK).format(Date(it.start)).lowercase() } ?: ""))
+        val d = GlassDialog(this).title(prog?.title ?: row.ch.name).message(row.ch.name + (prog?.let { "  ·  " + SimpleDateFormat("HH:mm", Locale.UK).format(Date(it.start)) } ?: ""))
         d.button("Record", GlassDialog.Style.BOLD) { record(row, prog, series = false) }
         if (prog != null) d.button("Record series") { record(row, prog, series = true) }
         if (prog == null || prog.isOn()) d.button("Watch now") { watch(row.ch) }

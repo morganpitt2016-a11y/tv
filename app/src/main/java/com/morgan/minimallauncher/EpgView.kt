@@ -47,7 +47,7 @@ class EpgView(context: Context) : View(context) {
     private val fontBold = ResourcesCompat.getFont(context, R.font.inter_semibold) ?: Typeface.DEFAULT_BOLD
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val clock = SimpleDateFormat("h.mma", Locale.UK)
+    private val clock = SimpleDateFormat("HH:mm", Locale.UK)
 
     init {
         isFocusable = true
@@ -198,10 +198,6 @@ class EpgView(context: Context) : View(context) {
         val w = width.toFloat()
         val now = System.currentTimeMillis()
         val focused = isFocused
-        // Panel
-        p.style = Paint.Style.FILL; p.color = 0x14FFFFFF
-        c.drawRoundRect(0f, 0f, w, height.toFloat(), 16 * d, 16 * d, p)
-
         // The red "now" line, drawn first so it runs behind the programme names (and under the selected programme).
         val nowX = timeX(now)
         if (nowX > chW && nowX < w) {
@@ -216,14 +212,13 @@ class EpgView(context: Context) : View(context) {
         for (i in top until minOf(rows.size, top + visibleRows + 2)) {
             val y = headH + (i - firstRow) * rowH
             val row = rows[i]
-            p.style = Paint.Style.FILL; p.color = 0x16FFFFFF; c.drawRect(chW, y + rowH - 1 * d, w, y + rowH, p)     // hairline between channels
             val progs = row.guide?.programmes.orEmpty().filter { it.stop > winStart }
             if (progs.isEmpty()) drawCell(c, chW + gap, y, w, rowH, "${LiveGuide.pretty(row.ch.name)} · Live", i == selRow, true, focused, null)
             for (pr in progs) {
                 val x1 = timeX(maxOf(pr.start, winStart)); val x2 = timeX(pr.stop)
                 if (x2 < chW || x1 > w) continue
                 val selected = i == selRow && selTime >= pr.start && selTime < pr.stop
-                drawCell(c, maxOf(x1, chW) + gap, y, x2, rowH, pr.title, selected, pr.isOn(now), focused, pr.takeIf { it.isOn(now) }?.progress(), recorded(row, pr))
+                drawCell(c, maxOf(x1, chW) + gap, y, x2, rowH, pr.title, selected, pr.isOn(now), focused, clock.format(Date(pr.start)), recorded(row, pr))
             }
         }
         c.restore()
@@ -231,37 +226,42 @@ class EpgView(context: Context) : View(context) {
         // Channel column (over the programmes): name on the left, number at the right edge.
         c.save()
         c.clipRect(0f, headH, chW, height.toFloat())
-        p.style = Paint.Style.FILL; p.color = 0x22000000
-        c.drawRect(0f, headH, chW, height.toFloat(), p)
+        p.style = Paint.Style.FILL
         for (i in top until minOf(rows.size, top + visibleRows + 2)) {
             val y = headH + (i - firstRow) * rowH
             val sel = i == selRow
-            if (sel) {
-                rect.set(6 * d, y + 3 * d, chW - 4 * d, y + rowH - 3 * d)
-                p.color = if (focused) 0xF5FFFFFF.toInt() else 0x59FFFFFF
-                c.drawRoundRect(rect, 9 * d, 9 * d, p)
+            val mid = y + rowH / 2
+            // The channel you're on: a soft patch (the white highlight is for the programme).
+            rect.set(0f, y + 3 * d, chW - 3 * d, y + rowH - 3 * d)
+            p.color = if (sel) 0x33FFFFFF else 0x0FFFFFFF
+            c.drawRoundRect(rect, 9 * d, 9 * d, p)
+            var x = 12 * d
+            (rows[i].guide?.logo ?: rows[i].ch.icon)?.let { url ->
+                val logo = logo(url)
+                if (logo != null) { val s = minOf(LOGO_W * d / logo.width, LOGO_H * d / logo.height, 1f); val lw = logo.width * s; val lh = logo.height * s
+                    rect.set(x + (LOGO_W * d - lw) / 2, mid - lh / 2, x + (LOGO_W * d + lw) / 2, mid + lh / 2); c.drawBitmap(logo, null, rect, art) }
+                x += (LOGO_W + 11) * d
             }
-            val ink = if (sel && focused) GlassUi.INK else if (sel) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt()
-            text.typeface = if (sel) fontBold else font; text.textSize = 13 * d; text.color = ink
+            text.typeface = font; text.textSize = 11 * d
             val num = rows[i].ch.num.toString()
             val numW = text.measureText(num)
-            c.drawText(ellipsize(LiveGuide.pretty(rows[i].ch.name), chW - numW - 34 * d, text), 14 * d, y + rowH / 2 + 4.5f * d, text)
-            text.color = if (sel && focused) 0x99000000.toInt() else 0x99FFFFFF.toInt()
-            c.drawText(num, chW - numW - 12 * d, y + rowH / 2 + 4.5f * d, text)
+            text.color = 0x80FFFFFF.toInt()
+            c.drawText(num, chW - numW - 14 * d, mid + 4 * d, text)
+            text.typeface = if (sel) fontBold else font; text.textSize = 12.5f * d; text.color = if (sel) -1 else 0xCCFFFFFF.toInt()
+            c.drawText(ellipsize(LiveGuide.pretty(rows[i].ch.name), chW - numW - 22 * d - x, text), x, mid + 4.5f * d, text)
         }
         c.restore()
 
         // Time header
         text.typeface = fontBold; text.textSize = 12 * d; text.color = 0xB3FFFFFF.toInt()
-        c.drawText("Today", 14 * d, headH * 0.68f, text)
+        c.drawText("Today", 12 * d, headH * 0.68f, text)
         c.save(); c.clipRect(chW, 0f, w, headH)
         var t = winStart
         while (timeX(t) < w) {
             val x = timeX(t)
             if (x >= chW - 4 * d) {
                 text.typeface = font; text.color = 0xB3FFFFFF.toInt()
-                c.drawText(clock.format(Date(t)).lowercase(), x + gap + 4 * d, headH * 0.68f, text)
-                p.color = 0x24FFFFFF; c.drawRect(x, headH * 0.2f, x + 1 * d, headH, p)
+                c.drawText(clock.format(Date(t)), x + gap + 4 * d, headH * 0.68f, text)
             }
             t += 1_800_000L
         }
@@ -282,30 +282,47 @@ class EpgView(context: Context) : View(context) {
     /** Programmes set to record (or recording now) get a red dot, like Sky's. */
     var recorded: (Row, LiveGuide.Programme) -> Boolean = { _, _ -> false }
 
-    private fun drawCell(c: Canvas, x1: Float, y: Float, x2: Float, h: Float, rawTitle: String, selected: Boolean, live: Boolean, focused: Boolean, progress: Float?, rec: Boolean = false) {
+    private fun drawCell(c: Canvas, x1: Float, y: Float, x2: Float, h: Float, rawTitle: String, selected: Boolean, live: Boolean, focused: Boolean, starts: String?, rec: Boolean = false) {
         val title = rawTitle
         val left = x1; val right = x2 - gap
         if (right - left < 6 * d) return
         rect.set(left, y + 3 * d, right, y + h - 3 * d)
         p.style = Paint.Style.FILL
-        if (selected) {
-            p.color = if (focused) 0xF5FFFFFF.toInt() else 0x59FFFFFF
-            c.drawRoundRect(rect, 9 * d, 9 * d, p)
-        } else {
-            // A thin divider between programmes, rather than a box round each one.
-            p.color = 0x4DFFFFFF
-            c.drawRect(left - gap, y + 8 * d, left - gap + 1 * d, y + h - 8 * d, p)
-        }
+        p.color = when { selected && focused -> 0xF7FFFFFF.toInt(); selected -> 0x59FFFFFF; live -> 0x2EFFFFFF; else -> 0x14FFFFFF }
+        c.drawRoundRect(rect, 9 * d, 9 * d, p)
         text.typeface = if (selected || live) fontBold else font
         text.textSize = 12.5f * d
         text.color = if (selected && focused) GlassUi.INK else if (live || selected) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt()
         val pad = (if (rect.width() > 64 * d) 14 else 8) * d
-        val dot = if (rec && rect.width() > 40 * d) { p.color = 0xFFFF453A.toInt(); c.drawCircle(rect.left + pad + 3.5f * d, rect.centerY(), 3.5f * d, p); 12 * d } else 0f
-        if (rect.width() > 40 * d) c.drawText(ellipsize(title, rect.width() - (if (rect.width() > 64 * d) 28 else 16) * d - dot, text), rect.left + pad + dot, rect.centerY() + 4.5f * d, text)
-        if (progress != null) {
-            p.color = if (selected && focused) 0x66000000 else 0xA6FFFFFF.toInt()
-            c.drawRoundRect(rect.left + 8 * d, rect.bottom - 5 * d, rect.left + 8 * d + (rect.width() - 16 * d) * progress, rect.bottom - 3 * d, 2 * d, 2 * d, p)
+        val dot = if (rec && rect.width() > 40 * d) { p.color = 0xFFFF453A.toInt(); c.drawCircle(rect.left + pad + 3.5f * d, rect.centerY() - (if (rect.width() > 64 * d) 7f else 0f) * d, 3.5f * d, p); 12 * d } else 0f
+        // Its name, with when it starts underneath.
+        val under = starts != null && rect.width() > 64 * d
+        if (rect.width() > 40 * d) c.drawText(ellipsize(title, rect.width() - (if (rect.width() > 64 * d) 28 else 16) * d - dot, text), rect.left + pad + dot, rect.centerY() + (if (under) -2.5f else 4.5f) * d, text)
+        if (under) {
+            text.typeface = font; text.textSize = 10.5f * d
+            text.color = if (selected && focused) 0x99000000.toInt() else 0x8CFFFFFF.toInt()
+            c.drawText(starts!!, rect.left + pad, rect.centerY() + 12.5f * d, text)
         }
+    }
+
+    // The channels' logos, trimmed to size once and kept.
+    private val art = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val logos = HashMap<String, android.graphics.Bitmap?>()
+    private fun logo(url: String): android.graphics.Bitmap? {
+        if (logos.containsKey(url)) return logos[url]
+        logos[url] = null
+        val app = context.applicationContext
+        LOADER.execute {
+            val b = try { TileArt.open(app, url, 200)?.let { HeroArt.trimmed(it, LOGO_W * d, LOGO_H * d) ?: it } } catch (e: Throwable) { null }
+            if (b != null) post { logos[url] = b; invalidate() }
+        }
+        return null
+    }
+
+    private companion object {
+        const val LOGO_W = 42f
+        const val LOGO_H = 20f
+        val LOADER: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newFixedThreadPool(2)
     }
 
     private fun ellipsize(s: String, maxW: Float, paint: Paint): String {
