@@ -42,6 +42,8 @@ class HomeHero(
 
     companion object {
         const val WATCH = "watch"
+        /** Its only "films" are old YouTube Originals: your wallpaper is nicer. */
+        private const val YOUTUBE = "com.google.android.youtube.tv"
         private const val TURN_MS = 20_000L
         private const val FADE_MS = 520L
         private const val KEEP_LIST_MS = 60 * 60_000L
@@ -104,7 +106,7 @@ class HomeHero(
             val kids = Kids.isOn(activity)
             val genres = if (kids) listOf("fml", "ani") else emptyList()
             if (name != WATCH) {
-                val p = all[name]
+                val p = all[name].takeIf { name != YOUTUBE }
                 if (p == null) { finish(emptyList(), true); return@withProviders }
                 WatchCatalog.titles(activity, sort = "TRENDING", packages = listOf(p.short), first = 14, genres = genres) { l ->
                     finish(films(l).take(6), l != null)

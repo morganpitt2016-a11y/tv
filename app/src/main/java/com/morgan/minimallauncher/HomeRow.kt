@@ -1,11 +1,14 @@
 package com.morgan.minimallauncher
 
-/** The sizes of the home screen's rows (half of Apple's 1920 x 1080 ones, in dp) and which apps go where. */
+/**
+ * The sizes of the home screen's rows, in dp, and which apps go where. Laid out like Apple's but a quarter smaller: at
+ * Apple's own size the bar looked massive on the wall. Eight apps across below, so the bar's six sit right above theirs.
+ */
 object HomeRow {
-    const val TILE_W = 125
-    const val TILE_H = 75
-    const val GAP = 23.75f
-    const val COLS = 6
+    const val TILE_W = 92
+    const val TILE_H = 55
+    const val GAP = 19f
+    const val COLS = 8
     /** Continue Watching cards: five across, the same width as the apps above them. */
     const val CARD_W = 158
     const val CARD_H = 89

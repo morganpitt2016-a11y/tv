@@ -589,7 +589,7 @@ class MainActivity : AppCompatActivity() {
     private var filmBlur: android.graphics.Bitmap? = null
 
     private fun setupHero() {
-        glass = GlassDrawable(32f * resources.displayMetrics.density, 0x57161618, resources.displayMetrics.density)
+        glass = GlassDrawable(25f * resources.displayMetrics.density, 0x57161618, resources.displayMetrics.density)
         dock.background = glass
         dock.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             glass.setPlace(dock.left.toFloat(), dock.top.toFloat(), stage.width.toFloat(), stage.height.toFloat())
@@ -892,7 +892,7 @@ class MainActivity : AppCompatActivity() {
             for (some in items.chunked(HomeRow.COLS)) {
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
                 some.forEachIndexed { i, item -> row.addView(gridCell(item), LinearLayout.LayoutParams(dp(HomeRow.TILE_W), -2).apply { if (i > 0) marginStart = px(HomeRow.GAP) }) }
-                box.addView(row, LinearLayout.LayoutParams(-1, dp(115)))
+                box.addView(row, LinearLayout.LayoutParams(-1, dp(93)))
                 // Left/Right stop at the ends of each row instead of wrapping to another row.
                 val first = (row.getChildAt(0) as ViewGroup).getChildAt(0)
                 val last = (row.getChildAt(row.childCount - 1) as ViewGroup).getChildAt(0)
@@ -934,7 +934,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
             addView(tile, LinearLayout.LayoutParams(w, h))
-            addView(caption, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(13) })
+            addView(caption, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         }
         when (item) {
             is AppEntry -> {
@@ -979,7 +979,7 @@ class MainActivity : AppCompatActivity() {
         if (below) {
             val at = android.graphics.Rect(0, 0, now.width, now.height)
             ui.offsetDescendantRectToMyCoords(now, at)
-            val target = -(at.top - dp(if (isInside(now, claudePanel)) 48 else 205)).toFloat()
+            val target = -(at.top - dp(if (isInside(now, claudePanel)) 48 else 170)).toFloat()
             ui.animate().translationY(target).setDuration(450).setInterpolator(Motion.standard).start()
         }
         if (below == inGrid) return
@@ -1146,7 +1146,7 @@ class MainActivity : AppCompatActivity() {
         const val CLOCK_AXES = "'wdth' 86, 'wght' 620, 'opsz' 144, 'YTFI' 788"
 
         /** How much the app you're on grows. */
-        private const val BAR_GROW = 1.215f
+        private const val BAR_GROW = 1.2f
         private const val ROW_GROW = 1.16f
         private val GRID_HIDDEN = setOf("com.google.android.play.games", "com.google.android.videos")
         /** Left alone this long, the apps give way to the wallpaper and the big clock. */

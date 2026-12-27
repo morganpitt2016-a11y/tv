@@ -233,7 +233,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|center_horizontal"
-                android:layout_marginTop="354dp"
+                android:layout_marginTop="388dp"
                 android:gravity="center_horizontal"
                 android:orientation="vertical">
 
@@ -261,15 +261,15 @@
             <LinearLayout
                 android:id="@+id/dock"
                 android:layout_width="wrap_content"
-                android:layout_height="114.5dp"
+                android:layout_height="83dp"
                 android:layout_gravity="top|center_horizontal"
-                android:layout_marginTop="392.5dp"
+                android:layout_marginTop="424dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:gravity="center"
                 android:orientation="horizontal"
-                android:paddingStart="26dp"
-                android:paddingEnd="26dp" />
+                android:paddingStart="17dp"
+                android:paddingEnd="17dp" />
 
 
             <!-- Everything below: the rest of your apps (peeking up), Continue Watching, more apps, Claude's room -->
