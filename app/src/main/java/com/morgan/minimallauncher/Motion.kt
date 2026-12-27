@@ -100,11 +100,16 @@ object Motion {
     /** A soft diagonal light that sweeps across a focused card once, in the direction you moved. */
     fun gleam(v: View) {
         if (v.width <= 0 || v.height <= 0) return
-        val g = (v.foreground as? Gleam) ?: Gleam().also { v.foreground = it }
+        // Laid over the card, not put in its foreground: that's where the highlight ring lives, and this was wiping it out.
+        val g = Gleam().apply { setBounds(0, 0, v.width, v.height) }
+        v.overlay.add(g)
         val back = dir().first < 0f || dir().second < 0f
         android.animation.ValueAnimator.ofFloat(if (back) 1.4f else -0.4f, if (back) -0.4f else 1.4f).apply {
             duration = 750; interpolator = standard
             addUpdateListener { g.t = it.animatedValue as Float; g.invalidateSelf() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) { v.overlay.remove(g) }
+            })
             start()
         }
     }
@@ -112,13 +117,19 @@ object Motion {
     class Gleam : android.graphics.drawable.Drawable() {
         var t = -1f
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val slide = android.graphics.Matrix()
+        // Made once and slid across, instead of a new one for every frame.
+        override fun onBoundsChange(b: android.graphics.Rect) {
+            val h = b.height().toFloat()
+            paint.shader = android.graphics.LinearGradient(0f, 0f, h * 0.9f, h, intArrayOf(0x00FFFFFF, 0x38FFFFFF, 0x00FFFFFF),
+                floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        }
         override fun draw(canvas: android.graphics.Canvas) {
             if (t < -0.35f || t > 1.35f) return
             val b = bounds
             val w = b.width().toFloat(); val h = b.height().toFloat()
             val x = b.left + t * (w + h) - h
-            paint.shader = android.graphics.LinearGradient(x, b.top.toFloat(), x + h * 0.9f, b.top + h, intArrayOf(0x00FFFFFF, 0x38FFFFFF, 0x00FFFFFF),
-                floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            slide.setTranslate(x, b.top.toFloat()); paint.shader.setLocalMatrix(slide)
             canvas.drawRect(b, paint)
         }
         override fun setAlpha(alpha: Int) {}

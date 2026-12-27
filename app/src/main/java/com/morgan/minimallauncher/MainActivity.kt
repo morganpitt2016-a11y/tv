@@ -118,10 +118,14 @@ class MainActivity : AppCompatActivity() {
         setupClockFont()
         rotator = WallpaperRotator(
             this, findViewById(R.id.photoA), findViewById(R.id.photoB),
-            findViewById(R.id.frontA), findViewById(R.id.frontB)
-        ) { photoShowing ->
-            wallpaperFront.visibility = if (photoShowing) View.GONE else View.VISIBLE
-        }
+            findViewById(R.id.frontA), findViewById(R.id.frontB),
+            onPhotoShowing = { photoShowing -> wallpaperFront.visibility = if (photoShowing) View.GONE else View.VISIBLE },
+            // The painted scene was still being drawn, unseen, behind every photo.
+            onPhotoCovers = { findViewById<View>(R.id.wallpaperBack).visibility = View.GONE },
+        )
+        window.setBackgroundDrawable(null)              // the screen paints its own black
+        // Plain shades: fade them by blending, not by first copying the whole screen aside (that cost a pass each).
+        listOf(ambientShade, nightOverlay, railScrim, idleDim, findViewById(R.id.topScrim)).forEach { it.forceHasOverlappingRendering(false) }
         // A light grade on the photos: a little richer colour and contrast, like Apple's wallpapers (not a filter look).
         val grade = android.graphics.ColorMatrix().apply { setSaturation(1.12f) }
         val gk = 1.06f; val gt = 128f * (1 - gk)
@@ -212,6 +216,18 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(EXTRA_CINEMA, false) && !Prefs.cinemaOn(this)) {
             handler.postDelayed({ CinemaMode.toggle(this) }, 400)
         }
+        else if (!intent.hasExtra(EXTRA_CINEMA)) goToTop()
+    }
+
+    /** The Home button: back up to the dock from anywhere further down (or the icons along the top). */
+    private fun goToTop() {
+        if (::dock.isInitialized && currentFocus?.parent !== dock) dock.getChildAt(0)?.requestFocus()
+    }
+
+    /** Left and Right stop at the ends of a row, instead of dropping into whatever is nearest below. */
+    private fun stopAtEnds(row: ViewGroup) {
+        row.getChildAt(0)?.let { if (it.id == View.NO_ID) it.id = View.generateViewId(); it.nextFocusLeftId = it.id }
+        row.getChildAt(row.childCount - 1)?.let { if (it.id == View.NO_ID) it.id = View.generateViewId(); it.nextFocusRightId = it.id }
     }
 
     override fun onResume() {
@@ -744,6 +760,7 @@ class MainActivity : AppCompatActivity() {
         addDockTile(glyph(R.drawable.ic_lucide_settings, (dockTileH * 0.42f).toInt()), 0, getString(R.string.settings), SETTINGS_GRADIENT) { v ->
             LaunchTransition.open(this, v) { o -> startActivity(Intent(this, SettingsActivity::class.java), o) }
         }
+        stopAtEnds(dock)
     }
 
     private var dockTileW = 92
@@ -1088,11 +1105,22 @@ class MainActivity : AppCompatActivity() {
             text.addView(label(subtitle, R.font.inter_medium, 11f, 0xB3FFFFFF.toInt()), marginTop(3))
             item.addView(text, LinearLayout.LayoutParams(dp(130), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
 
-            item.setOnFocusChangeListener { _, has -> Motion.focus(frame, has, 1.1f, 10f) }
+            // A clear outline (your highlight colour, or white) and brighter words: growing a little was too easy to miss.
+            val outline = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0) }
+            frame.foreground = outline
+            text.forceHasOverlappingRendering(false)
+            fun mark(has: Boolean) {
+                val accent = ProfileStyle.accent(this)
+                outline.setStroke(if (has) dp(3) else 0, if (!has) 0 else if (accent != 0) accent else 0xFFFFFFFF.toInt())
+                text.alpha = if (has) 1f else 0.7f
+            }
+            mark(false)
+            item.setOnFocusChangeListener { _, has -> Motion.focus(frame, has, 1.1f, 10f); mark(has) }
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(64))
             if (index > 0) lp.marginStart = dp(18)
             keepWatchingRow.addView(item, lp)
         }
+        stopAtEnds(keepWatchingRow)
     }
 
     /** TV apps ship a 16:9 banner, which fits the thumbnail slot exactly. */

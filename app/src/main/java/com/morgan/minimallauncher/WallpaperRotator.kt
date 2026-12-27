@@ -25,6 +25,8 @@ class WallpaperRotator(
     private val frontB: ImageView,
     /** Called with true once a photo is showing (hide the painted scene). */
     private val onPhotoShowing: (Boolean) -> Unit,
+    /** Called when a photo has finished fading in and covers everything behind it. */
+    private val onPhotoCovers: () -> Unit = {},
 ) {
     companion object {
         private const val ROTATE_EVERY_MS = 5 * 60 * 1000L
@@ -153,6 +155,7 @@ class WallpaperRotator(
                 outgoing.animate().cancel()
                 outgoing.alpha = 0f
                 outgoing.setImageDrawable(null)
+                if (incoming.alpha > 0.99f) onPhotoCovers()
             }
         }, FADE_MS + 50)
     }

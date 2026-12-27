@@ -179,6 +179,26 @@ internal fun WatchActivity.showSearchTab() {
     showRecentSearches()
 }
 
+/** Moving to another tab: its own banner straight away. (The last tab's film used to stay up over Films and Shows.) */
+internal fun WatchActivity.showTabHero(id: String) {
+    pendingHero?.let { handler.removeCallbacks(it) }; pendingHero = null
+    if (detail != null || id !in listOf("home", "films", "shows")) return      // the other pages set their own
+    val t = if (id == "home") featured.getOrNull(featuredIndex) else tabHero[id]
+    if (t != null) { showTitleHero(t, now = true); return }
+    val name = (nav.findViewWithTag<View>(id) as? TextView)?.text?.toString().orEmpty()
+    showPlainHero("", if (id == "home") "Watch" else name, "")
+    setHeroImage(null)
+}
+
+/** A row of Films or Shows has arrived: the page's banner takes its first title, unless you're already in the rows. */
+internal fun WatchActivity.offerTabHero(page: LinearLayout, titles: List<WatchCatalog.Title>) {
+    val id = tabViews.entries.firstOrNull { it.value.first === page }?.key ?: return
+    if (id == "home" || id in tabHero) return
+    val t = titles.firstOrNull { it.backdrop != null } ?: return
+    tabHero[id] = t
+    if (tab == id && rows === page && detail == null && collectionFrom == null && rowOf(currentFocus ?: nav) == null) showTitleHero(t, now = true)
+}
+
 /** Rest on a title for 3 seconds and its trailer plays quietly behind the details. */
 internal fun WatchActivity.queueTrailer(t: WatchCatalog.Title?) {
     handler.removeCallbacks(trailerJob)

@@ -24,9 +24,15 @@ import android.widget.TextView
  */
 class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null) : TextView(c, attrs) {
 
-    // Drawn once into its own layer and reused until the time (or wallpaper) changes: the frosted glass, rim and soft
-    // shadow are costly, and anything else animating on the home screen (the pets) otherwise redrew them every frame.
-    init { if (Device.lite(context)) setLayerType(LAYER_TYPE_HARDWARE, null) }   // elsewhere the soft shadow spills past the view; a layer would clip it
+    // Painted once into a picture and reused until the time, size, colour or wallpaper changes. The soft shadow alone took
+    // the TV about 25 drawing passes, and it was being worked out again for every frame of anything moving on the home
+    // screen (measured on the Chromecast: 28 ms a frame, half speed). The picture has room round it for the shadow.
+    private var art: Bitmap? = null
+    private var artKey: List<Any?>? = null
+    private val spill = (48 * resources.displayMetrics.density).toInt()
+
+    /** One flat picture: fading it needs no off-screen copy. */
+    override fun hasOverlappingRendering() = false
 
     private var glass: Bitmap? = null
     private var glassShader: BitmapShader? = null
@@ -72,6 +78,25 @@ class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? 
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width == 0 || height == 0 || text.isNullOrEmpty()) return
+        val key = listOf(text.toString(), width, height, left, top, translationX, translationY, currentTextColor, plain, shadowAlpha,
+            glass, stageW, stageH, textSize, typeface, fontVariationSettings, letterSpacing, layout == null)
+        if (key != artKey) {
+            art = try {
+                Bitmap.createBitmap(width + spill * 2, height + spill * 2, Bitmap.Config.ARGB_8888).also {
+                    it.density = Bitmap.DENSITY_NONE
+                    val c = Canvas(it)
+                    c.translate(spill.toFloat(), spill.toFloat())
+                    paintClock(c)
+                    it.prepareToDraw()
+                }
+            } catch (e: OutOfMemoryError) { null }
+            artKey = key
+        }
+        art?.let { canvas.drawBitmap(it, -spill.toFloat(), -spill.toFloat(), null) } ?: paintClock(canvas)
+    }
+
+    private fun paintClock(canvas: Canvas) {
         val l = layout
         val text = text?.toString().orEmpty()
         if (l == null || text.isEmpty()) return super.onDraw(canvas)

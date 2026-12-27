@@ -90,8 +90,9 @@ internal fun WatchActivity.buildSport(token: Int) {
     LiveGuide.load(this) { guide ->
         Bg.run {
             val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
-            val parts = follows.map { f -> pool.submit<List<Sport.Match>> { try { Sport.matches(f) } catch (e: Exception) { emptyList() } } }
-            val all = parts.flatMap { it.get() }.distinctBy { it.id }
+            val parts = follows.map { f -> pool.submit<List<Sport.Match>?> { try { Sport.matches(f) } catch (e: Exception) { null } } }.map { it.get() }
+            val all = parts.filterNotNull().flatten().distinctBy { it.id }
+            val unreachable = parts.all { it == null }
             pool.shutdown()
             val now = System.currentTimeMillis()
             val live = all.filter { it.live }.sortedBy { it.start }
@@ -103,7 +104,8 @@ internal fun WatchActivity.buildSport(token: Int) {
                 if (containerToken[host] != token || isDestroyed) return@runOnUiThread
                 host.removeView(loading)
                 if (all.isEmpty()) {
-                    host.addView(GlassUi.text(this, "Nothing to show yet - check the internet connection, or it may be the off-season.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
+                    host.addView(GlassUi.text(this, if (unreachable) "Couldn’t reach the scores service. Come back to Sport in a minute to try again."
+                        else "No matches in the next few weeks for what you follow - it may be the off-season.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
                         LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, 56f); topMargin = dp(this@buildSport, 14f) })
                     return@runOnUiThread
                 }

@@ -13,8 +13,6 @@ import java.util.TimeZone
  * one is on comes from the TV guide.
  */
 object Sport {
-    private const val ROOT = "https://site.api.espn.com/apis/site/v2/sports"
-
     /** Something you can follow: a competition where you pick a team, or a whole sport/series. */
     data class Choice(val path: String, val name: String, val teams: Boolean, val icon: String)
 
@@ -89,7 +87,7 @@ object Sport {
     // ---------- Feed (call off the main thread) ----------
 
     fun teams(ch: Choice): List<Follow> {
-        val o = JSONObject(Net.get("$ROOT/${ch.path}/teams", timeoutMs = 12_000))
+        val o = JSONObject(EspnFeed.get("site/v2/sports/${ch.path}/teams", timeoutMs = 12_000))
         val arr = o.getJSONArray("sports").getJSONObject(0).getJSONArray("leagues").getJSONObject(0).getJSONArray("teams")
         return (0 until arr.length()).map { arr.getJSONObject(it).getJSONObject("team") }.map {
             Follow(ch.path, it.getString("id"), it.optString("displayName"), it.optString("shortDisplayName"), it.optString("abbreviation"),
@@ -137,39 +135,34 @@ object Sport {
     private fun events(o: JSONObject) = o.optJSONArray("events")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
 
     /**
-     * Every event between [from] and [to]. Football takes a date range in one go; rugby (and some others)
-     * refuse ranges, so their league calendar is read and each match day fetched (a few at a time).
+     * Every event between [from] and [to], asked for a month at a time (a few at once): the feed's from-to dates stopped
+     * working for football. A month that fails is skipped; if every one fails, that's an error, not "no matches".
      */
     fun window(path: String, from: Long, to: Long): List<JSONObject> {
-        val range = day.format(java.util.Date(from)) + "-" + day.format(java.util.Date(to))
-        try { return events(JSONObject(Net.get("$ROOT/$path/scoreboard?dates=$range&limit=300", timeoutMs = 15_000))) } catch (e: Exception) {}
-        val base = JSONObject(Net.get("$ROOT/$path/scoreboard", timeoutMs = 12_000))
-        val cal = base.optJSONArray("leagues")?.optJSONObject(0)?.optJSONArray("calendar")
-        val days = (0 until (cal?.length() ?: 0)).mapNotNull { i ->
-            val v = cal!!.opt(i)
-            // Calendar entries are dates ("2026-11-14T08:00Z") or, for some sports, objects with a startDate.
-            val str = (v as? String) ?: (v as? JSONObject)?.optString("startDate") ?: return@mapNotNull null
-            time(str).takeIf { it in (from - 86_400_000L)..(to + 86_400_000L) }?.let { day.format(java.util.Date(it)) }
-        }.distinct()
         val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
-        val parts = days.map { d -> pool.submit<List<JSONObject>> { try { events(JSONObject(Net.get("$ROOT/$path/scoreboard?dates=$d", timeoutMs = 12_000))) } catch (e: Exception) { emptyList() } } }
-        val all = parts.flatMap { it.get() } + events(base)
-        pool.shutdown()
-        return all.distinctBy { it.optString("id") }
+        try {
+            val parts = EspnFeed.months(from, to).map { m ->
+                pool.submit<Result<List<JSONObject>>> { runCatching { events(JSONObject(EspnFeed.get("site/v2/sports/$path/scoreboard?dates=$m&limit=300", timeoutMs = 15_000))) } }
+            }.map { it.get() }
+            if (parts.all { it.isFailure }) throw parts.first().exceptionOrNull()!!
+            val span = (from - 86_400_000L)..(to + 86_400_000L)
+            return parts.flatMap { it.getOrDefault(emptyList()) }.distinctBy { it.optString("id") }
+                .filter { e -> time(e.optString("date")).let { it == 0L || it in span } }
+        } finally { pool.shutdown() }
     }
 
     /** Everything for one follow: upcoming, finished and live (team schedule, or the competition's calendar). */
     fun matches(f: Follow): List<Match> {
         val now = System.currentTimeMillis()
-        val list = if (f.isTeam && !f.path.startsWith("rugby/")) {
-            (try { events(JSONObject(Net.get("$ROOT/${f.path}/teams/${f.teamId}/schedule?fixture=true", timeoutMs = 12_000))) } catch (e: Exception) { emptyList() } +
-                try { events(JSONObject(Net.get("$ROOT/${f.path}/teams/${f.teamId}/schedule", timeoutMs = 12_000))) } catch (e: Exception) { emptyList() })
-                .mapNotNull { parseEvent(it, f) }
-        } else {
-            window(f.path, now - 30 * 86_400_000L, now + 75 * 86_400_000L).mapNotNull { parseEvent(it, f) }
-        }
-        // Today's scoreboard has the live state; merge it in.
-        val today = try { events(JSONObject(Net.get("$ROOT/${f.path}/scoreboard", timeoutMs = 10_000))).mapNotNull { parseEvent(it, f) } } catch (e: Exception) { emptyList() }
+        fun ask(path: String) = runCatching { events(JSONObject(EspnFeed.get("site/v2/sports/${f.path}/$path"))) }
+        // Today's scoreboard has the live state; it's merged in last.
+        val board = ask("scoreboard")
+        val asked = if (f.isTeam && !f.path.startsWith("rugby/")) listOf(ask("teams/${f.teamId}/schedule?fixture=true"), ask("teams/${f.teamId}/schedule"))
+            else listOf(runCatching { window(f.path, now - 30 * 86_400_000L, now + 75 * 86_400_000L) })
+        // Nothing got through at all: say so, rather than looking like there are no matches.
+        if (board.isFailure && asked.all { it.isFailure }) throw board.exceptionOrNull()!!
+        val list = asked.flatMap { it.getOrDefault(emptyList()) }.mapNotNull { parseEvent(it, f) }
+        val today = board.getOrDefault(emptyList()).mapNotNull { parseEvent(it, f) }
         val merged = (list.associateBy { it.id } + today.associateBy { it.id }).values.toList()
         return if (f.isTeam) merged.filter { it.home == f.name || it.away == f.name || it.homeAbbr == f.abbr && it.homeAbbr.isNotEmpty() || it.awayAbbr == f.abbr && it.awayAbbr.isNotEmpty() } else merged
     }
@@ -177,7 +170,7 @@ object Sport {
     /** A real sports photo for the Sport tab's header: the top story's picture from what you follow. Call off the main thread. */
     fun newsImage(paths: List<String>): String? {
         for (p in paths.take(4)) {
-            val o = try { JSONObject(Net.get("$ROOT/$p/news?limit=5", timeoutMs = 8_000)) } catch (e: Exception) { continue }
+            val o = try { JSONObject(EspnFeed.get("site/v2/sports/$p/news?limit=5", timeoutMs = 8_000)) } catch (e: Exception) { continue }
             val arts = o.optJSONArray("articles") ?: continue
             for (i in 0 until arts.length()) {
                 val imgs = arts.optJSONObject(i)?.optJSONArray("images") ?: continue
@@ -196,7 +189,7 @@ object Sport {
     /** "23'  ⚽  Goal - Saka (Arsenal)" lines for a live or finished match. Call off the main thread. */
     fun keyMoments(m: Match): List<String> {
         val id = m.id.substringBefore("_")
-        val o = try { JSONObject(Net.get("$ROOT/${m.follow.path}/summary?event=$id", timeoutMs = 12_000)) } catch (e: Exception) { return emptyList() }
+        val o = try { JSONObject(EspnFeed.get("site/v2/sports/${m.follow.path}/summary?event=$id", timeoutMs = 12_000)) } catch (e: Exception) { return emptyList() }
         fun arr(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
         val skip = Regex("(?i)substitution|kickoff|kick off|start|end|half|full time|delay|var check")
         val raw = arr("keyEvents").ifEmpty { arr("scoringPlays") }.ifEmpty { arr("plays").filter { it.optBoolean("scoringPlay") } }
@@ -250,8 +243,8 @@ object Sport {
     /** Today's matches for one follow (today's date first: some sports' default scoreboard isn't today). Off the main thread. */
     fun todays(f: Follow): List<Match> {
         val today = day.format(java.util.Date())
-        val evs = (try { events(JSONObject(Net.get("$ROOT/${f.path}/scoreboard?dates=$today", timeoutMs = 10_000))) } catch (e: Exception) { emptyList() }) +
-            (try { events(JSONObject(Net.get("$ROOT/${f.path}/scoreboard", timeoutMs = 10_000))) } catch (e: Exception) { emptyList() })
+        val evs = (try { events(JSONObject(EspnFeed.get("site/v2/sports/${f.path}/scoreboard?dates=$today", timeoutMs = 10_000))) } catch (e: Exception) { emptyList() }) +
+            (try { events(JSONObject(EspnFeed.get("site/v2/sports/${f.path}/scoreboard", timeoutMs = 10_000))) } catch (e: Exception) { emptyList() })
         return evs.distinctBy { it.optString("id") }.mapNotNull { parseEvent(it, f) }
     }
 
@@ -263,7 +256,7 @@ object Sport {
 
     fun moments(m: Match): List<Moment> {
         val id = m.id.substringBefore("_")
-        val o = try { JSONObject(Net.get("$ROOT/${m.follow.path}/summary?event=$id", timeoutMs = 10_000)) } catch (e: Exception) { return emptyList() }
+        val o = try { JSONObject(EspnFeed.get("site/v2/sports/${m.follow.path}/summary?event=$id", timeoutMs = 10_000)) } catch (e: Exception) { return emptyList() }
         fun arr(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
         val raw = arr("keyEvents").ifEmpty { arr("scoringPlays") }.ifEmpty { arr("plays").filter { it.optBoolean("scoringPlay") } }
         return raw.map { ev ->
@@ -288,9 +281,6 @@ object Sport {
 
 /** League tables and the whole season's fixtures, for the Table / Fixtures screen. */
 object SportTables {
-    private const val SITE = "https://site.api.espn.com/apis/site/v2/sports"
-    private const val V2 = "https://site.api.espn.com/apis/v2/sports"
-
     /** How rugby graphics abbreviate the national teams (ESPN says "SOU" for South Africa, for one). */
     private val NATION = mapOf("south africa" to "RSA", "new zealand" to "NZL", "australia" to "AUS", "argentina" to "ARG", "fiji" to "FIJ", "japan" to "JPN",
         "ireland" to "IRE", "england" to "ENG", "scotland" to "SCO", "wales" to "WAL", "france" to "FRA", "italy" to "ITA", "georgia" to "GEO", "samoa" to "SAM", "tonga" to "TGA")
@@ -309,7 +299,7 @@ object SportTables {
 
     /** The table(s): one group per conference/hemisphere/pool. Field names vary by sport, so several are tried. */
     fun standings(path: String): List<Group> {
-        val o = org.json.JSONObject(Net.get("$V2/$path/standings", timeoutMs = 15_000))
+        val o = org.json.JSONObject(EspnFeed.get("v2/sports/$path/standings", timeoutMs = 15_000))
         fun rows(st: org.json.JSONObject?): List<Row> {
             val entries = st?.optJSONArray("entries") ?: return emptyList()
             return (0 until entries.length()).map { entries.getJSONObject(it) }.mapIndexed { i, e ->
@@ -398,8 +388,6 @@ object SportTables {
 
 /** Formula 1: driver and team standings, the race calendar and the live order, styled like F1's own graphics. */
 object F1 {
-    private const val API = "https://site.api.espn.com/apis"
-
     data class Team(val name: String, val colour: Int, val dark: Boolean)    // dark = needs dark text on its colour
     data class Row(val rank: Int, val name: String, val code: String, val pts: String, val team: Team?)
     data class Race(val name: String, val start: Long, val end: Long)
@@ -435,7 +423,7 @@ object F1 {
 
     /** Drivers and teams tables (call off the main thread). */
     fun standings(): Pair<List<Row>, List<Row>> {
-        val o = org.json.JSONObject(Net.get("$API/v2/sports/racing/f1/standings", timeoutMs = 15_000))
+        val o = org.json.JSONObject(EspnFeed.get("v2/sports/racing/f1/standings", timeoutMs = 15_000))
         val kids = o.optJSONArray("children") ?: return emptyList<Row>() to emptyList()
         fun rows(child: org.json.JSONObject, drivers: Boolean): List<Row> {
             val e = child.optJSONObject("standings")?.optJSONArray("entries") ?: return emptyList()
@@ -461,7 +449,7 @@ object F1 {
         return d to teams
     }
 
-    private fun scoreboard() = org.json.JSONObject(Net.get("$API/site/v2/sports/racing/f1/scoreboard", timeoutMs = 12_000))
+    private fun scoreboard() = org.json.JSONObject(EspnFeed.get("site/v2/sports/racing/f1/scoreboard", timeoutMs = 12_000))
 
     /** The season's races, from the calendar. */
     fun races(): List<Race> {

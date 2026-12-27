@@ -79,6 +79,9 @@ class WatchActivity : AppCompatActivity() {
     internal var installed: List<WatchCatalog.Provider> = emptyList()
     internal var featured: List<WatchCatalog.Title> = emptyList()
     internal var featuredIndex = 0
+    /** The title each of Films and Shows has in its banner (the first one its page loaded). */
+    internal val tabHero = HashMap<String, WatchCatalog.Title>()
+    internal fun forgetPages() { tabViews.clear(); tabHero.clear(); featured = emptyList(); featuredIndex = 0 }
     internal var pendingHero: Runnable? = null
     internal var lastSearch: String? = null
     internal var buildToken = 0
@@ -132,17 +135,20 @@ class WatchActivity : AppCompatActivity() {
         trailerHost = FrameLayout(c).apply { alpha = 0f }
         heroLayer.addView(trailerHost, FrameLayout.LayoutParams(-1, -1))
         root.addView(heroLayer, FrameLayout.LayoutParams(-1, -1))
-        heroDim = View(c).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f }
+        heroDim = View(c).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f; forceHasOverlappingRendering(false) }
+        window.setBackgroundDrawable(null)              // the page paints its own black
         root.addView(heroDim, FrameLayout.LayoutParams(-1, -1))
+        // Shades that keep the words readable: from the left, the bottom and the top, flattened into one.
         root.addView(View(c).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF2000000.toInt(), 0xA6000000.toInt(), 0x26000000, 0x00000000))
+            background = StackedShade(listOf(
+                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF2000000.toInt(), 0xA6000000.toInt(), 0x26000000, 0x00000000)) to
+                    { b: Rect -> b },
+                GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xFF000000.toInt(), 0xF2000000.toInt(), 0x00000000)) to
+                    { b: Rect -> Rect(b.left, b.bottom - dp(c, 330f), b.right, b.bottom) },
+                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x99000000.toInt(), 0x00000000)) to
+                    { b: Rect -> Rect(b.left, b.top, b.right, b.top + dp(c, 90f)) },
+            ))
         }, FrameLayout.LayoutParams(-1, -1))
-        root.addView(View(c).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xFF000000.toInt(), 0xF2000000.toInt(), 0x00000000))
-        }, FrameLayout.LayoutParams(-1, dp(c, 330f), Gravity.BOTTOM))
-        root.addView(View(c).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x99000000.toInt(), 0x00000000))
-        }, FrameLayout.LayoutParams(-1, dp(c, 90f), Gravity.TOP))
 
         // Title details.
         info = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -259,7 +265,7 @@ class WatchActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // Someone else picked their profile: rebuild everything for them.
-        ProfileManager.activeKey(this).let { k -> if (builtFor != null && k != builtFor && providers.isNotEmpty()) { builtFor = k; tabViews.clear(); showTab(tab, focusContent = true) } }
+        ProfileManager.activeKey(this).let { k -> if (builtFor != null && k != builtFor && providers.isNotEmpty()) { builtFor = k; forgetPages(); showTab(tab, focusContent = true) } }
         Sync.tick(this)
         // Marked expired? Check with Dodgy Box straight away - if it's been renewed, redraw without "Expired".
         Xtream.recheckIfExpired(this) { still -> if (!still && !isDestroyed && providers.isNotEmpty()) { tabViews.clear(); showTab(tab, focusContent = false) } }
@@ -468,6 +474,7 @@ class WatchActivity : AppCompatActivity() {
         setHeroCollapsed(false)
         if (id != "search") hideSearchBar()
         tab = id
+        showTabHero(id)
         collectionFrom = null
         focusFirstLoaded = false
         for (i in 0 until nav.childCount) nav.getChildAt(i).isSelected = nav.getChildAt(i).tag == id
@@ -550,7 +557,7 @@ class WatchActivity : AppCompatActivity() {
     internal val rotateFeatured = object : Runnable {
         override fun run() {
             // A small box keeps the banner still (it changes as you move through Top 10 instead).
-            if (!Device.lite(this@WatchActivity) && tab == "home" && detail == null && featured.isNotEmpty() && rowOf(currentFocus ?: nav) == null) {
+            if (!Device.lite(this@WatchActivity) && tab == "home" && detail == null && collectionFrom == null && featured.isNotEmpty() && rowOf(currentFocus ?: nav) == null) {
                 featuredIndex = (featuredIndex + 1) % featured.size
                 showTitleHero(featured[featuredIndex], now = true)
                 queueTrailer(null)

@@ -96,6 +96,7 @@ object ImageLoader {
             Bitmap.createScaledBitmap(decoded, maxWidth, (decoded.height * maxWidth.toFloat() / decoded.width).toInt().coerceAtLeast(1), true)
                 .also { if (it !== decoded) decoded.recycle() }
         } else decoded
+        bmp.prepareToDraw()             // hand it to the graphics chip now, not in the middle of a scroll
         memory.put(key, bmp)
         file.setLastModified(System.currentTimeMillis())
         trimDisk(dir)

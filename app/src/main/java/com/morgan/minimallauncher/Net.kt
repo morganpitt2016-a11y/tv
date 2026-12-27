@@ -6,7 +6,8 @@ import java.net.URL
 
 /** Tiny HTTP helper for the widgets and ambient photos (blocking; call off the main thread). */
 object Net {
-    const val USER_AGENT = "MinimalTVLauncher/1.0 (personal Android TV launcher; https://github.com/morganpitt2016-a11y/tv)"
+    /** How the app introduces itself to every website it asks: the app's name only, nothing about who owns it. */
+    const val USER_AGENT = "MinimalTVLauncher/1.0 (Android TV launcher)"
 
     fun get(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 12_000): String {
         val conn = open(url, headers, timeoutMs)
