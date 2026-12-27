@@ -69,6 +69,9 @@ class PlayerActivity : Activity() {
     private var curtainShownAt = 0L
     private var houseLit = false
     private lateinit var banner: LinearLayout
+    /** The controls for films and episodes (live TV has its own way of working). */
+    private var ctl: PlayerControls? = null
+    private val controlsUp get() = ctl?.shown == true
     private lateinit var optionsPill: android.widget.TextView
     private lateinit var bannerTitle: android.widget.TextView
     private lateinit var bannerSub: android.widget.TextView
@@ -149,8 +152,6 @@ class PlayerActivity : Activity() {
     private var creditsMode = false
     private var creditsCard: LinearLayout? = null
     private var creditsLine: android.widget.TextView? = null
-    /** Episodes strip (Down while watching). */
-    private var strip: android.widget.HorizontalScrollView? = null
     /** Scrub previews. */
     private var thumbView: android.widget.ImageView? = null
     private val thumbExec = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -343,34 +344,24 @@ class PlayerActivity : Activity() {
 
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         view = PlayerView(this).apply {
-            useController = !live
-            controllerShowTimeoutMs = 3500
-            controllerAutoShow = false          // the play/pause controls only appear when you ask for them
+            useController = false               // ours instead (PlayerControls)
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             keepScreenOn = true
         }
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.resizeMode = Prefs.int(this, "player_resize", AspectRatioFrameLayout.RESIZE_MODE_FIT)
 
-        // "Subtitles · Audio · Picture": shown with the playback controls (and by the Menu key).
-        optionsPill = GlassUi.text(this, if (live) "Subtitles · Audio · Sound" else "Info · Subtitles · Audio · Sound", 13f, R.font.inter_medium).apply {
+        // Live TV: "Subtitles · Audio · Sound" (OK, or the Menu key).
+        optionsPill = GlassUi.text(this, "Subtitles · Audio · Sound", 13f, R.font.inter_medium).apply {
             background = GlassUi.panel(context, 18f, 0x40)
             setPadding(dp(context, 18f), dp(context, 10f), dp(context, 18f), dp(context, 10f))
             isFocusable = true
             isClickable = true
             visibility = View.GONE
-            setOnClickListener { if (live) options() else showInfoPanel("subs") }
+            setOnClickListener { options() }
             setOnFocusChangeListener { v, has -> Motion.spring(v, if (has) 1.06f else 1f) }
         }
         root.addView(optionsPill, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(this@PlayerActivity, 36f), dp(this@PlayerActivity, 48f), 0) })
-        view.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
-            optionsPill.visibility = if (v == View.VISIBLE) View.VISIBLE else View.GONE
-            hideGear()
-            // Controls gone while still paused: bring back the "You're watching" card.
-            if (v != View.VISIBLE && player?.playWhenReady == false && player?.playbackState == Player.STATE_READY) {
-                handler.removeCallbacks(showPause); handler.postDelayed(showPause, 300)
-            }
-        })
 
         // Title card, like tvOS: fades away after a few seconds.
         banner = LinearLayout(this).apply {
@@ -441,12 +432,12 @@ class PlayerActivity : Activity() {
         pauseInfo.addView(pauseCast, LinearLayout.LayoutParams(dp(this@PlayerActivity, 520f), -2).apply { topMargin = dp(this@PlayerActivity, 14f) })
         root.addView(pauseInfo, 1, FrameLayout.LayoutParams(dp(this, 900f), -1, Gravity.START))
         setContentView(root)
-        if (!live) view.post { setUpScrubPreview(); styleControls() }
         applySubtitleStyle()
         handler.postDelayed({ banner.animate().alpha(0f).setDuration(600).start() }, 4500)
 
         seriesTitle = intent.getStringExtra(EXTRA_SERIES)
         image = intent.getStringExtra(EXTRA_IMAGE)
+        if (!live) { setUpControls(root); setUpScrubPreview() }
         // While it loads: the title's artwork as a card in the middle (over a dark, blurred copy), with its name
         // underneath - instead of a black screen. Fades into the picture.
         curtain = FrameLayout(this).apply {
@@ -811,9 +802,9 @@ class PlayerActivity : Activity() {
                 val pausedByYou = !isPlaying && !atItemEnd && scrubWasPlaying == null && player?.playWhenReady == false && player?.playbackState == Player.STATE_READY
                 if (isPlaying) startColourSync() else colourSync?.pause(glow = pausedByYou && !houseLit)
                 handler.removeCallbacks(showPause)
-                if (pausedByYou) handler.postDelayed(showPause, 1200) else hidePauseInfo()
+                if (pausedByYou && !controlsUp) handler.postDelayed(showPause, 1200) else hidePauseInfo()
                 // A new episode (or film) has started: clear any controls left over from the last one.
-                if (isPlaying && hideControlsOnStart) { hideControlsOnStart = false; view.hideController() }
+                if (isPlaying && hideControlsOnStart) { hideControlsOnStart = false; ctl?.hide() }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) serverTries = 0
@@ -1220,6 +1211,8 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        ctl?.hide()
+        intent.putExtra(EXTRA_FROM_START, false)      // coming back (from an actor's page) carries on where you were
         if (liveSubs != null) liveToResume = liveKey
         stopLiveSubs()
         SoundEvents.listener = null; SoundEvents.tension = 0f; SoundEvents.rain = false
@@ -1383,7 +1376,7 @@ class PlayerActivity : Activity() {
         val content = findViewById<ViewGroup>(android.R.id.content)
         content.addView(box, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         chStrip = box
-        view.hideController()
+        ctl?.hide()
         box.alpha = 0f; box.translationY = dp(c, 40f).toFloat()
         box.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(Motion.enter).start()
         // Start on the channel you're watching, a little in from the left.
@@ -1446,7 +1439,7 @@ class PlayerActivity : Activity() {
         nextView.visibility = View.GONE
         skipDismissed = false; skipShownAt = 0L; skipView.visibility = View.GONE
         hideControlsOnStart = true
-        view.hideController()
+        ctl?.hide()
         val n = queue.removeFirstOrNull() ?: return finish()
         url = n.url
         bannerSub.text = "Season ${n.season}, Episode ${n.episode}"
@@ -1519,26 +1512,17 @@ class PlayerActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN) { handler.removeCallbacks(hideChStripLater); handler.postDelayed(hideChStripLater, 10_000) }
             return super.dispatchKeyEvent(event)
         }
-        infoPanel?.let {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_DOWN) hideInfoPanel(); return true }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                // On the tabs: stay put. From the buttons: back to the tab they belong to (not whichever tab is nearest).
-                if (event.action == KeyEvent.ACTION_DOWN && currentFocus?.getTag(R.id.blur_anim) != "tab") infoTabs[infoShowing]?.requestFocus()
+        if (swallowOkUp && event.action == KeyEvent.ACTION_UP && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
+            swallowOkUp = false; return true
+        }
+        if (!live && !counting && event.action == KeyEvent.ACTION_DOWN && playKey(event.keyCode)) return true
+        // The controls are up: they look after the highlight.
+        ctl?.let {
+            if (event.keyCode in MENU_KEYS && !counting && !creditsMode) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) { if (it.shown) it.hide() else it.show("Subtitles", menu = true) }
                 return true
             }
-            return super.dispatchKeyEvent(event)
-        }
-        // Episodes strip open: Back closes it; everything else moves around it.
-        strip?.let { st ->
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) { if (event.action == KeyEvent.ACTION_DOWN) hideStrip(); return true }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && event.action == KeyEvent.ACTION_DOWN) { hideStrip(); return true }
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) return true
-            if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                val row = st.getChildAt(0) as? ViewGroup
-                val i = row?.indexOfChild(currentFocus) ?: -1
-                if (row != null && ((event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT && i == 0) || (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && i == row.childCount - 1))) return true
-            }
-            return super.dispatchKeyEvent(event)
+            if (it.shown) return it.key(event) || super.dispatchKeyEvent(event)
         }
         // During the credits: OK plays the next episode, Back carries on with the credits full screen.
         if (creditsMode && !counting && event.action == KeyEvent.ACTION_DOWN) {
@@ -1547,10 +1531,10 @@ class PlayerActivity : Activity() {
                 KeyEvent.KEYCODE_BACK -> { nextDismissed = true; restoreFromCredits(); return true }
             }
         }
-        // Watching a film or episode with the controls hidden: Up = "What did they say?", Down = episodes.
-        if (!live && event.action == KeyEvent.ACTION_DOWN && !view.isControllerFullyVisible && !counting && !creditsMode) {
-            // Up: the menu along the top (Info · Subtitles · Audio · Sound), like Apple TV's swipe down.
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) { showInfoPanel(); return true }
+        // Watching a film or episode with the controls hidden.
+        if (!live && event.action == KeyEvent.ACTION_DOWN && !controlsUp && !counting && !creditsMode) {
+            // Up: the buttons (subtitles, sound, picture, sleep timer).
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) { ctl?.show("Subtitles"); return true }
             // Left / Right: straight back or forward 10 seconds - just a small badge at the side, no controls (Apple TV).
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 val p = player
@@ -1564,26 +1548,14 @@ class PlayerActivity : Activity() {
                 }
             }
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                // Controls up, with the progress bar ready to skip along (and the preview pictures getting ready).
-                view.showController(); hideGear(); warmPreview()
-                view.findViewById<View>(androidx.media3.ui.R.id.exo_progress)?.let { b -> b.post { b.requestFocus() } }
+                // The controls, with the highlight on the line ready to skip along; down again for Info, Episodes and Actors.
+                ctl?.show(); warmPreview()
                 return true
             }
         }
-        // On the progress bar, Up: the Info / Subtitles / Audio / Sound panel along the top (like Apple TV's swipe down).
-        if (!live && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_UP && view.isControllerFullyVisible &&
-            currentFocus?.id == androidx.media3.ui.R.id.exo_progress) { showInfoPanel(); return true }
-        // On the progress bar, Down again: this season's episodes.
-        if (!live && event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && view.isControllerFullyVisible &&
-            currentFocus?.id == androidx.media3.ui.R.id.exo_progress && seriesTitle != null && curSeason > 0) {
-            showStrip(); return true
-        }
-        if (swallowOkUp && event.action == KeyEvent.ACTION_UP && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
-            swallowOkUp = false; return true
-        }
         // Back: first clear the playback controls and pop-ups so the picture is clean; only then leave.
         if (event.keyCode == KeyEvent.KEYCODE_BACK && !counting) {
-            val controls = !live && view.isControllerFullyVisible
+            val controls = !live && controlsUp
             val pill = optionsPill.visibility == View.VISIBLE
             val card = nextView.visibility == View.VISIBLE
             if (skipView.visibility == View.VISIBLE && !controls && !pill && !card) {
@@ -1592,7 +1564,7 @@ class PlayerActivity : Activity() {
             }
             if (controls || pill || card) {
                 if (event.action == KeyEvent.ACTION_DOWN) {
-                    if (controls) view.hideController()
+                    if (controls) ctl?.hide()
                     optionsPill.visibility = View.GONE
                     if (card) { nextView.visibility = View.GONE; nextDismissed = true }
                     view.requestFocus()
@@ -1607,10 +1579,19 @@ class PlayerActivity : Activity() {
             }
             return true
         }
-        if (!live && skipView.visibility == View.VISIBLE && !view.isControllerFullyVisible && event.action == KeyEvent.ACTION_DOWN &&
+        if (!live && skipView.visibility == View.VISIBLE && !controlsUp && event.action == KeyEvent.ACTION_DOWN &&
             (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) { swallowOkUp = true; skipIntro(); return true }
         if (!live && !counting && queue.isNotEmpty() && nextView.visibility == View.VISIBLE && event.action == KeyEvent.ACTION_DOWN &&
             (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) { swallowOkUp = true; playNext(); return true }
+        // OK: pause, with the controls up (Apple TV). OK again plays on.
+        if (!live && !creditsMode && event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                swallowOkUp = true
+                val p = player
+                if (p != null && !p.playWhenReady) p.play() else { ctl?.show(); p?.pause(); warmPreview() }
+            }
+            return true
+        }
         if (live && event.action == KeyEvent.ACTION_DOWN && !optionsPill.isFocused) {
             val k = event.keyCode
             when {
@@ -1625,10 +1606,7 @@ class PlayerActivity : Activity() {
                 ts != null && (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY) -> { tsTogglePause(); return true }
             }
         }
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in listOf(KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_INFO)) {
-            if (live) options() else if (infoPanel == null) showInfoPanel() else hideInfoPanel()
-            return true
-        }
+        if (live && event.action == KeyEvent.ACTION_DOWN && event.keyCode in MENU_KEYS) { options(); return true }
         // Live: OK pauses / plays (with pause and rewind on); hold OK for subtitles, audio and picture.
         if (live && !optionsPill.isFocused && event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {
             if (event.action == KeyEvent.ACTION_DOWN) {
@@ -2079,7 +2057,7 @@ class PlayerActivity : Activity() {
 
     private fun skipIntro() {
         val p = player ?: return
-        view.hideController()
+        ctl?.hide()
         skippingIntro = true
         val learned = Prefs.int(this, introKey(), 0)
         p.seekTo(if (learned > 0) learned * 1000L else maxOf(p.currentPosition + 60_000L, 80_000L))
@@ -2097,17 +2075,19 @@ class PlayerActivity : Activity() {
 
     private fun pickSleep() {
         val d = GlassDialog(this).title("Sleep Timer").message("The TV stops and goes to sleep when the time's up.")
-        fun set(mins: Int?, afterEpisode: Boolean = false) {
-            sleepHandler.removeCallbacksAndMessages(null)
-            sleepAfterEpisode = afterEpisode
-            sleepAt = if (mins != null) System.currentTimeMillis() + mins * 60_000L else 0L
-            if (mins != null) sleepHandler.postDelayed({ goToSleep() }, mins * 60_000L)
-            GlassUi.toast(this, when { afterEpisode -> "Sleeping after this episode"; mins != null -> "Sleeping in $mins minutes"; else -> "Sleep timer off" })
-        }
+        fun set(mins: Int?, afterEpisode: Boolean = false) = setSleep(mins, afterEpisode)
         if (!live) d.button("End of this episode") { set(null, afterEpisode = true) }
         for (m in listOf(15, 30, 45, 60, 90, 120)) d.button(if (m < 60) "$m minutes" else if (m == 60) "1 hour" else "${m / 60.0} hours".replace(".0", "")) { set(m) }
         d.button("Off") { set(null) }
         d.button("Cancel").show()
+    }
+
+    private fun setSleep(mins: Int?, afterEpisode: Boolean = false) {
+        sleepHandler.removeCallbacksAndMessages(null)
+        sleepAfterEpisode = afterEpisode
+        sleepAt = if (mins != null) System.currentTimeMillis() + mins * 60_000L else 0L
+        if (mins != null) sleepHandler.postDelayed({ goToSleep() }, mins * 60_000L)
+        GlassUi.toast(this, when { afterEpisode -> "Sleeping after this ${if (seriesTitle != null) "episode" else "film"}"; mins != null -> "Sleeping in $mins minutes"; else -> "Sleep timer off" })
     }
 
     /** Time's up: stop, save the place, and put the TV to sleep. */
@@ -2120,15 +2100,9 @@ class PlayerActivity : Activity() {
         finish()
     }
 
-    /** The player's own gear button (bottom right) - everything it did is in our Options. */
-    private fun hideGear() {
-        for (id in listOf(androidx.media3.ui.R.id.exo_settings, androidx.media3.ui.R.id.exo_overflow_show, androidx.media3.ui.R.id.exo_subtitle))
-            view.findViewById<View>(id)?.let { it.visibility = View.GONE; it.isFocusable = false }
-    }
-
     private fun showPauseInfo() {
         val p = player ?: return
-        if (p.playWhenReady) return
+        if (p.playWhenReady || controlsUp) return
         val ep = if (curSeason > 0) episodeList?.firstOrNull { it.season == curSeason && it.number == curEpisode } else null
         pauseTitle.text = seriesTitle ?: titleText
         pauseEp.text = when {
@@ -2143,7 +2117,6 @@ class PlayerActivity : Activity() {
         loadCast()
         if (pauseInfo.visibility != View.VISIBLE) {
             // Like Netflix: the picture with the title card, without the buttons on top; any press brings them back.
-            view.hideController()
             pauseInfo.visibility = View.VISIBLE
             pauseInfo.translationX = -dp(this, 24f).toFloat()
             pauseInfo.animate().alpha(1f).translationX(0f).setDuration(350).start()
@@ -2340,7 +2313,7 @@ class PlayerActivity : Activity() {
     private fun enterCredits(left: Long) {
         if (creditsMode) return
         creditsMode = true
-        view.hideController()
+        ctl?.hide()
         nextView.visibility = View.GONE
         val c = this
         // The picture shrinks to the top-left, like Netflix; a big "Next Episode" card takes the rest.
@@ -2381,7 +2354,7 @@ class PlayerActivity : Activity() {
         creditsCard = null; creditsLine = null
     }
 
-    /** Fetches the episode names and stories (for the credits card and the episodes strip). */
+    /** Fetches the episode names and stories (for the credits card and the Episodes tab). */
     /** Subtitle Style (Settings, per profile): the film's own look, bigger, or bigger on a dark box (Apple TV's). */
     private fun applySubtitleStyle() {
         val sv = view.subtitleView ?: return
@@ -2459,59 +2432,7 @@ class PlayerActivity : Activity() {
         d.show().setOnCancelListener { then() }
     }
 
-    // ---------- Episodes strip ----------
-
-    private fun showStrip() {
-        if (strip != null) return
-        showPauseInfoFetchOnly { buildStrip() }
-        if (episodeList != null) buildStrip() else GlassUi.toast(this, "Getting the episodes…")
-    }
-
-    private fun buildStrip() {
-        if (strip != null || isFinishing) return
-        val eps = episodeList.orEmpty().filter { it.season == curSeason }.ifEmpty { return }
-        val c = this
-        val row = LinearLayout(c).apply { setPadding(dp(c, 48f), dp(c, 12f), dp(c, 48f), dp(c, 8f)); clipChildren = false; clipToPadding = false }
-        var focusMe: View? = null
-        for (e in eps) {
-            val now = e.number == curEpisode
-            val card = LinearLayout(c).apply {
-                orientation = LinearLayout.VERTICAL
-                background = GlassUi.panel(c, 14f, if (now) 0x70 else 0x40)
-                setPadding(dp(c, 14f), dp(c, 10f), dp(c, 14f), dp(c, 10f))
-                isFocusable = true; isClickable = true
-                setOnFocusChangeListener { v, has -> Motion.spring(v, if (has) 1.08f else 1f); v.alpha = if (has) 1f else 0.8f
-                    if (has) (v.parent?.parent as? android.widget.HorizontalScrollView)?.let { hs -> hs.smoothScrollTo((v.left - (hs.width - v.width) / 2).coerceAtLeast(0), 0) } }
-                alpha = 0.8f
-                setOnClickListener { hideStrip(); if (!now) playEpisode(e) }
-            }
-            card.addView(GlassUi.text(c, (if (now) "▶ NOW  ·  " else "") + "EPISODE ${e.number}", 11f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply { letterSpacing = 0.1f })
-            card.addView(GlassUi.text(c, cleanEpTitle(e.title).ifBlank { "Episode ${e.number}" }, 14f, R.font.inter_semibold).apply { maxLines = 2 })
-            if (e.minutes > 0) card.addView(GlassUi.text(c, "${e.minutes} min", 11f, R.font.inter_medium, 0x99FFFFFF.toInt()))
-            row.addView(card, LinearLayout.LayoutParams(dp(c, 210f), dp(c, 96f)).apply { marginEnd = dp(c, 14f) })
-            if (now) focusMe = card
-        }
-        val hs = StripScroll(c).apply {
-            isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row)
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xE6000000.toInt(), 0x00000000))
-            setPadding(0, dp(c, 40f), 0, dp(c, 24f))
-        }
-        (view.parent as? FrameLayout)?.addView(hs, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        strip = hs
-        view.hideController()
-        (focusMe ?: row.getChildAt(0))?.let { f -> f.post { hs.scrollTo((f.left - (hs.width - f.width) / 2).coerceAtLeast(0), 0); f.requestFocus() } }
-    }
-
-    /** The episode strip: scrolls only when we say (its own jump on every move fought with the smooth glide). */
-    private class StripScroll(c: Context) : android.widget.HorizontalScrollView(c) {
-        override fun computeScrollDeltaToGetChildRectOnScreen(rect: android.graphics.Rect?) = 0
-    }
-
-    private fun hideStrip() {
-        strip?.let { (it.parent as? FrameLayout)?.removeView(it) }
-        strip = null
-        view.requestFocus()
-    }
+    // ---------- Another episode ----------
 
     private fun playEpisode(e: Xtream.Episode) {
         saveProgress()
@@ -2525,177 +2446,283 @@ class PlayerActivity : Activity() {
 
     // ---------- Previews while skipping through ----------
 
-    // ---------- Info panel (Up from the progress bar) ----------
+    // ---------- The controls: what's on the buttons and in the tabs (see PlayerControls) ----------
 
-    private var infoPanel: LinearLayout? = null
-    private var infoBody: LinearLayout? = null
-    private val infoTabs = LinkedHashMap<String, android.widget.TextView>()
-
-    private fun glassPill(label: String, selected: Boolean = false, click: () -> Unit) = GlassUi.text(this, label, 14f, R.font.inter_semibold,
-            if (selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()).apply {
-        val c = this@PlayerActivity
-        maxLines = 1; isSingleLine = true
-        gravity = Gravity.CENTER; setPadding(dp(c, 18f), dp(c, 9f), dp(c, 18f), dp(c, 9f))
-        isFocusable = true; isClickable = true
-        fun paint(f: Boolean) {
-            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(c, 20f).toFloat()
-                setColor(if (f) 0xFFFFFFFF.toInt() else if (selected) 0xD9FFFFFF.toInt() else 0x33FFFFFF) }
-            setTextColor(if (f || selected) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
-        }
-        paint(false)
-        setOnFocusChangeListener { v, has -> paint(has); Motion.spring(v, if (has) 1.06f else 1f) }
-        setOnClickListener { click() }
-    }
-
-    private fun showInfoPanel(tab: String = "info") {
-        val c = this
-        hideInfoPanel()
-        view.hideController()
-        val panel = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xF2000000.toInt(), 0xCC000000.toInt(), 0x00000000))
-            setPadding(dp(c, 56f), dp(c, 30f), dp(c, 56f), dp(c, 70f))
-            alpha = 0f; translationY = -dp(c, 30f).toFloat()
-        }
-        val tabs = LinearLayout(c).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        infoTabs.clear()
-        for ((id, label) in listOf("info" to "Info", "subs" to "Subtitles", "audio" to "Audio", "sound" to "Sound")) {
-            val t = GlassUi.text(c, label, 15f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply {
-                setPadding(dp(c, 16f), dp(c, 6f), dp(c, 16f), dp(c, 6f)); isFocusable = true; isClickable = true
-                setTag(R.id.blur_anim, "tab")
-                setOnFocusChangeListener { v, has -> if (has && !refilling) fillInfo(id); Motion.spring(v, if (has) 1.08f else 1f)
-                    (v as android.widget.TextView).setTextColor(if (has) 0xFFFFFFFF.toInt() else 0x99FFFFFF.toInt()) }
-                setOnClickListener { infoBody?.getChildAt(0)?.let { b -> (b as? ViewGroup)?.let { firstFocusable(it) }?.requestFocus() } }
+    private fun setUpControls(root: FrameLayout) {
+        val k = PlayerControls(this, root, object : PlayerControls.Playing {
+            override fun now(): Player? = player
+            override fun words(): Pair<String, String> = (seriesTitle ?: titleText).replace(YEAR_TAG, "") to episodeLine()
+            override fun tabs(): List<Pair<String, String>> {
+                val me = ResumeStore.keyOf(if (seriesTitle != null) "episode" else "film", seriesTitle ?: titleText)
+                return listOfNotNull("info" to "Info", ("episodes" to "Episodes").takeIf { seriesTitle != null && curSeason > 0 }, ("actors" to "Actors").takeIf { !fromTv },
+                    ("next" to "Continue Watching").takeIf { ResumeStore.forTab(this@PlayerActivity, "home").any { it.key != me } })
             }
-            infoTabs[id] = t
-            tabs.addView(t)
+            override fun fill(tab: String, into: FrameLayout) = fillTab(tab, into)
+            override fun scrubStart(pos: Long) = this@PlayerActivity.scrubStart(pos)
+            override fun scrubMove(pos: Long) = this@PlayerActivity.scrubMove(pos)
+            override fun scrubStop(pos: Long, cancelled: Boolean) = this@PlayerActivity.scrubStop(pos, cancelled)
+            override fun shown(on: Boolean, lift: Int) {
+                // The words being spoken move up out of the way.
+                view.subtitleView?.animate()?.translationY(-lift.toFloat())?.setDuration(240)?.start()
+                if (on) { handler.removeCallbacks(showPause); handler.removeCallbacks(hideBanner); hideBanner.run(); if (seriesTitle != null && episodeList == null) showPauseInfoFetchOnly { ctl?.refill("episodes"); ctl?.refill("info") } }
+                // Gone while still paused: bring back the "You're watching" card.
+                else if (player?.playWhenReady == false && player?.playbackState == Player.STATE_READY && !counting && !creditsMode && talk == null) {
+                    handler.removeCallbacks(showPause); handler.postDelayed(showPause, 300)
+                }
+            }
+        })
+        ctl = k
+        k.button(R.drawable.ic_captions, "Subtitles") { subtitleRows() }
+        k.button(R.drawable.ic_lucide_volume, "Sound") { soundRows() }
+        k.button(R.drawable.ic_lucide_tv, "Picture and speed") { pictureRows() }
+        k.button(R.drawable.ic_lucide_moon, "Sleep Timer") { sleepRows() }
+    }
+
+    /** Something off the TV (a recording, or a programme from the start): the film guide doesn't know its cast. */
+    private val fromTv get() = url.startsWith("file:") && recAnalysis != null || intent.getStringExtra(EXTRA_EYEBROW) == "START OVER"
+
+    private fun thisEpisode() = if (curSeason > 0) episodeList?.firstOrNull { it.season == curSeason && it.number == curEpisode } else null
+
+    private fun episodeLine(): String = if (curSeason > 0)
+        "Season $curSeason, Episode $curEpisode" + (thisEpisode()?.title?.let { cleanEpTitle(it) }?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+    else bannerSub.text?.toString().orEmpty()
+
+    /** The remote's own play, pause and skip buttons. */
+    private fun playKey(k: Int): Boolean {
+        val p = player ?: return false
+        when (k) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> p.playWhenReady = !p.playWhenReady
+            KeyEvent.KEYCODE_MEDIA_PLAY -> p.playWhenReady = true
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> p.playWhenReady = false
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                if (p.duration <= 0) return true
+                val step = if (k == KeyEvent.KEYCODE_MEDIA_REWIND) -30_000L else 30_000L
+                val to = (p.currentPosition + step).coerceIn(0L, (p.duration - 1_000L).coerceAtLeast(0L))
+                p.seekTo(to); showJump(step, to, p.duration)
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> if (queue.isNotEmpty()) playNext()
+            else -> return false
         }
-        panel.addView(tabs)
-        val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
-        panel.addView(body, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 18f) })
-        infoBody = body
-        (view.parent as? FrameLayout)?.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-        infoPanel = panel
-        panel.animate().alpha(1f).translationY(0f).setDuration(300).start()
-        infoTabs[tab]?.requestFocus()
-        fillInfo(tab)
-        if (seriesTitle != null && episodeList == null) showPauseInfoFetchOnly { if (infoPanel != null && infoTabs["info"]?.isFocused == true) fillInfo("info") }
+        return true
     }
 
-    private fun firstFocusable(g: ViewGroup): View? {
-        for (i in 0 until g.childCount) { val ch = g.getChildAt(i); if (ch.isFocusable) return ch; if (ch is ViewGroup) firstFocusable(ch)?.let { return it } }
-        return null
-    }
+    // The buttons' menus.
 
-    private fun hideInfoPanel() {
-        infoPanel?.let { p -> p.animate().alpha(0f).setDuration(180).withEndAction { (p.parent as? FrameLayout)?.removeView(p) }.start() }
-        infoPanel = null; infoBody = null
-        view.requestFocus()
-    }
-
-    private var infoShowing = "info"
-    private var refilling = false
-
-    private fun fillInfo(tab: String) {
-        val body = infoBody ?: return
-        infoShowing = tab
-        val c = this
-        // Pressed a button that redraws this row (Dialogue, Reduce Loud Sounds, a subtitle…): stay on that button afterwards,
-        // instead of the highlight falling back to the film behind.
-        val oldRow = ((body.getChildAt(body.childCount - 1) as? ViewGroup)?.getChildAt(0) as? ViewGroup)
-        val keepAt = oldRow?.let { r -> (0 until r.childCount).map { r.getChildAt(it) }.filter { it.isFocusable }.indexOfFirst { it.hasFocus() } } ?: -1
-        if (keepAt >= 0) infoTabs[tab]?.let { refilling = true; it.requestFocus(); refilling = false }   // park on the tab while the row is rebuilt
-        body.removeAllViews()
-        val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
-        fun pill(label: String, selected: Boolean = false, click: () -> Unit) =
-            row.addView(glassPill(label, selected, click), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(c, 12f) })
+    private fun subtitleRows(): List<PlayerControls.Row> {
+        val out = ArrayList<PlayerControls.Row>()
+        fun row(label: String, value: String = "", on: Boolean = false, go: () -> Unit) { out += PlayerControls.Row(label, value, on, go = go) }
         val p = player
-        when (tab) {
-            "info" -> {
-                val ep = if (curSeason > 0) episodeList?.firstOrNull { it.season == curSeason && it.number == curEpisode } else null
-                val txt = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-                txt.addView(GlassUi.text(c, seriesTitle ?: titleText, 24f, R.font.inter_semibold))
-                val line = when { curSeason > 0 -> "Season $curSeason, Episode $curEpisode" + (ep?.title?.let { cleanEpTitle(it) }?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: "")
-                                  else -> bannerSub.text?.toString().orEmpty() }
-                if (line.isNotBlank()) txt.addView(GlassUi.text(c, line, 15f, R.font.inter_medium, 0xE6FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) })
-                ep?.plot?.takeIf { it.isNotBlank() }?.let { txt.addView(GlassUi.text(c, it, 13.5f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply { maxLines = 3 },
-                    LinearLayout.LayoutParams(dp(c, 620f), -2).apply { topMargin = dp(c, 8f) }) }
-                body.addView(txt)
-                pill("Start Over") { hideInfoPanel(); player?.seekTo(0) }
-                pill("⟲ 10s with Subtitles") { hideInfoPanel(); whatDidTheySay() }
-                pill("Talk to the Characters") { hideInfoPanel(); startTalk() }
-                if (seriesTitle != null && curSeason > 0) pill("Episodes") { hideInfoPanel(); showStrip() }
-                if (queue.isNotEmpty()) pill("Next Episode") { hideInfoPanel(); playNext() }
-                pill("Sleep Timer · ${sleepLabel()}") { hideInfoPanel(); pickSleep() }
-            }
-            "subs" -> {
-                val off = p?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) != false
-                pill("Off", off && !ourSubsOn) { hideOurSubs(); p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
-                    rememberTrack(C.TRACK_TYPE_TEXT, "off"); fillInfo("subs") }
-                val list = choices(C.TRACK_TYPE_TEXT)
-                if (list.isEmpty()) warmForMenu()
-                if (list.isEmpty() && ourSubs != null) pill("Morgan's Subtitles", ourSubsOn) { showOurSubs(); rememberTrack(C.TRACK_TYPE_TEXT, "en"); fillInfo("subs") }
-                // None yet: Morgan's Subtitles can be made on this TV as you watch.
-                else if (list.isEmpty() && SubtitleModel.engineOk) pill("Morgan's Subtitles", false) {
-                    rememberTrack(C.TRACK_TYPE_TEXT, "en"); hideInfoPanel(); fetchOurSubs(force = true)
-                }
-                else if (list.isEmpty()) row.addView(GlassUi.text(c, "No subtitles in this file", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()))
-                for (ch in list) pill(ch.label, !off && ch.group.isTrackSelected(ch.index)) {
-                    p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                        .setOverrideForType(TrackSelectionOverride(ch.group.mediaTrackGroup, ch.index)).build() }
-                    rememberTrack(C.TRACK_TYPE_TEXT, ch.group.getTrackFormat(ch.index).language?.takeIf { it != "und" }); fillInfo("subs")
-                }
-            }
-            "audio" -> {
-                val list = choices(C.TRACK_TYPE_AUDIO)
-                if (list.size <= 1) row.addView(GlassUi.text(c, "Only soundtrack · " + (list.firstOrNull()?.label?.substringAfter("| ")?.trim() ?: "Original"), 13f, R.font.inter_medium, 0x99FFFFFF.toInt()).apply {
-                    maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = dp(c, 330f)
-                }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(c, 18f) })
-                else for (ch in list) pill(ch.label, ch.group.isTrackSelected(ch.index)) {
-                    p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(ch.group.mediaTrackGroup, ch.index)).build() }
-                    rememberTrack(C.TRACK_TYPE_AUDIO, ch.group.getTrackFormat(ch.index).language?.takeIf { it != "und" }); fillInfo("audio")
-                }
-                pill("Speed · ${p?.playbackParameters?.speed ?: 1f}x") { hideInfoPanel(); pickSpeed() }
-                pill("Picture · ${resizeName(view.resizeMode)}") { hideInfoPanel(); pickPicture() }
-            }
-            "sound" -> {
-                val st = SoundProfile.get(this)
-                // A/B: our Virtual Surround mixer, or Dolby straight to the soundbar (its own surround) - same scene, both ways.
-                val fmt = Prefs.string(this, "audio_format") ?: "auto"
-                pill("Format · " + when (fmt) { "virtual" -> "Virtual Surround"; "auto" -> "Dolby to Soundbar"; "decode" -> "Decode on TV"; else -> "Stereo" }) {
-                    Prefs.setString(this, "audio_format", if (fmt == "virtual") "auto" else "virtual")
-                    reloadSound(); fillInfo("sound")
-                }
-                pill("Calibrate") { hideInfoPanel(); startActivity(android.content.Intent(this, RoomCalibrationActivity::class.java)) }
-                pill("Listening Test") { hideInfoPanel(); SoundProfile.soundCheck(this, { applySound(it.copy(dialogue = st.dialogue, more = st.more)) }) { r ->
-                    val keep = r.copy(dialogue = st.dialogue, more = st.more); SoundProfile.save(this, keep); applySound(keep) } }
-                pill("Dialogue · ${dlgName(SoundProfile.dialogueLevel(this))}", st.dialogue) { cycleDialogue(); fillInfo("sound") }
-                pill("Reduce Loud Sounds", st.level) { val n = SoundProfile.get(this).let { it.copy(level = !it.level) }; SoundProfile.save(this, n); applySound(n); fillInfo("sound") }
-                pill("Original Sound", st.flat) { val n = SoundProfile.Settings(0, 0, 0, false, false); SoundProfile.save(this, n); applySound(n); fillInfo("sound") }
+        val off = (p?.trackSelectionParameters?.disabledTrackTypes?.contains(C.TRACK_TYPE_TEXT) != false || autoSubsHidden) && !ourSubsOn
+        out += PlayerControls.Row("Subtitles", head = true)
+        row("Off", on = off) {
+            hideOurSubs()
+            p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
+            rememberTrack(C.TRACK_TYPE_TEXT, "off")
+        }
+        val list = choices(C.TRACK_TYPE_TEXT)
+        for (ch in list) row(ch.label, on = !off && ch.group.isTrackSelected(ch.index)) {
+            p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(ch.group.mediaTrackGroup, ch.index)).build() }
+            rememberTrack(C.TRACK_TYPE_TEXT, ch.group.getTrackFormat(ch.index).language?.takeIf { it != "und" })
+        }
+        if (list.isEmpty()) {
+            warmForMenu()
+            if (ourSubs != null) row("Morgan's Subtitles", on = ourSubsOn) { showOurSubs(); rememberTrack(C.TRACK_TYPE_TEXT, "en") }
+            // None in the file: they can be made on this TV as you watch.
+            else if (SubtitleModel.engineOk) row("Morgan's Subtitles", on = ourSubsOn) { rememberTrack(C.TRACK_TYPE_TEXT, "en"); ctl?.hide(); fetchOurSubs(force = true) }
+            else out += PlayerControls.Row("This film has none", head = true)
+            if (ourSubsOn && ourSubs != null) {
+                row("Show Earlier", if (ourOffset > 0) fmtOffset() else "½ s") { ourOffset += 500; ourShown = null }
+                row("Show Later", if (ourOffset < 0) fmtOffset() else "½ s") { ourOffset -= 500; ourShown = null }
             }
         }
-        body.addView(android.widget.HorizontalScrollView(c).apply {
-            isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(0, dp(c, 6f), dp(c, 40f), dp(c, 6f))
-            addView(row)
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 8f) })
-        if (keepAt >= 0) {
-            val buttons = (0 until row.childCount).map { row.getChildAt(it) }.filter { it.isFocusable }
-            (buttons.getOrNull(keepAt) ?: buttons.lastOrNull())?.requestFocus()
+        out += PlayerControls.Row("Missed something?", head = true)
+        row("Back 10 Seconds with Subtitles") { ctl?.hide(); whatDidTheySay(); player?.play() }
+        return out
+    }
+
+    private fun soundRows(): List<PlayerControls.Row> {
+        val out = ArrayList<PlayerControls.Row>()
+        fun row(label: String, value: String = "", on: Boolean = false, go: () -> Unit) { out += PlayerControls.Row(label, value, on, go = go) }
+        val list = choices(C.TRACK_TYPE_AUDIO)
+        if (list.size > 1) {
+            out += PlayerControls.Row("Language", head = true)
+            for (ch in list) row(ch.label, on = ch.group.isTrackSelected(ch.index)) {
+                player?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(ch.group.mediaTrackGroup, ch.index)).build() }
+                rememberTrack(C.TRACK_TYPE_AUDIO, ch.group.getTrackFormat(ch.index).language?.takeIf { it != "und" })
+            }
+        }
+        val st = SoundProfile.get(this)
+        out += PlayerControls.Row("Sound", head = true)
+        row("Enhance Dialogue", dlgName(SoundProfile.dialogueLevel(this)).replace("Enhance More", "More").replace("Enhance", "On")) { cycleDialogue() }
+        row("Reduce Loud Sounds", on = st.level) { val n = SoundProfile.get(this).let { it.copy(level = !it.level) }; SoundProfile.save(this, n); applySound(n) }
+        row("Original Sound", on = st.flat) { val n = SoundProfile.Settings(0, 0, 0, false, false); SoundProfile.save(this, n); applySound(n) }
+        // A/B: our Virtual Surround mixer, or Dolby straight to the soundbar (its own surround) - same scene, both ways.
+        val fmt = Prefs.string(this, "audio_format") ?: "auto"
+        row("Output", when (fmt) { "virtual" -> "Virtual Surround"; "auto" -> "Dolby to Soundbar"; "decode" -> "Decode on TV"; else -> "Stereo" }) {
+            Prefs.setString(this, "audio_format", if (fmt == "virtual") "auto" else "virtual"); reloadSound()
+        }
+        row("Listening Test") { ctl?.hide(); SoundProfile.soundCheck(this, { applySound(it.copy(dialogue = st.dialogue, more = st.more)) }) { r ->
+            val keep = r.copy(dialogue = st.dialogue, more = st.more); SoundProfile.save(this, keep); applySound(keep) } }
+        row("Tune to This Room") { ctl?.hide(); startActivity(Intent(this, RoomCalibrationActivity::class.java)) }
+        return out
+    }
+
+    private fun pictureRows(): List<PlayerControls.Row> {
+        val out = ArrayList<PlayerControls.Row>()
+        out += PlayerControls.Row("Speed", head = true)
+        val speed = player?.playbackParameters?.speed ?: 1f
+        for (sp in listOf(0.75f, 1f, 1.25f, 1.5f, 2f)) out += PlayerControls.Row(if (sp == 1f) "Normal" else "$sp×".replace(".0×", "×"), on = speed == sp) { player?.setPlaybackSpeed(sp) }
+        out += PlayerControls.Row("Picture", head = true)
+        for (m in listOf(AspectRatioFrameLayout.RESIZE_MODE_FIT, AspectRatioFrameLayout.RESIZE_MODE_ZOOM, AspectRatioFrameLayout.RESIZE_MODE_FILL))
+            out += PlayerControls.Row(resizeName(m), on = view.resizeMode == m) { view.resizeMode = m; Prefs.setInt(this, "player_resize", m) }
+        return out
+    }
+
+    private fun sleepRows(): List<PlayerControls.Row> {
+        val out = ArrayList<PlayerControls.Row>()
+        out += PlayerControls.Row(if (sleepAt > 0) "Sleep Timer · ${sleepLabel()}" else "Sleep Timer", head = true)
+        fun row(label: String, on: Boolean = false, go: () -> Unit) { out += PlayerControls.Row(label, on = on) { go(); ctl?.closeMenu() } }
+        row("Off", !sleepAfterEpisode && sleepAt == 0L) { setSleep(null) }
+        row(if (seriesTitle != null) "End of This Episode" else "End of This Film", sleepAfterEpisode) { setSleep(null, afterEpisode = true) }
+        for (m in listOf(15, 30, 45, 60, 90, 120)) row(if (m < 60) "$m Minutes" else if (m == 60) "1 Hour" else "${m / 60.0} Hours".replace(".0", "")) { setSleep(m) }
+        return out
+    }
+
+    // What's under the tabs.
+
+    private fun fillTab(tab: String, into: FrameLayout) {
+        fun tiles() = tileRow(this, tab, "", PlayerControls.PANEL).second.also { (it.parent as? ViewGroup)?.removeView(it); into.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+        fun note(s: String): View = GlassUi.text(this, s, 13f, R.font.inter_medium, 0xA6FFFFFF.toInt()).also {
+            into.addView(it, FrameLayout.LayoutParams(-1, -2).apply { setMargins(dp(this@PlayerActivity, SIDE), dp(this@PlayerActivity, 18f), 0, 0) })
+        }
+        when (tab) {
+            "info" -> fillInfo(into)
+            "episodes" -> {
+                val eps = episodeList
+                val list = eps.orEmpty().filter { it.season == curSeason }
+                if (list.isEmpty()) { note(if (eps == null) "Getting the episodes…" else "There’s no list of episodes for this one."); return }
+                val at = list.indexOfFirst { it.number == curEpisode }.coerceAtLeast(0)
+                val rv = tiles()
+                rv.adapter = WatchActivity.CardAdapter(list, { p -> newTile(p, always = true) }) { h, e ->
+                    h as TileHolder
+                    val name = cleanEpTitle(e.title).ifBlank { "Episode ${e.number}" }
+                    val here = e.number == curEpisode
+                    h.label.text = "${e.number}. $name"
+                    h.about.text = if (e.minutes > 0) "${e.minutes} min" else ""
+                    h.root.contentDescription = "Episode ${e.number}, $name" + if (here) ", on now" else ""
+                    h.tile.badge = if (here) "On Now" else null
+                    TileArt.load(h.tile, Film(name, e.image ?: Prefs.string(this, "rart_$seriesTitle"), image, null, quiet = true))
+                    h.root.setOnClickListener { ctl?.hide(); if (!here) playEpisode(e) else player?.play() }
+                    tileFocus(h) { }
+                }
+                rv.setTag(R.id.blur_anim, at)
+                (rv.layoutManager as androidx.recyclerview.widget.LinearLayoutManager).scrollToPositionWithOffset(at, 0)
+            }
+            "actors" -> {
+                val waiting = note("Finding who’s in it…")
+                val open: ((WatchCatalog.Person) -> Unit)? = if (Kids.isOn(this)) null else ({ p -> WatchActivity.opening = p; startActivity(Intent(this, WatchActivity::class.java)) })
+                whosInIt { d ->
+                    if (waiting.parent !== into) return@whosInIt          // on another tab by now
+                    into.removeAllViews()
+                    val people = d?.people.orEmpty()
+                    if (people.isEmpty()) note("The film guide doesn’t list who’s in this one.")
+                    else tiles().adapter = ActorCards(people, TextMatch.normalise((seriesTitle ?: titleText).replace(YEAR_TAG, "")), open)
+                }
+            }
+            "next" -> {
+                val me = ResumeStore.keyOf(if (seriesTitle != null) "episode" else "film", seriesTitle ?: titleText)
+                val list = ResumeStore.forTab(this, "home").filter { it.key != me }
+                tiles().adapter = WatchActivity.CardAdapter(list, { p -> newTile(p, always = true) }) { h, item ->
+                    h as TileHolder
+                    val name = item.series ?: item.title
+                    h.label.text = name.replace(YEAR_TAG, "")
+                    h.about.text = resumeLine(item)
+                    h.root.contentDescription = "$name, ${h.about.text}"
+                    h.tile.progress = if (item.posSec > 0 && item.durSec > 0) item.posSec.toFloat() / item.durSec else -1f
+                    TileArt.load(h.tile, Film(name, Prefs.string(this, "rart_$name"), item.image, Prefs.string(this, "rid_$name")), raised = item.posSec > 0)
+                    h.root.setOnClickListener { switchTo(item) }
+                    tileFocus(h) { }
+                }
+            }
         }
     }
 
-    /** Apple-style controls: a thin white progress line on a light dim, no heavy boxes. */
-    private fun styleControls() {
-        view.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.apply {
-            setPlayedColor(0xFFFFFFFF.toInt()); setScrubberColor(0xFFFFFFFF.toInt())
-            setBufferedColor(0x66FFFFFF); setUnplayedColor(0x33FFFFFF)
+    /** Info: its picture and story, with what you can do from here. */
+    private fun fillInfo(into: FrameLayout) {
+        val c = this
+        val name = seriesTitle ?: titleText
+        val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(c, SIDE), dp(c, 12f), dp(c, SIDE), 0) }
+        val ep = thisEpisode()
+        val art = TileView(c)
+        TileArt.load(art, Film(name, ep?.image ?: Prefs.string(c, "rart_$name"), image, if (ep != null) null else Prefs.string(c, "rid_$name"), quiet = ep != null))
+        row.addView(art, LinearLayout.LayoutParams(dp(c, TileArt.W), dp(c, TileArt.H)))
+        val words = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        fun line(size: Float, font: Int, colour: Int, lines: Int, top: Float) = GlassUi.text(c, "", size, font, colour).apply {
+            maxLines = lines; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(dp(c, 2f).toFloat(), 1f)
+            words.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, top) })
         }
-        view.findViewById<View>(androidx.media3.ui.R.id.exo_controls_background)?.background =
-            android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(0xB3000000.toInt(), 0x33000000, 0x26000000))
-        view.findViewById<View>(androidx.media3.ui.R.id.exo_bottom_bar)?.setBackgroundColor(0)
+        val title = line(15f, R.font.inter_semibold, -1, 1, 0f)
+        val facts = line(11.5f, R.font.inter_medium, 0xA6FFFFFF.toInt(), 1, 3f)
+        val story = line(12f, R.font.inter_regular, 0xDBFFFFFF.toInt(), 4, 6f)
+        title.text = ep?.title?.let { cleanEpTitle(it) }?.takeIf { it.isNotBlank() } ?: name.replace(YEAR_TAG, "")
+        facts.text = if (curSeason > 0) listOfNotNull("Season $curSeason, Episode $curEpisode", ep?.minutes?.takeIf { it > 0 }?.let { "$it min" }).joinToString(" · ") else ""
+        story.text = ep?.plot.orEmpty()
+        if (!fromTv) whosInIt { d ->
+            val t = inGuide ?: return@whosInIt
+            if (story.text.isBlank()) story.text = t.description
+            if (curSeason == 0) facts.text = listOfNotNull(t.genres.take(2).joinToString(" · ").ifBlank { null }, t.year.takeIf { it > 0 }?.toString(),
+                d?.runtime?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} hr ${it % 60} min" else "$it min" }, d?.age?.ifBlank { null }).joinToString(" · ")
+        }
+        row.addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 20f); marginEnd = dp(c, 24f) })
+        // Two by two at the right.
+        val does = ArrayList<Pair<String, () -> Unit>>()
+        fun can(label: String, go: () -> Unit) { does += label to go }
+        can("Start Over") { ctl?.hide(); player?.seekTo(0); player?.play() }
+        if (queue.isNotEmpty()) can("Next Episode") { ctl?.hide(); playNext() }
+        can("Talk to the Characters") { ctl?.hide(); startTalk() }
+        val grid = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
+        for ((label, go) in does) grid.addView(GlassUi.text(c, label, 12.5f, R.font.inter_semibold).apply {
+            setTextColor(GlassUi.primaryText()); gravity = Gravity.CENTER; maxLines = 1; contentDescription = label
+            background = GlassUi.rowBackground(c, 15.5f, 0x8C3A3B41.toInt()); isFocusable = true; isClickable = true
+            setOnClickListener { go() }
+            GlassUi.focusLift(this, 1.05f)
+        }, LinearLayout.LayoutParams(dp(c, 184f), dp(c, 31f)).apply { if (grid.childCount > 0) topMargin = dp(c, 9f) })
+        row.addView(grid)
+        into.addView(row, FrameLayout.LayoutParams(-1, -2))
+    }
+
+    // The film guide's page for what's on: its story and who's in it, asked for once.
+    private var inGuide: WatchCatalog.Title? = null
+    private var guideDetail: WatchCatalog.Detail? = null
+    private var guideFor: String? = null
+
+    private fun whosInIt(done: (WatchCatalog.Detail?) -> Unit) {
+        val name = seriesTitle ?: titleText
+        if (guideFor == name) return done(guideDetail)
+        findResumeTitle(this, name, if (seriesTitle != null) "episode" else "film") { t ->
+            if (isDestroyed) return@findResumeTitle
+            if (t == null) return@findResumeTitle done(null)
+            WatchCatalog.detail(this, t) { d ->
+                if (isDestroyed || name != (seriesTitle ?: titleText)) return@detail
+                if (d != null) { guideFor = name; guideDetail = d }
+                inGuide = t
+                done(d)
+            }
+        }
+    }
+
+    /** Continue Watching: leaves this where it is and carries on with that. */
+    private fun switchTo(item: ResumeStore.Item) {
+        ctl?.hide()
+        saveProgress()
+        val name = item.series ?: item.title
+        // This one lets go of Dodgy Box first: it allows one connection.
+        try { player?.stop() } catch (_: Throwable) {}
+        if (item.kind == "film") play(this, item.url, item.title, live = false, eyebrow = "FILM", image = item.image)
+        else play(this, item.url, name, live = false, subtitle = "Season ${item.season}, Episode ${item.episode}", eyebrow = "SERIES",
+            series = name, image = item.image, season = item.season, episode = item.episode)
+        finish()
     }
 
     private var scrubBox: LinearLayout? = null
@@ -2746,6 +2773,7 @@ class PlayerActivity : Activity() {
     /** Gets the preview stream connected as soon as the bar appears, so pictures are ready when you skip. */
     private var scrubWasPlaying: Boolean? = null
     private var scrubDim: View? = null
+    private var scrubFrom = 0L
     private var mainSeekPos = 0L
     private val mainSeek: Runnable = object : Runnable {
         override fun run() {
@@ -2771,7 +2799,6 @@ class PlayerActivity : Activity() {
      * to Dodgy Box, which it limits - and that could cut off the programme you're watching.)
      */
     private fun setUpScrubPreview() {
-        val bar = view.findViewById<androidx.media3.ui.DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress) ?: return
         val c = this
         val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; visibility = View.GONE }
         val iv = android.widget.ImageView(c).apply {
@@ -2804,41 +2831,45 @@ class PlayerActivity : Activity() {
         scrubDim = dim
         (view.parent as? FrameLayout)?.addView(box, FrameLayout.LayoutParams(dp(c, 256f), -2, Gravity.BOTTOM or Gravity.START))
         thumbView = iv; scrubBox = box; scrubTime = time
-        bar.addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
-            override fun onScrubStart(t: androidx.media3.ui.TimeBar, pos: Long) {
-                handler.removeCallbacks(hideScrub)
-                // Streaming: the film itself shows where you're skipping to (paused, jumping to the nearest keyframe) -
-                // one connection to Dodgy Box, so nothing gets refused or cut off.
-                val p = player
-                if (p != null && !live && !url.startsWith("file:") && scrubWasPlaying == null) {
-                    scrubWasPlaying = p.playWhenReady
-                    p.playWhenReady = false
-                    p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
-                    // Netflix-style: the film's own picture goes into the small box above the bar while you scrub.
-                    previewTex?.let { tex -> p.setVideoTextureView(tex); previewFrame?.visibility = View.VISIBLE; scrubDim?.visibility = View.VISIBLE }
-                }
-                onScrub(bar, pos)
+    }
+
+    private fun scrubStart(pos: Long) {
+        handler.removeCallbacks(hideScrub)
+        scrubFrom = player?.currentPosition ?: pos
+        // Streaming: the film itself shows where you're skipping to (paused, jumping to the nearest keyframe) -
+        // one connection to Dodgy Box, so nothing gets refused or cut off.
+        val p = player
+        if (p != null && !live && !url.startsWith("file:") && scrubWasPlaying == null) {
+            scrubWasPlaying = p.playWhenReady
+            p.playWhenReady = false
+            p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC)
+            // Netflix-style: the film's own picture goes into the small box above the bar while you scrub.
+            previewTex?.let { tex -> p.setVideoTextureView(tex); previewFrame?.visibility = View.VISIBLE; scrubDim?.visibility = View.VISIBLE }
+        }
+        scrubMove(pos)
+    }
+
+    private fun scrubMove(pos: Long) { handler.removeCallbacks(hideScrub); ctl?.let { onScrub(it.bar, pos) } }
+
+    private fun scrubStop(pos: Long, cancelled: Boolean) {
+        val was = scrubWasPlaying
+        scrubWasPlaying = null
+        handler.removeCallbacks(mainSeek)
+        player?.let { p ->
+            if (was != null) {
+                // Back to full screen.
+                previewTex?.let { p.clearVideoTextureView(it) }
+                (view.videoSurfaceView as? android.view.SurfaceView)?.let { p.setVideoSurfaceView(it) }
+                    ?: (view.videoSurfaceView as? android.view.TextureView)?.let { p.setVideoTextureView(it) }
+                previewFrame?.visibility = View.GONE; scrubDim?.visibility = View.GONE
+                p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
             }
-            override fun onScrubMove(t: androidx.media3.ui.TimeBar, pos: Long) { handler.removeCallbacks(hideScrub); onScrub(bar, pos) }
-            override fun onScrubStop(t: androidx.media3.ui.TimeBar, pos: Long, canceled: Boolean) {
-                scrubWasPlaying?.let { was ->
-                    scrubWasPlaying = null
-                    handler.removeCallbacks(mainSeek)
-                    player?.let { p ->
-                        // Back to full screen.
-                        previewTex?.let { p.clearVideoTextureView(it) }
-                        (view.videoSurfaceView as? android.view.SurfaceView)?.let { p.setVideoSurfaceView(it) }
-                            ?: (view.videoSurfaceView as? android.view.TextureView)?.let { p.setVideoTextureView(it) }
-                        previewFrame?.visibility = View.GONE; scrubDim?.visibility = View.GONE
-                        p.setSeekParameters(androidx.media3.exoplayer.SeekParameters.DEFAULT)
-                        if (!canceled) p.seekTo(pos)                  // exactly where you stopped
-                        p.playWhenReady = was
-                    }
-                }
-                // Stays up a moment so you see where you landed (the picture often arrives just after you stop).
-                handler.removeCallbacks(hideScrub); handler.postDelayed(hideScrub, 1500)
-            }
-        })
+            if (!cancelled) p.seekTo(pos)                             // exactly where you stopped
+            else if (was != null) p.seekTo(scrubFrom)                 // Back: where you were
+            if (was != null) p.playWhenReady = was
+        }
+        // Stays up a moment so you see where you landed (the picture often arrives just after you stop).
+        handler.removeCallbacks(hideScrub); handler.postDelayed(hideScrub, if (cancelled) 0L else 900L)
     }
 
     private fun onScrub(bar: View, pos: Long) {
@@ -2853,7 +2884,7 @@ class PlayerActivity : Activity() {
         val x = loc[0] + bar.width * (pos.toFloat() / p.duration) - w / 2f
         (box.layoutParams as FrameLayout.LayoutParams).apply {
             leftMargin = x.toInt().coerceIn(dp(this@PlayerActivity, 24f), (view.width - w - dp(this@PlayerActivity, 24f)).coerceAtLeast(0))
-            bottomMargin = (view.height - loc[1]) + dp(this@PlayerActivity, 12f)
+            bottomMargin = (view.height - loc[1]) + dp(this@PlayerActivity, 8f)
         }
         box.visibility = View.VISIBLE
         box.requestLayout()
@@ -2946,6 +2977,7 @@ class PlayerActivity : Activity() {
     }
 
     companion object {
+        private val MENU_KEYS = listOf(KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_INFO)
         /** How long to wait before each new go at a film whose server is briefly down. */
         private val SERVER_WAITS = longArrayOf(3_000, 6_000, 10_000, 15_000)
 

@@ -119,4 +119,26 @@ class WatchPageTest {
         assertTrue(light(HeroArt.calm(0xFFE8E8E8.toInt())) <= 95)
         assertEquals(0xFF670E36.toInt(), HeroArt.calm(0xFF670E36.toInt()))      // claret stays claret
     }
+
+    @Test fun skippingGetsFasterTheLongerYouHold() {
+        val film = 2 * 3_600_000L
+        assertEquals(10_000L, scrubStep(0, film))
+        assertEquals(20_000L, scrubStep(10, film))
+        assertEquals(48_000L, scrubStep(40, film))
+        assertEquals(10_000L, scrubStep(40, 20 * 60_000L))          // a short episode doesn't fly past
+    }
+
+    @Test fun timesOnThePlayersLine() {
+        assertEquals("1:00:29", playClock(3_629_000L))
+        assertEquals("4:05", playClock(245_900L))
+        assertEquals("0:00", playClock(-5L))
+        val zone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/London"))
+            assertEquals("Ends at 21:10", endsAt(3_600_000L, 1f, 1798402200000L))
+            assertEquals("Ends at 20:40", endsAt(3_600_000L, 2f, 1798402200000L))
+        } finally { java.util.TimeZone.setDefault(zone) }
+        assertEquals("13 Hours", "13 Hours (2016)".replace(YEAR_TAG, ""))
+        assertEquals("1917", "1917".replace(YEAR_TAG, ""))
+    }
 }

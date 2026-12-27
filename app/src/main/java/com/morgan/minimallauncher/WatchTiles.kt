@@ -115,6 +115,19 @@ internal object TileArt {
     fun face(v: TileView, p: WatchCatalog.Person, size: Float) = fetch(v, "face|${p.photo ?: p.name}",
         { c -> if (p.photo == null) initials(c, p.name, size) else photo(c, p.photo, size) }) { c -> initials(c, p.name, size) }
 
+    /** A small upright poster (what else an actor's been in). */
+    fun poster(v: TileView, url: String, w: Float, h: Float) = fetch(v, "poster|$url", { c ->
+        open(c, url, 160)?.let { b ->
+            val d = c.resources.displayMetrics.density
+            val out = Bitmap.createBitmap(Math.round(w * d), Math.round(h * d), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out); val r = 5f * d
+            canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, out.width.toFloat(), out.height.toFloat()), r, r, Path.Direction.CW) })
+            fill(canvas, b, out.width, out.height, 0.3f); b.recycle()
+            rim(canvas, out.width, out.height, r, d)
+            fast(out)
+        }
+    }) { null }
+
     private fun disc(c: Context, size: Float, draw: (Canvas, Int) -> Unit): Bitmap {
         val d = c.resources.displayMetrics.density * 1.12f
         val w = Math.round(size * d)

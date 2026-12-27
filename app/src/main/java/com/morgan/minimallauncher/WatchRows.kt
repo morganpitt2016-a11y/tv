@@ -117,17 +117,22 @@ internal fun WatchActivity.staticTitleRow(key: String, title: String, titles: Li
 
 // ---------- Continue Watching ----------
 
-/** Something you're part way through: its art and logo, how far you got, and what's left. */
-internal fun WatchActivity.bindResume(h: TileHolder, item: ResumeStore.Item) {
+/** How far you got: "S2 E4 · 12 min left". */
+internal fun resumeLine(item: ResumeStore.Item): String {
     val left = if (item.durSec > 0) ((item.durSec - item.posSec) / 60).coerceAtLeast(1) else 0
-    val name = item.series ?: item.title
-    h.label.text = name
-    h.about.text = when {
+    return when {
         item.kind == "live" -> "Live"
         item.kind == "episode" && item.posSec == 0 -> "Up next · S${item.season} E${item.episode}"
         item.kind == "episode" -> "S${item.season} E${item.episode} · $left min left"
         else -> "$left min left"
     }
+}
+
+/** Something you're part way through: its art and logo, how far you got, and what's left. */
+internal fun WatchActivity.bindResume(h: TileHolder, item: ResumeStore.Item) {
+    val name = item.series ?: item.title
+    h.label.text = name
+    h.about.text = resumeLine(item)
     val part = if (item.kind == "live" || item.durSec <= 0) -1f else item.posSec.toFloat() / item.durSec
     h.tile.progress = if (part > 0f) part else -1f
     h.tile.badge = if (item.kind == "episode" && item.posSec == 0) "New Episode" else null
