@@ -1,0 +1,24 @@
+name: Subtitle accuracy (test only)
+on:
+  push:
+    branches: [test/subtitle-accuracy]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the tools, models and background sounds
+        run: |
+          set -euo pipefail
+          pip install -q sherpa-onnx soundfile soxr scipy numpy &
+          B=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
+          (curl -sSL --fail -O $B/silero_vad.onnx) &
+          for m in sherpa-onnx-moonshine-base-en-quantized-2026-02-27 sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8; do (curl -sSL --fail $B/$m.tar.bz2 | tar xj) & done
+          (curl -sSL --fail -o esc.zip https://github.com/karolpiczak/ESC-50/archive/master.zip && unzip -q esc.zip) &
+          wait
+          ls sherpa-onnx-*; ls ESC-50-master/audio | wc -l; python -c "import sherpa_onnx as s; print(s.__version__, [m for m in dir(s.OfflineRecognizer) if m.startswith('from_')])"
+      - name: Measure
+        run: python tools/subs-test/run.py
