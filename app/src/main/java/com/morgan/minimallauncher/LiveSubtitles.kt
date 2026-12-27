@@ -278,9 +278,13 @@ class LiveSubtitles(
     }
 
     private fun workWith(rec: OfflineRecognizer) {
+        // How much is heard at once. Parakeet's memory grows with it: 12 s holds on to ~410 MB, 5 s ~270 MB and it gets just
+        // as many words right (measured with tools/subs-test), so it hears five seconds at most.
+        val parakeet = loaded == SubtitleModel.Model.PARAKEET
+        val longest = if (parakeet) 5 else 12
         val vad = try {
             Vad(app.assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
-                model = "silero_vad.onnx", threshold = 0.5f, minSilenceDuration = 0.25f, minSpeechDuration = 0.25f, maxSpeechDuration = 8f),
+                model = "silero_vad.onnx", threshold = 0.5f, minSilenceDuration = 0.25f, minSpeechDuration = 0.25f, maxSpeechDuration = if (parakeet) 5f else 8f),
                 sampleRate = RATE, numThreads = 1))
         } catch (e: Throwable) { stalledReason = "vad: ${e.javaClass.simpleName}: ${e.message}"; return }
         var gen = generation
@@ -356,7 +360,7 @@ class LiveSubtitles(
                     segs++
                     val s0 = seg.start.toLong(); val e0 = s0 + seg.samples.size
                     // Close to the last stretch (a breath, not a new scene) and still sentence-sized: hear them as one.
-                    if (!tight && gS >= 0 && s0 - gE < RATE * 7 / 10 && e0 - gS < RATE * 12) gE = e0
+                    if (!tight && gS >= 0 && s0 - gE < RATE * 7 / 10 && e0 - gS < RATE * longest) gE = e0
                     else { write(made); gS = s0; gE = e0 }
                 }
                 // Nothing more said for a second and a half: write the waiting stretch out.
