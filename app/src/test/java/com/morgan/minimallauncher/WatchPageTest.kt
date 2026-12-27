@@ -57,4 +57,10 @@ class WatchPageTest {
         assertEquals(null, WatchCatalog.pickTrailer(listOf("Trailer" to "\" onload=x")))
         assertEquals(null, WatchCatalog.pickTrailer(emptyList()))
     }
+
+    @Test fun howFarInReadsLikeAPersonWouldSayIt() {
+        assertEquals("1 hr 20 min in  ·  1 hr 16 min left", GlassDialog.soFar(4804, 9364))
+        assertEquals("45 min in", GlassDialog.soFar(2700, 0))
+        assertEquals("2 hr in", GlassDialog.soFar(7200, 7230))
+    }
 }

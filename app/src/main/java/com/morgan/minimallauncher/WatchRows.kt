@@ -205,7 +205,7 @@ internal fun WatchActivity.resumeOptions(item: ResumeStore.Item) {
         val t = resumeTitles[name]
         d.picture(Film(name, t?.backdrop ?: Prefs.string(this, "rart_$name"), item.image ?: t?.poster, t?.imdbId ?: Prefs.string(this, "rid_$name")),
             if (item.durSec > 0 && item.posSec > 0) item.posSec / item.durSec.toFloat() else -1f)
-        d.message((if (item.kind == "episode") "Season ${item.season}, Episode ${item.episode}  ·  " else "") + GlassDialog.soFar(item.posSec, item.durSec))
+        d.message((if (item.kind == "episode") "Season ${item.season}, Episode ${item.episode}  ·  " else "") + if (item.posSec > 0) GlassDialog.soFar(item.posSec, item.durSec) else "Not started")
     }
     if (item.kind != "live" && item.posSec > 0) d.button("Start from Beginning", GlassDialog.Style.BOLD) {
         Prefs.setInt(this, WatchHistory.posKey(this, item.url), 0)
