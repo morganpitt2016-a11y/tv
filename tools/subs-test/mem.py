@@ -5,7 +5,7 @@ def rss():
 def anon():
     return int(next(l for l in open("/proc/self/status") if l.startswith("RssAnon")).split()[1]) // 1024
 sys.path.insert(0, "tools/subs-test"); import run
-a, b = rss(), anon(); t = time.time(); rec = run.model(sys.argv[1], 3); load = time.time() - t; l, la = rss(), anon()
+a, b = rss(), anon(); t = time.time(); rec = (__import__('film').model if sys.argv[1] == 'tdt' else (lambda n: run.model(n, 3)))(sys.argv[1]); load = time.time() - t; l, la = rss(), anon()
 f = glob.glob("*/test_wavs/*.wav") + glob.glob("*/test_wavs/en.wav"); x, sr = sf.read(f[0], dtype="float32")
 x = soxr.resample(x if x.ndim == 1 else x.mean(1), sr, 16000); x = np.tile(x, 20)
 work = heard = 0
