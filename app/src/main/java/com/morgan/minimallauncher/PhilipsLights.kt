@@ -99,16 +99,19 @@ object PhilipsLights {
         at in (now - 60_000)..(now + 60_000) && at > last &&
             java.security.MessageDigest.isEqual(signature(request(mode, main, at), key).toByteArray(), sig.toByteArray())
 
-    /** My Room asks for the lights to follow the TV ("tv") or to be left alone ("room"). False if it isn't really My Room. */
-    @Synchronized fun fromMyRoom(c: Context, o: JSONObject): Boolean {
-        val room = room(c) ?: return false
+    /** My Room asks for the lights to follow the TV ("tv") or to be left alone ("room"), or just what they're doing ("?").
+     *  The mode they're now in; null if it isn't really My Room. */
+    @Synchronized fun fromMyRoom(c: Context, o: JSONObject): String? {
+        val room = room(c) ?: return null
         val mode = o.optString("mode"); val main = o.optString("main"); val at = o.optLong("at")
-        if (mode != LightsMode.TV && mode != LightsMode.ROOM) return false
-        if (!genuine(mode, main, at, o.optString("sig"), room.key, System.currentTimeMillis(), lastAsk)) return false
+        val asking = mode == "?"
+        if (!asking && mode != LightsMode.TV && mode != LightsMode.ROOM) return null
+        if (!genuine(mode, main, at, o.optString("sig"), room.key, System.currentTimeMillis(), if (asking) 0L else lastAsk)) return null
+        if (asking) return LightsMode.mode(c)
         lastAsk = at
         if (main.isNotEmpty()) { Prefs.setString(c, KEY_MAIN, main); room.main = saved(c)[main] }
         LightsMode.setMode(c, mode)
-        return true
+        return mode
     }
 
     // ---------- Setting up ----------

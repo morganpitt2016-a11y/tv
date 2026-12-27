@@ -179,8 +179,8 @@ class RemoteServer(private val context: Context) {
         }
         // My Room, on the Mac: signed with the lights' key instead of paired (see PhilipsLights.fromMyRoom).
         if (req.path == "/api/room") {
-            val ok = req.method == "POST" && try { PhilipsLights.fromMyRoom(context, JSONObject(String(req.body, Charsets.UTF_8))) } catch (e: Exception) { false }
-            json(out, JSONObject().put("ok", ok)); return
+            val mode = if (req.method != "POST") null else try { PhilipsLights.fromMyRoom(context, JSONObject(String(req.body, Charsets.UTF_8))) } catch (e: Exception) { null }
+            json(out, JSONObject().put("ok", mode != null).put("mode", mode ?: "")); return
         }
         // The home-screen icon for the iPhone (no key needed - it's just the app's icon).
         if (req.path == "/icon.png") {
