@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.view.animation.LinearInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 
 /**
@@ -29,7 +29,8 @@ class WallpaperRotator(
     companion object {
         private const val ROTATE_EVERY_MS = 5 * 60 * 1000L
         private const val FADE_MS = 2600L
-        private const val ZOOM_TO = 1.06f
+        private const val ZOOM_TO = 1.03f
+        private const val ZOOM_MS = 8_000L
 
         /** The photo currently on the home screen; Settings/Apps blur it as their backdrop. */
         @JvmStatic var current: WallpaperLibrary.Photo = WallpaperLibrary.bundled[2]
@@ -137,9 +138,10 @@ class WallpaperRotator(
             v.scaleX = 1f
             v.scaleY = 1f
             v.animate().alpha(1f).setDuration(FADE_MS).setInterpolator(Motion.standard).withEndAction {
-                // Slow zoom across the photo's time on screen.
-                v.animate().scaleX(ZOOM_TO).scaleY(ZOOM_TO).setInterpolator(LinearInterpolator())
-                    .setDuration(ROTATE_EVERY_MS).start()
+                // A slow zoom that settles, then holds still: zooming for the photo's whole five minutes redrew the full
+                // screen nonstop, all day.
+                v.animate().scaleX(ZOOM_TO).scaleY(ZOOM_TO).setInterpolator(DecelerateInterpolator())
+                    .setDuration(ZOOM_MS).start()
             }.start()
         }
         outFront.animate().cancel()
