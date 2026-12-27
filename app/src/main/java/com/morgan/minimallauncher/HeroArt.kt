@@ -153,18 +153,20 @@ object HeroArt {
     /** Finds the drawn part of a logo and whether it's too dark to see. Null if it's empty or a solid block (not a logo). */
     fun inspect(px: IntArray, w: Int, h: Int): Look? {
         var l = w; var t = h; var r = -1; var b = -1
-        var n = 0L; var light = 0L
+        var n = 0L; var light = 0L; var bright = 0L
         for (y in 0 until h) for (x in 0 until w) {
             val p = px[y * w + x]
             if ((p ushr 24) < 40) continue
             if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y
             n++
-            light += maxOf(p shr 16 and 255, p shr 8 and 255, p and 255)
+            val m = maxOf(p shr 16 and 255, p shr 8 and 255, p and 255)
+            light += m
+            if (m > 140) bright++
         }
         if (r - l < 8 || b - t < 4) return null
         val area = (r - l + 1).toLong() * (b - t + 1)
         if (n > area * 0.92) return null
-        return Look(l, t, r + 1, b + 1, light / n < 95)
+        return Look(l, t, r + 1, b + 1, light / n < 95 && bright * 100 < n * 8)          // a dark badge with bright letters is fine as it is
     }
 
     /** As large as it can be inside [maxW] x [maxH]. */

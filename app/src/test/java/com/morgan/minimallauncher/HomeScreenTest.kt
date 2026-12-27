@@ -65,6 +65,13 @@ class HomeScreenTest {
         assertFalse(HeroArt.inspect(px, w, h)!!.dark)
     }
 
+    @Test fun aDarkBadgeWithBrightLettersKeepsItsColours() {
+        val w = 60; val h = 40
+        val px = IntArray(w * h)
+        for (y in 10 until 30) for (x in 5 until 45) if ((x + y) % 3 != 0) px[y * w + x] = if (x % 5 == 0) 0xFFFFFFFF.toInt() else 0xFF20301C.toInt()
+        assertFalse(HeroArt.inspect(px, w, h)!!.dark)
+    }
+
     @Test fun aSolidBlockOrNothingIsNotALogo() {
         assertNull(HeroArt.inspect(IntArray(50 * 50), 50, 50))
         assertNull(HeroArt.inspect(IntArray(50 * 50) { -1 }, 50, 50))
