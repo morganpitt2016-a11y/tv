@@ -46,35 +46,36 @@ internal fun WatchActivity.openRail() {
     if (rail != null) return
     railReturn = currentFocus
     val c = this
-    val panel = FrameLayout(c).apply {
-        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF5101014.toInt(), 0xE6101014.toInt(), 0x00101014))
-        alpha = 0f; translationX = -dp(c, 40f).toFloat()
-    }
-    val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(c, 40f), dp(c, 70f), dp(c, 30f), dp(c, 40f)); clipChildren = false; clipToPadding = false }
-    list.addView(GlassUi.text(c, if (tab == "films") "Films" else "Shows", 22f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(c, 12f); marginStart = dp(c, 14f) })
-    // The category whose row you're on is highlighted.
+    val panel = FrameLayout(c).apply { alpha = 0f; translationX = -dp(c, 40f).toFloat(); clipChildren = false }
+    val blur = stage.art?.blur?.takeIf { onStage }
+    val glass = GlassDrawable(dp(c, 19f).toFloat(), if (GlassUi.solidPanels(c)) 0xFF1C1D21.toInt() else if (blur != null) 0xA818191D.toInt() else 0xF01C1D21.toInt(), resources.displayMetrics.density)
+    glass.setPlace(dp(c, 16f).toFloat(), dp(c, 16f).toFloat(), root.width.toFloat(), root.height.toFloat())
+    blur?.let { glass.show(it, 0) }
+    val list = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(c, 5f), dp(c, 12f), dp(c, 5f), dp(c, 9f)); clipChildren = false; clipToPadding = false }
+    list.addView(GlassUi.text(c, if (tab == "films") "Films" else "Shows", 17f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(c, 9f); marginStart = dp(c, 11f) })
+    // The category whose row you're on is marked.
     val here = rowOf(currentFocus ?: nav)?.tag as? String
     var focusMe: View? = null
     for ((key, label) in railItems()) {
-        val item = GlassUi.text(c, label, 15f, R.font.inter_semibold, 0xB3FFFFFF.toInt()).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 14f), 0, dp(c, 14f), 0)
+        val item = GlassUi.rowText(c, label, 12f, R.font.inter_medium, GlassUi.primaryText(idle = 0xE6FFFFFF.toInt())).apply {
+            isDuplicateParentStateEnabled = false
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 11f), 0, dp(c, 10f), 0)
+            background = GlassUi.rowBackground(c, 7.5f, if (key == here) 0x24FFFFFF else 0x00FFFFFF)
             isFocusable = true; isClickable = true
-            setOnFocusChangeListener { v, has ->
-                v.background = if (has) GradientDrawable().apply { cornerRadius = dp(c, 10f).toFloat(); setColor(0xFFFFFFFF.toInt()) } else null
-                (v as TextView).setTextColor(if (has) 0xFF000000.toInt() else if (key == here) 0xFFFFFFFF.toInt() else 0xB3FFFFFF.toInt())
-                Motion.spring(v, if (has) 1.04f else 1f)
-            }
             setOnClickListener { closeRail(); jumpToRow(key) }
-            if (key == here) setTextColor(0xFFFFFFFF.toInt())
         }
-        list.addView(item, LinearLayout.LayoutParams(dp(c, 200f), dp(c, 34f)).apply { bottomMargin = dp(c, 2f) })
+        GlassUi.focusLift(item, 1.02f)
+        list.addView(item, LinearLayout.LayoutParams(-1, dp(c, 28f)))
         if (key == here) focusMe = item
     }
-    val sv = ScrollView(c).apply { isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipChildren = false; clipToPadding = false; addView(list) }
-    panel.addView(sv, FrameLayout.LayoutParams(dp(c, 300f), -1))
-    root.addView(panel, FrameLayout.LayoutParams(dp(c, 340f), -1, Gravity.START))
+    val sv = ScrollView(c).apply { background = glass; isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(c, 19f).toFloat()) } }
+        addView(list) }
+    panel.addView(sv, FrameLayout.LayoutParams(dp(c, 154f), -2))
+    root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.TOP).apply { setMargins(dp(c, 16f), dp(c, 16f), 0, dp(c, 16f)) })
     rail = panel
-    panel.animate().alpha(1f).translationX(0f).setDuration(240).setInterpolator(Motion.focusEase).start()
+    panel.animate().alpha(1f).translationX(0f).setDuration(300).setInterpolator(Motion.enter).start()
+    layoutPage(300)
     (focusMe ?: list.getChildAt(1))?.let { f -> f.post { f.requestFocus() } }
 }
 
@@ -82,6 +83,7 @@ internal fun WatchActivity.closeRail() {
     val r = rail ?: return
     rail = null
     r.animate().alpha(0f).translationX(-dp(this, 40f).toFloat()).setDuration(180).withEndAction { root.removeView(r) }.start()
+    layoutPage(300)
 }
 
 /** Scroll to a category's row and put the highlight on its first title (it loads if it hasn't yet). */

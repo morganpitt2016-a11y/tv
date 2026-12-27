@@ -135,12 +135,15 @@ internal fun WatchActivity.bindResume(h: TileHolder, item: ResumeStore.Item) {
     h.root.contentDescription = desc
     // The show's wide artwork, remembered once found (the box's own picture is often a tall cover).
     val saved = if (item.kind == "live") null else Prefs.string(this, "rart_$name")
-    fun dress(t: WatchCatalog.Title?) = TileArt.load(h.tile, Film(name, t?.backdrop ?: saved, item.image ?: t?.poster, t?.imdbId), raised = part > 0f)
+    val imdb = if (item.kind == "live") null else Prefs.string(this, "rid_$name")
+    fun dress(t: WatchCatalog.Title?) = TileArt.load(h.tile, Film(name, t?.backdrop ?: saved, item.image ?: t?.poster, t?.imdbId ?: imdb), raised = part > 0f)
     if (item.kind == "live") TileArt.load(h.tile, Film(item.title, item.image, null, null))
     else if (resumeTitles.containsKey(name)) dress(resumeTitles[name])
     else {
-        h.tile.want = "find|$name"; h.tile.show(null, false)
+        // Known from last time: its picture straight away, without asking again first.
+        if (imdb != null) dress(null) else { h.tile.want = "find|$name"; h.tile.show(null, false) }
         resumeTitle(name, item.kind) { t ->
+            t?.imdbId?.let { if (it != imdb) Prefs.setString(this, "rid_$name", it) }
             (t?.backdrop ?: t?.poster)?.let { if (it != saved) Prefs.setString(this, "rart_$name", it) }
             if (h.root.contentDescription == desc) dress(t)
         }

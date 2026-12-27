@@ -30,13 +30,14 @@ import java.util.concurrent.TimeUnit
 private const val YOUTUBE = "com.google.android.youtube.tv"
 private const val SPOTIFY = "com.spotify.tv.android"
 private const val TWITCH = "tv.twitch.android.app"
+private val OWN_CARD = setOf(YOUTUBE, SPOTIFY, TWITCH)
 
 /** One app on the Watch page and in its side menu. [kind]: service, dodgy, live or app. */
 internal class AppSpot(val id: String, val name: String, val kind: String, val installed: Boolean, val pkg: String?, val provider: WatchCatalog.Provider?)
 
 /** Your apps, the ones that play films first; services you haven't got come last. */
 internal fun WatchActivity.appSpots(): List<AppSpot> {
-    val (mine, others) = providers.filter { it.installed != YOUTUBE }.partition { it.installed != null }
+    val (mine, others) = providers.filter { it.installed !in OWN_CARD }.partition { it.installed != null }
     fun service(p: WatchCatalog.Provider) = AppSpot(p.short, p.displayName, "service", p.installed != null, p.installed, p)
     return mine.map(::service) +
         listOfNotNull(if (Xtream.isSetUp(this)) AppSpot("dodgy", "Dodgy Box", "dodgy", true, null, null) else null) +
@@ -104,7 +105,7 @@ internal object AppCards {
         if (v.want == s.id && v.picture != null) return
         v.want = s.id
         val c = v.context.applicationContext
-        val file = File(File(c.cacheDir, "cards").apply { mkdirs() }, "v1_${s.id.replace(Regex("[^A-Za-z0-9]"), "_")}.png")
+        val file = File(File(c.cacheDir, "cards").apply { mkdirs() }, "v2_${s.id.replace(Regex("[^A-Za-z0-9]"), "_")}.png")
         val age = System.currentTimeMillis() - file.lastModified()
         // What's on live TV changes by the hour; the rest once a day.
         val old = !file.exists() || age > (if (s.kind == "live") 20 * 60_000L else DAY)
@@ -303,11 +304,12 @@ internal object AppCards {
         canvas.rotate(g.turn, g.size * k / 2, g.size * k / 2)
         val s = g.size * k / 24f
         canvas.scale(s, s)
-        if (pkg == YOUTUBE) canvas.drawRect(8f, 6f, 17f, 18f, Paint().apply { color = -1 })          // the white play mark shows through
         canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(0f, 0f, 14.4f, 24f, g.light, g.deep, Shader.TileMode.CLAMP)
             setShadowLayer(2.2f, 0f, 1.8f, 0x73000000)
         })
+        if (pkg == YOUTUBE) canvas.drawPath(Path().apply { moveTo(9.5f, 8.35f); lineTo(15.9f, 12f); lineTo(9.5f, 15.65f); close() },
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1 })
         canvas.restore()
     }
 }

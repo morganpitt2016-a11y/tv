@@ -46,9 +46,11 @@ internal fun WatchActivity.buildStage(): Stage {
     val logo = ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_START; adjustViewBounds = true }
     val name = GlassUi.text(c, "", 34f, R.font.inter_semibold).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; letterSpacing = -0.02f }
     val meta = GlassUi.text(c, "", 12.5f, R.font.inter_semibold).apply { maxLines = 1 }
-    val about = GlassUi.text(c, "", 12f, R.font.inter_regular, 0xB8FFFFFF.toInt()).apply {
+    val about = GlassUi.text(c, "", 12f, R.font.inter_regular, 0xD1FFFFFF.toInt()).apply {
         maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END; setLineSpacing(dp(c, 2f).toFloat(), 1f)
     }
+    // A soft shadow keeps the words clear over a bright picture.
+    for (v in listOf(meta, about)) v.setShadowLayer(dp(c, 4f).toFloat(), 0f, dp(c, 0.5f).toFloat(), 0xB3000000.toInt())
     words.addView(logo, LinearLayout.LayoutParams(-2, -2))
     words.addView(name, LinearLayout.LayoutParams(dp(c, 330f), -2))
     words.addView(meta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 18f) })
@@ -262,7 +264,7 @@ internal const val ROWS_TOP = 22f
 internal fun WatchActivity.layoutPage(ms: Long = 380) {
     if (!built) return
     val page = detail == null
-    val menu = popMenu?.tag == "sidebar"
+    val menu = popMenu?.tag == "sidebar" || rail != null
     val x = if (menu) dp(this, ASIDE).toFloat() else 0f
     val low = heroCollapsed
     val h = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
@@ -281,7 +283,7 @@ internal fun WatchActivity.layoutPage(ms: Long = 380) {
         // Completely covered: nothing underneath needs drawing.
         if (deep.alpha >= 1f) heroLayer.visibility = View.INVISIBLE else if (deep.alpha <= 0f) deep.visibility = View.INVISIBLE
     }.start()
-    heroDim.animate().alpha(if (page && low && !soft) 0.9f else 0f).setDuration(ms).start()
+    heroDim.animate().alpha(if (page && low && !soft) 0.9f else if (page && menu && onStage && !low) 0.35f else 0f).setDuration(ms).start()
     val shading = !page || !onStage
     if (shading) shade.visibility = View.VISIBLE
     shade.animate().alpha(if (shading) 1f else 0f).setDuration(ms).withEndAction { if (shade.alpha <= 0f) shade.visibility = View.INVISIBLE }.start()

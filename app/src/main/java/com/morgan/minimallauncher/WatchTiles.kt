@@ -35,8 +35,8 @@ import java.util.concurrent.TimeUnit
 // The Watch page's film tiles: wide official art with the film's own logo, Apple TV style. Each one is painted once,
 // off the main thread, into a single picture (art, shading, logo, rounded corners), so a row slides as one image per tile.
 
-/** What a tile shows. [wide]: a still; [tall]: a poster, used only when there's nothing wide. */
-internal class Film(val name: String, val wide: String?, val tall: String?, val imdb: String?) {
+/** What a tile shows. [wide]: a still; [tall]: a poster, used only when there's nothing wide; [quiet]: no name over a wide picture (it's written underneath). */
+internal class Film(val name: String, val wide: String?, val tall: String?, val imdb: String?, val quiet: Boolean = false) {
     constructor(t: WatchCatalog.Title) : this(t.name, t.backdrop, t.poster, t.imdbId)
     val key get() = imdb ?: wide ?: tall ?: name
 }
@@ -79,7 +79,7 @@ internal object TileArt {
         val small = film.wide?.replace("/s1440", "/s640")
         val wide = listOfNotNull(HeroArt.artUrl(film.imdb, small = true), small, film.wide).distinct().firstNotNullOfOrNull { open(c, it, w) }
         val tall = if (wide == null) film.tall?.let { open(c, it, h) } else null
-        val source = wide ?: tall ?: return null
+        val source = wide ?: tall ?: return if (film.wide == null && film.tall == null) nameOnly(c, film.name, w, h, d) else null
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val r = ROUND * d
@@ -102,7 +102,7 @@ internal object TileArt {
         if (logo != null) {
             canvas.drawBitmap(logo, side, base - logo.height, Paint(Paint.FILTER_BITMAP_FLAG))
             logo.recycle()
-        } else {
+        } else if (poster || !film.quiet) {
             val room = if (poster) w - h * 0.67f - side * 2 else w * 0.78f
             val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = -1; textSize = 12.5f * d; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.01f
@@ -112,6 +112,20 @@ internal object TileArt {
                 .setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
             canvas.save(); canvas.translate(side, base - l.height); l.draw(canvas); canvas.restore()
         }
+        rim(canvas, w, h, r, d)
+        return fast(out)
+    }
+
+    /** No picture anywhere: its name on a quiet dark card. */
+    private fun nameOnly(c: Context, name: String, w: Int, h: Int, d: Float): Bitmap {
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out); val r = ROUND * d
+        canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
+        canvas.drawPaint(Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, w * 0.4f, h.toFloat(), 0xFF34363F.toInt(), 0xFF17181C.toInt(), Shader.TileMode.CLAMP) })
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); textSize = 13f * d; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.01f }
+        val l = StaticLayout.Builder.obtain(name, 0, name.length, p, (w - 24 * d).toInt()).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END)
+            .setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        canvas.translate(12 * d, (h - l.height) / 2f); l.draw(canvas); canvas.translate(-12 * d, -(h - l.height) / 2f)
         rim(canvas, w, h, r, d)
         return fast(out)
     }

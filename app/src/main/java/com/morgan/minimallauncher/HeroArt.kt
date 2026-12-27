@@ -49,7 +49,7 @@ object HeroArt {
             setScale(s, s); postTranslate((w - source.width * s) / 2f, (h - source.height * s) * 0.35f)
         }, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
         source.recycle()
-        if (watch) shadeWatch(canvas, w.toFloat(), h.toFloat()) else shade(canvas, w.toFloat(), h.toFloat())
+        if (watch) shadeWatch(canvas, w.toFloat(), h.toFloat(), brightness(picture)) else shade(canvas, w.toFloat(), h.toFloat())
         val blur = blurred(picture)
         val logo = try { logo(c, imdb) } catch (e: Throwable) { null }
         // Handed to the graphics chip here, not in the middle of the fade.
@@ -88,13 +88,24 @@ object HeroArt {
         canvas.drawRect(0f, 0f, r, r * 0.517f, p)
     }
 
-    /** The Watch page: darker along the bottom (behind the rows) and down the left (behind the words). */
-    private fun shadeWatch(canvas: Canvas, w: Float, h: Float) {
+    /** How bright the picture is where the words go (left, below the middle): 0 to 1. */
+    private fun brightness(b: Bitmap): Float {
+        val small = Bitmap.createScaledBitmap(b, 32, 18, true)
+        var sum = 0; var n = 0
+        for (y in 6 until 18) for (x in 0 until 12) { val p = small.getPixel(x, y); sum += (p shr 16 and 255) * 3 + (p shr 8 and 255) * 6 + (p and 255); n++ }
+        if (small !== b) small.recycle()
+        return sum / (n * 2550f)
+    }
+
+    /** The Watch page: darker along the bottom (behind the rows) and down the left (behind the words), more so over a bright picture. */
+    private fun shadeWatch(canvas: Canvas, w: Float, h: Float, bright: Float) {
+        val more = ((bright - 0.25f) / 0.4f).coerceIn(0f, 1f)
         val p = Paint(Paint.DITHER_FLAG)
-        p.shader = LinearGradient(0f, h, 0f, h * 0.6f, 0xB8000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, h * 0.6f, w, h, p)
-        p.shader = LinearGradient(0f, 0f, w * 0.52f, 0f, 0xA8000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, w * 0.52f, h, p)
+        fun black(a: Float) = Math.round(a * 255) shl 24
+        p.shader = LinearGradient(0f, h, 0f, h * 0.55f, black(0.72f + 0.12f * more), 0, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, h * 0.55f, w, h, p)
+        p.shader = LinearGradient(0f, 0f, w * 0.55f, 0f, intArrayOf(black(0.66f + 0.14f * more), black(0.45f + 0.23f * more), 0), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w * 0.55f, h, p)
     }
 
     // ---------- The blurred copy, for the glass ----------

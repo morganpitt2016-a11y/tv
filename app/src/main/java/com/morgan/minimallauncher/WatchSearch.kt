@@ -140,8 +140,8 @@ internal fun WatchActivity.search(query: String, focusResults: Boolean = true) {
         val hits = channels.flatMap { ch -> ch.upcoming().filter { p -> val t = p.title.lowercase(); t.contains(q) || words.isNotEmpty() && words.all { it in t } }.map { ch to it } }
             .sortedBy { (_, p) -> if (p.title.lowercase().startsWith(q)) 0 else if (p.title.lowercase().contains(q)) 1 else 2 }.take(20)
         if (hits.isEmpty()) return@load
-        val r = row("ontv", "On TV", height = 150f)
-        r.list.adapter = CardAdapter(hits, { p -> wideCard(p) }) { h, (ch, prog) -> bindProgramme(h, ch, prog) }
+        val r = row("ontv", "On TV")
+        r.list.adapter = CardAdapter(hits, { p -> filmTile(p, always = true) }) { h, (ch, prog) -> bindProgramme(h, ch, prog) }
         rows.addView(r.view)
     }
     if (focusResults) {

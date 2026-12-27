@@ -147,8 +147,8 @@ internal fun WatchActivity.buildLiveGuide(token: Int) {
         // "On Now": big picture cards for the main channels.
         val onNow = channels.take(24).mapNotNull { ch -> ch.now()?.let { ch to it } }
         if (onNow.isNotEmpty()) {
-            val r = row("onnow", "On Now", height = 150f)
-            r.list.adapter = CardAdapter(onNow, { p -> wideCard(p) }) { h, (ch, prog) -> bindProgramme(h, ch, prog) }
+            val r = row("onnow", "On Now")
+            r.list.adapter = CardAdapter(onNow, { p -> filmTile(p, always = true) }) { h, (ch, prog) -> bindProgramme(h, ch, prog) }
             host.addView(r.view)
         }
         host.addView(GlassUi.text(this, "Guide", 15f, R.font.inter_semibold),
@@ -231,12 +231,18 @@ internal fun WatchActivity.guideBlock(ch: LiveGuide.Channel, p: LiveGuide.Progra
 internal fun WatchActivity.bindProgramme(h: Holder, ch: LiveGuide.Channel, p: LiveGuide.Programme) {
     h.label.text = p.title
     h.sub?.text = "${ch.name}  ·  ${timeRange(p)}"
-    h.progress?.let { bar -> bar.post { bar.layoutParams.width = ((h.root.width) * p.progress()).toInt(); bar.requestLayout() } }
-    ImageLoader.load(h.image, p.image ?: ch.logo, ImageLoader.CARD)
+    if (h is TileHolder) {
+        h.sub?.text = "${ch.name} · ${timeRange(p)}"
+        h.tile.progress = if (p.isOn()) p.progress() else -1f
+        TileArt.load(h.tile, Film(p.title, p.image, null, null, quiet = true), raised = p.isOn())
+    } else {
+        h.progress?.let { bar -> bar.post { bar.layoutParams.width = ((h.root.width) * p.progress()).toInt(); bar.requestLayout() } }
+        ImageLoader.load(h.image, p.image ?: ch.logo, ImageLoader.CARD)
+    }
     h.root.contentDescription = "${p.title} on ${ch.name}"
     h.root.setOnClickListener { playOrAsk(ch, p) }
     h.root.setOnLongClickListener { programmeDialog(ch, p); true }
-    focusEffect(h.root) { showProgrammeHero(ch, p) }
+    if (h is TileHolder) tileFocus(h) { showProgrammeHero(ch, p) } else focusEffect(h.root) { showProgrammeHero(ch, p) }
 }
 
 /** On now: straight to that channel in TiviMate. Later (or no TiviMate): the options. Hold OK for options any time. */
@@ -348,12 +354,12 @@ internal fun WatchActivity.buildTonight(token: Int, onHome: Boolean = false) {
             runOnUiThread {
                 if (containerToken[host] != token || isDestroyed) return@runOnUiThread
                 host.removeView(loading)
-                var homeAt = 3
+                var homeAt = (findRow("apps") ?: findRow("top10"))?.let { host.indexOfChild(it) + 1 }?.takeIf { it > 0 } ?: 3
                 fun progRow(key: String, title: String, list: List<Pair<LiveGuide.Channel, LiveGuide.Programme>>) {
                     if (list.isEmpty()) return
-                    val r = row(key, title, height = 150f)
-                    r.list.adapter = CardAdapter(list, { p -> wideCard(p) }) { h, (ch, p) -> bindProgramme(h, ch, p); h.root.setOnClickListener { tonightOpen(ch, p) } }
-                    // On Home, tonight's TV sits just under the first few rows.
+                    val r = row(key, title)
+                    r.list.adapter = CardAdapter(list, { p -> filmTile(p, always = true) }) { h, (ch, p) -> bindProgramme(h, ch, p); h.root.setOnClickListener { tonightOpen(ch, p) } }
+                    // On Home, tonight's TV sits just under your apps.
                     if (onHome) host.addView(r.view, minOf(host.childCount, homeAt++)) else host.addView(r.view)
                 }
                 progRow("tn_films", "Films on TV Tonight", films)

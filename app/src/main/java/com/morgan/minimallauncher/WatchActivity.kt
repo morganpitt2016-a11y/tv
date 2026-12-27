@@ -188,7 +188,7 @@ class WatchActivity : AppCompatActivity() {
         info.addView(heroMeta, lp(6f))
         info.addView(heroText, lp(10f))
         info.addView(heroWhere, lp(10f))
-        root.addView(info, FrameLayout.LayoutParams(dp(c, 480f), -2).apply { setMargins(dp(c, SIDE), dp(c, 72f), 0, 0) })
+        root.addView(info, FrameLayout.LayoutParams(dp(c, 480f), -2).apply { setMargins(dp(c, SIDE), dp(c, 78f), 0, 0) })
 
         stage = buildStage()
         root.addView(stage.view, FrameLayout.LayoutParams(-1, -1))
@@ -356,6 +356,10 @@ class WatchActivity : AppCompatActivity() {
                 return true
             }
             if (event.keyCode == KeyEvent.KEYCODE_BACK) return true
+            // Up and Down stop at the ends of the list.
+            val f = currentFocus
+            if (event.action == KeyEvent.ACTION_DOWN && f != null && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
+                android.view.FocusFinder.getInstance().findNextFocus(it, f, if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN) == null) return true
         }
         if (stageKey(event)) return true
         // Up/Down between rows: land on the first card showing in the new row (like Apple TV), never a card half off screen.
@@ -435,7 +439,8 @@ class WatchActivity : AppCompatActivity() {
         rows.post {
             val f = currentFocus
             if (popMenu != null || detail != null) return@post
-            if (rows.findFocus() == null && (f == null || f === scroll || f === rows || landing && f === pill)) firstItem()?.takeIf { it.isFocusable }?.let { landing = false; it.requestFocus() }
+            if (rows.findFocus() == null && (f == null || f === scroll || f === rows || landing && f === pill))
+                (firstItem()?.takeIf { it.isFocusable } ?: (firstContentRow() as? ViewGroup)?.getFocusables(View.FOCUS_DOWN)?.firstOrNull())?.let { landing = false; it.requestFocus() }
         }
     }
 
