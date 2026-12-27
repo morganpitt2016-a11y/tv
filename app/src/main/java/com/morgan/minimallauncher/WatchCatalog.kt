@@ -549,18 +549,16 @@ object WatchCatalog {
                     val m = JSONObject(Net.get("https://v3-cinemeta.strem.io/meta/$kind/$imdb.json")).getJSONObject("meta")
                     JSONObject().put("trailers", m.optJSONArray("trailers") ?: JSONArray())       // the rest of it is big
                 }
-                trailerIn(meta.optJSONArray("trailers"))
+                val list = meta.optJSONArray("trailers") ?: JSONArray()
+                pickTrailer((0 until list.length()).mapNotNull { list.optJSONObject(it) }.map { it.optString("type") to it.optString("source") })
             } catch (e: Exception) { null }
             main.post { done(id) }
         }.start()
     }
 
-    /** The first proper trailer in Cinemeta's list. */
-    internal fun trailerIn(list: JSONArray?): String? {
-        val all = (0 until (list?.length() ?: 0)).mapNotNull { list!!.optJSONObject(it) }
-        return (all.firstOrNull { it.optString("type") == "Trailer" } ?: all.firstOrNull())?.optString("source")
-            ?.takeIf { Regex("[A-Za-z0-9_-]{11}").matches(it) }
-    }
+    /** The first proper trailer in Cinemeta's list (each its kind and its YouTube id). */
+    internal fun pickTrailer(all: List<Pair<String, String>>): String? =
+        (all.firstOrNull { it.first == "Trailer" } ?: all.firstOrNull())?.second?.takeIf { Regex("[A-Za-z0-9_-]{11}").matches(it) }
 
     /** Plays a YouTube trailer in the YouTube app. */
     fun playTrailer(activity: android.app.Activity, youtubeId: String) {
