@@ -378,7 +378,7 @@ internal fun WatchActivity.moreWays(t: WatchCatalog.Title, note: String? = null)
     // What you can watch now comes first: on an app you have and included, then free, then rent or buy, then apps to get.
     val order = listOf("FLATRATE", "FREE", "ADS", "RENT", "BUY")
     val best = t.offers.sortedBy { (if (it.provider.installed == null) 10 else 0) + (order.indexOf(it.kind).takeIf { i -> i >= 0 } ?: 5) }
-    for (o in best.distinctBy { it.provider.displayName }.take(6)) {
+    for (o in best.distinctBy { WatchCatalog.plainName(it.provider.displayName) }.take(6)) {
         val how = when {
             o.provider.installed == null -> "Get the app"
             o.kind == "FLATRATE" -> "Included"

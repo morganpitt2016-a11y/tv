@@ -63,4 +63,10 @@ class WatchPageTest {
         assertEquals("45 min in", GlassDialog.soFar(2700, 0))
         assertEquals("2 hr in", GlassDialog.soFar(7200, 7230))
     }
+
+    @Test fun plansOfTheSameServiceAreOneWayToWatch() {
+        assertEquals(WatchCatalog.plainName("Prime Video"), WatchCatalog.plainName("Amazon Prime Video with Ads"))
+        assertEquals(WatchCatalog.plainName("Netflix"), WatchCatalog.plainName("Netflix Standard with Ads"))
+        assertEquals("lionsgate+ amazon channel", WatchCatalog.plainName("Lionsgate+ Amazon Channel"))
+    }
 }

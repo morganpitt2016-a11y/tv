@@ -137,6 +137,10 @@ object WatchCatalog {
         return list
     }
 
+    /** The service itself, whichever plan it's listed under: "Amazon Prime Video with Ads" is Prime Video. */
+    internal fun plainName(name: String) =
+        name.lowercase().replace(Regex("( standard| basic)? with ads$"), "").removePrefix("amazon ").trim()
+
     /** One provider per installed app (e.g. Netflix, not also "Netflix with Ads"). */
     fun installedProviders(c: Context): List<Provider> = providers(c).filter { it.installed != null }.distinctBy { it.installed }
 
