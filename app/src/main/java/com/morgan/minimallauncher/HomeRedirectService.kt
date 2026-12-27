@@ -294,8 +294,7 @@ class HomeRedirectService : AccessibilityService() {
             return
         }
         val v = scoreView ?: GlassUi.text(this, "", 15f, R.font.inter_semibold).apply {
-            background = GlassUi.panel(context, 14f, 0x50).let { android.graphics.drawable.LayerDrawable(arrayOf(
-                android.graphics.drawable.GradientDrawable().apply { cornerRadius = GlassUi.dp(context, 14f).toFloat(); setColor(0xCC111114.toInt()) }, it)) }
+            background = GlassUi.sheet(context, 14f)
             setPadding(GlassUi.dp(context, 16f), GlassUi.dp(context, 9f), GlassUi.dp(context, 16f), GlassUi.dp(context, 9f))
             alpha = 0f
             val params = WindowManager.LayoutParams(

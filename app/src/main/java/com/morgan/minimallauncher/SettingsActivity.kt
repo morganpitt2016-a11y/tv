@@ -880,7 +880,7 @@ class SettingsActivity : AppCompatActivity() {
         (left.parent as? ViewGroup)?.let { it.clipChildren = false; it.clipToPadding = false }
         left.addView(catScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(this@SettingsActivity, 24f) })
         pages.forEachIndexed { i, (title, _) ->
-            val row = GlassUi.text(this, title, 15f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply {
+            val row = GlassUi.text(this, title, 14f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(context, 14f), 0, dp(context, 14f), 0)
                 isFocusable = true; isClickable = true
@@ -893,7 +893,7 @@ class SettingsActivity : AppCompatActivity() {
                 setOnClickListener { focusPage() }
                 setOnKeyListener { _, k, e -> if (e.action == KeyEvent.ACTION_DOWN && k == KeyEvent.KEYCODE_DPAD_RIGHT) { focusPage(); true } else false }
             }
-            cats.addView(row, LinearLayout.LayoutParams(dp(this, 236f), dp(this, 40f)).apply { bottomMargin = dp(this@SettingsActivity, 4f) })
+            cats.addView(row, LinearLayout.LayoutParams(dp(this, 216f), dp(this, 36f)).apply { bottomMargin = dp(this@SettingsActivity, 3f) })
         }
         catColumn = cats
         showPage(0)
@@ -907,11 +907,11 @@ class SettingsActivity : AppCompatActivity() {
             val t = cats.getChildAt(j) as? TextView ?: continue
             val focused = t.isFocused
             t.background = when {
-                focused -> android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(this@SettingsActivity, 12f).toFloat(); setColor(0xFFFFFFFF.toInt()) }
-                j == shownPage -> GlassUi.panel(this, 12f, 0x40)
+                focused -> android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(this@SettingsActivity, 18f).toFloat(); setColor(0xF7FFFFFF.toInt()) }
+                j == shownPage -> GlassUi.chosen(this, 18f)
                 else -> null
             }
-            t.setTextColor(if (focused) 0xFF000000.toInt() else if (j == shownPage) 0xFFFFFFFF.toInt() else 0xB3FFFFFF.toInt())
+            t.setTextColor(if (focused) GlassUi.INK else if (j == shownPage) 0xFFFFFFFF.toInt() else 0xB3FFFFFF.toInt())
         }
     }
 
@@ -955,8 +955,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun section(title: String) {
         hideSection = base && title in ADVANCED
-        list.addView(GlassUi.text(this, title.uppercase(), 12f, R.font.inter_semibold, 0x8CFFFFFF.toInt()).apply {
-            letterSpacing = 0.08f
+        list.addView(GlassUi.text(this, title, 13f, R.font.inter_semibold, 0xB8FFFFFF.toInt()).apply {
             tag = "section:$title"
             if (hideSection) visibility = View.GONE
         }, LinearLayout.LayoutParams(-2, -2).apply {
@@ -971,14 +970,10 @@ class SettingsActivity : AppCompatActivity() {
     private fun group(build: () -> Unit) {
         val g = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            // Dark glass with the rows a little way in from its edge: the white highlight is a rounded bar that floats inside it.
             background = GlassUi.panel(this@SettingsActivity, 20f)
-            // The panel clips its rows, so the white highlight fills the whole row and follows the panel's corners.
-            clipToOutline = true
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(context, 20f).toFloat()) }
-            }
-            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
-            dividerDrawable = android.graphics.drawable.GradientDrawable().apply { setColor(0x1FFFFFFF); setSize(1, dp(context, 1f)) }
+            clipChildren = false; clipToPadding = false
+            setPadding(dp(context, 5f), dp(context, 5f), dp(context, 5f), dp(context, 5f))
         }
         currentGroup = g
         build()
@@ -992,29 +987,29 @@ class SettingsActivity : AppCompatActivity() {
         val row = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GlassUi.rowBackground(c, if (currentGroup != null) 0f else 14f)
-            setPadding(dp(c, 18f), 0, dp(c, 18f), 0)
+            background = GlassUi.rowBackground(c, 15f)
+            setPadding(dp(c, 14f), 0, dp(c, 14f), 0)
             isFocusable = true
             isClickable = true
             contentDescription = title
             setOnClickListener { onClick() }
         }
-        row.addView(GlassUi.rowText(c, title, 15.5f, R.font.inter_medium, GlassUi.primaryText()),
+        row.addView(GlassUi.rowText(c, title, 14f, R.font.inter_medium, GlassUi.primaryText()),
             LinearLayout.LayoutParams(0, -2, 1f))
-        val value = GlassUi.rowText(c, "", 14.5f, R.font.inter_regular, GlassUi.secondaryText()).apply { maxWidth = dp(c, 260f); gravity = Gravity.END }
+        val value = GlassUi.rowText(c, "", 13f, R.font.inter_regular, GlassUi.secondaryText()).apply { maxWidth = dp(c, 260f); gravity = Gravity.END }
         row.addView(value, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 12f) })
         if (chevron) {
             row.addView(GlassUi.rowText(c, "›", 20f, R.font.inter_regular, GlassUi.secondaryText()),
                 LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 10f) })
         }
-        if (currentGroup == null) GlassUi.focusLift(row, 1.025f)       // rows inside a panel just light up
+        GlassUi.focusLift(row, if (currentGroup == null) 1.025f else 1.015f)
         if (base && title in ADVANCED_ROWS) row.visibility = View.GONE
-        (currentGroup ?: list).addView(row, LinearLayout.LayoutParams(-1, dp(c, 50f)))
+        (currentGroup ?: list).addView(row, LinearLayout.LayoutParams(-1, dp(c, 42f)))
         return Row(row, value)
     }
 
     private fun footnote(text: String, mono: Boolean = false): TextView {
-        val t = GlassUi.text(this, text, if (mono) 11f else 12.5f, R.font.inter_regular, 0x8CFFFFFF.toInt()).apply {
+        val t = GlassUi.text(this, text, if (mono) 10.5f else 11.5f, R.font.inter_regular, 0x8CFFFFFF.toInt()).apply {
             if (mono) typeface = android.graphics.Typeface.MONOSPACE
             setLineSpacing(0f, 1.3f)
             if (hideSection) visibility = View.GONE

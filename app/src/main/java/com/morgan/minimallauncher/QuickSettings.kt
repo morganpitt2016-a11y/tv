@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.ConnectivityManager
@@ -29,10 +28,9 @@ import androidx.appcompat.app.AppCompatActivity
 import com.morgan.minimallauncher.GlassUi.dp
 
 /**
- * Google-TV-style quick settings: a glass panel that slides in from the
- * right with status pills, the last app you used, shortcut tiles (Wi-Fi,
- * sound, screensaver, wallpaper, night mode, Claude, Govee lights), round
- * shortcut buttons and a memory/storage line. Back closes it.
+ * The Control Centre: a dark glass panel that slides in from the right, Apple TV style. Who's watching along the top,
+ * the weather and music, tiles for the lights, night mode, sleep timer, sound and the rest, then a line of round
+ * buttons whose name shows underneath as you move along. Back closes it.
  */
 class QuickSettings(private val activity: AppCompatActivity, private val host: Host) {
 
@@ -68,11 +66,8 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         }
         panel = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = LayerDrawable(arrayOf(
-                GradientDrawable().apply { cornerRadius = dp(c, 30f).toFloat(); setColor(0xB3141418.toInt()) },
-                GlassUi.panel(c, 30f, 0x1C)
-            ))
-            setPadding(dp(c, 20f), dp(c, 22f), dp(c, 20f), dp(c, 18f))
+            background = GlassUi.panel(c, 28f, 0x58)
+            setPadding(dp(c, 16f), dp(c, 18f), dp(c, 16f), dp(c, 12f))
             elevation = dp(c, 30f).toFloat()
         }
         val scroll = ScrollView(c).apply {
@@ -80,7 +75,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             clipToPadding = false
             addView(panel)
         }
-        root.addView(scroll, FrameLayout.LayoutParams(dp(c, 372f), -2, Gravity.END or Gravity.TOP).apply {
+        root.addView(scroll, FrameLayout.LayoutParams(dp(c, 344f), -2, Gravity.END or Gravity.TOP).apply {
             setMargins(0, dp(c, 18f), dp(c, 18f), dp(c, 18f))
         })
         build()
@@ -101,80 +96,32 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
     }
 
     private var firstFocus: View? = null
-    private var firstFocusTop: View? = null
 
     private fun build() {
         panel.removeAllViews()
 
         // ---- Who's watching (more than one person): OK on a name switches to them ----
         val people = ProfileManager.getProfiles(c)
-        if (people.size > 1) panel.addView(whoRow(people), LinearLayout.LayoutParams(-1, dp(c, 34f)).apply { bottomMargin = dp(c, 14f) })
+        if (people.size > 1) panel.addView(whoRow(people), LinearLayout.LayoutParams(-1, dp(c, 60f)).apply { bottomMargin = dp(c, 12f) })
         for (v in listOf(news, music)) { (v.parent as? ViewGroup)?.removeView(v); panel.addView(v, LinearLayout.LayoutParams(-1, -2)) }
-
-        // ---- tvOS 26 block: big Power Off on the left; Wi-Fi and Do Not Disturb beside it; Audio and Sleep Timer below ----
-        val block = LinearLayout(c)
-        val power = bigTile(R.drawable.ic_lucide_power, "Power Off") {
-            dialog.dismiss()
-            HomeRedirectService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
-                ?: AmbientActivity.start(activity, AmbientActivity.SLEEP)
-        }
-        block.addView(power, LinearLayout.LayoutParams(dp(c, 128f), dp(c, 134f)))
-        val side = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        side.addView(tile(if (online()) R.drawable.ic_lucide_wifi else R.drawable.ic_lucide_wifi_off, "Wi-Fi", networkName()) {
-            openSettings(Settings.ACTION_WIFI_SETTINGS) }, LinearLayout.LayoutParams(-1, dp(c, 62f)))
-        val dnd = Prefs.bool(c, "dnd", false)
-        side.addView(tile(R.drawable.ic_lucide_moon, "Do Not Disturb", if (dnd) "On · no pop-ups" else "Off", active = dnd) {
-            Prefs.setBool(c, "dnd", !Prefs.bool(c, "dnd", false)); refocusAfterRebuild("Do Not Disturb")
-        }, LinearLayout.LayoutParams(-1, dp(c, 62f)).apply { topMargin = dp(c, 10f) })
-        block.addView(side, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 10f) })
-        panel.addView(block, LinearLayout.LayoutParams(-1, -2))
-        val second = LinearLayout(c)
-        second.addView(soundTile(), LinearLayout.LayoutParams(0, dp(c, 62f), 1f))
-        second.addView(tile(R.drawable.ic_lucide_clock, "Sleep Timer", SleepTimer.label()) {
-            SleepTimer.next(activity); refocusAfterRebuild("Sleep Timer")
-        }, LinearLayout.LayoutParams(0, dp(c, 62f), 1f).apply { marginStart = dp(c, 10f) })
-        panel.addView(second, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 10f) })
-        firstFocusTop = power
-
-        // ---- Top: status pills + settings ----
-        val top = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(pill(R.drawable.ic_lucide_sparkle, ProfileManager.getActiveProfile(c)) { open(Intent(c, SettingsActivity::class.java), inApp = true) },
-            LinearLayout.LayoutParams(-2, dp(c, 34f)))
-        top.addView(pill(if (online()) R.drawable.ic_lucide_wifi else R.drawable.ic_lucide_wifi_off, networkName()) { openSettings(Settings.ACTION_WIFI_SETTINGS) },
-            LinearLayout.LayoutParams(0, dp(c, 34f), 1f).apply { marginStart = dp(c, 8f) })
-        top.addView(round(R.drawable.ic_lucide_settings, "All TV settings") { openSettings(Settings.ACTION_SETTINGS) },
-            LinearLayout.LayoutParams(dp(c, 34f), dp(c, 34f)).apply { marginStart = dp(c, 8f) })
-        panel.addView(top, LinearLayout.LayoutParams(-1, dp(c, 34f)).apply { topMargin = dp(c, 14f) })
 
         // ---- Last app (like the media card) ----
         val recent = try {
             RecentAppsTracker.getRecent(c, AppListHelper.loadLaunchableTvApps(c), limit = 1).firstOrNull()
         } catch (e: Exception) { null }
-        if (recent != null) panel.addView(recentCard(recent.app), LinearLayout.LayoutParams(-1, dp(c, 78f)).apply { topMargin = dp(c, 14f) })
+        if (recent != null) panel.addView(recentCard(recent.app), LinearLayout.LayoutParams(-1, dp(c, 60f)).apply { topMargin = dp(c, 8f) })
 
         // ---- Tiles ----
         val tiles = mutableListOf<View>()
-        tiles += tile(R.drawable.ic_lucide_mountain, "Aerial", "Start now") {
-            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.AERIAL)
-        }
-        tiles += tile(R.drawable.ic_lucide_frame, "Ambient", "Picture frame") {
-            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.AMBIENT)
-        }
-        val cinema = Prefs.cinemaOn(c)
-        tiles += tile(R.drawable.ic_lucide_film, "Cinema", if (cinema) "On" else "Off", active = cinema) {
-            dialog.dismiss()
-            (activity as? MainActivity)?.let { CinemaMode.toggle(it) }
-        }
-        tiles += tile(R.drawable.ic_lucide_clock, "Sleep Clock", "Dark display") {
-            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.SLEEP)
-        }
-        tiles += tile(R.drawable.ic_lucide_image, "Wallpaper", "Next photo") {
-            host.nextWallpaper()
-            dialog.dismiss()
+        if (PhilipsLights.room(c) != null) {
+            val mode = LightsMode.mode(c)
+            tiles += tile(R.drawable.ic_lucide_bulb, "Lights", LightsMode.summary(c), active = mode != LightsMode.OFF) {
+                open(Intent(c, LightsActivity::class.java), inApp = true)
+            }
         }
         // Night mode: OK turns it on/off; Left/Right makes it lighter/darker (like the Sound tile).
         val night = host.isNightMode()
-        fun nightText() = if (host.isNightMode()) "${NightDim.level(c)}%  ·  ◀ ▶" else "Off  ·  ◀ ▶"
+        fun nightText() = if (host.isNightMode()) "${NightDim.level(c)}%  ·  ◀ ▶" else "Off"
         val nightTile = tile(if (night) R.drawable.ic_lucide_moon else R.drawable.ic_lucide_sun, "Night mode", nightText(), active = night) {
             host.setNightMode(!host.isNightMode())
             refocusAfterRebuild("Night mode")
@@ -197,14 +144,35 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             true
         }
         tiles += nightTile
-        if (PhilipsLights.room(c) != null) {
-            val mode = LightsMode.mode(c)
-            tiles += tile(R.drawable.ic_lucide_bulb, "Lights", LightsMode.summary(c), active = mode != LightsMode.OFF) {
-                open(Intent(c, LightsActivity::class.java), inApp = true)
-            }
+        val cinema = Prefs.cinemaOn(c)
+        tiles += tile(R.drawable.ic_lucide_film, "Cinema", if (cinema) "On" else "Off", active = cinema) {
+            dialog.dismiss()
+            (activity as? MainActivity)?.let { CinemaMode.toggle(it) }
+        }
+        tiles += tile(R.drawable.ic_lucide_clock, "Sleep Timer", SleepTimer.label()) {
+            SleepTimer.next(activity); refocusAfterRebuild("Sleep Timer")
+        }
+        tiles += soundTile()
+        tiles += tile(if (online()) R.drawable.ic_lucide_wifi else R.drawable.ic_lucide_wifi_off, "Wi-Fi", networkName()) { openSettings(Settings.ACTION_WIFI_SETTINGS) }
+        val dnd = Prefs.bool(c, "dnd", false)
+        tiles += tile(R.drawable.ic_lucide_moon, "Do Not Disturb", if (dnd) "On, no pop-ups" else "Off", active = dnd) {
+            Prefs.setBool(c, "dnd", !Prefs.bool(c, "dnd", false)); refocusAfterRebuild("Do Not Disturb")
         }
         tiles += tile(R.drawable.ic_lucide_sparkle, "Claude", "Ask anything") {
             open(Intent(c, ClaudeActivity::class.java), inApp = true)
+        }
+        tiles += tile(R.drawable.ic_lucide_image, "Wallpaper", "Next photo") {
+            host.nextWallpaper()
+            dialog.dismiss()
+        }
+        tiles += tile(R.drawable.ic_lucide_mountain, "Aerial", "Start now") {
+            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.AERIAL)
+        }
+        tiles += tile(R.drawable.ic_lucide_frame, "Ambient", "Picture frame") {
+            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.AMBIENT)
+        }
+        tiles += tile(R.drawable.ic_lucide_clock, "Sleep Clock", "Dark display") {
+            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.SLEEP)
         }
         for (light in host.lights()) {
             tiles += tile(R.drawable.ic_lucide_bulb, light.name, if (light.isOn) "On" else "Off", active = light.isOn) {
@@ -214,10 +182,10 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         for (pair in tiles.chunked(2)) {
             val row = LinearLayout(c)
             pair.forEachIndexed { i, t ->
-                row.addView(t, LinearLayout.LayoutParams(0, dp(c, 62f), 1f).apply { if (i == 1) marginStart = dp(c, 10f) })
+                row.addView(t, LinearLayout.LayoutParams(0, dp(c, 48f), 1f).apply { if (i == 1) marginStart = dp(c, 8f) })
             }
-            if (pair.size == 1) row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(c, 10f) })
-            panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 10f) })
+            if (pair.size == 1) row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(c, 8f) })
+            panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 8f) })
         }
 
         // ---- Round shortcuts ----
@@ -226,22 +194,32 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             Triple(R.drawable.ic_lucide_search, "Voice") { dialog.dismiss(); activity.startActivity(Intent(c, VoiceActivity::class.java)) },
             Triple(R.drawable.ic_lucide_grid, "Apps") { open(Intent(c, AllAppsActivity::class.java), inApp = true) },
             Triple(R.drawable.ic_lucide_sparkle, "Profiles") { open(Intent(c, WhoActivity::class.java), inApp = true) },
-            Triple(R.drawable.ic_lucide_monitor, "Display & sound") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) },
-            Triple(R.drawable.ic_lucide_settings, "Launcher settings") { open(Intent(c, SettingsActivity::class.java), inApp = true) },
+            Triple(R.drawable.ic_lucide_monitor, "Display & Sound") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) },
+            Triple(R.drawable.ic_lucide_tv, "All TV Settings") { openSettings(Settings.ACTION_SETTINGS) },
+            Triple(R.drawable.ic_lucide_settings, "Launcher Settings") { open(Intent(c, SettingsActivity::class.java), inApp = true) },
+            Triple(R.drawable.ic_lucide_power, "Power Off") {
+                dialog.dismiss()
+                HomeRedirectService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+                    ?: AmbientActivity.start(activity, AmbientActivity.SLEEP)
+                Unit
+            },
         )
+        // The line underneath: memory and storage, or the name of the round button you're on.
+        val caption = GlassUi.text(c, memoryLine(), 10.5f, R.font.inter_medium, 0x80FFFFFF.toInt()).apply { gravity = Gravity.CENTER }
         shortcuts.forEachIndexed { i, (icon, label, action) ->
-            buttons.addView(round(icon, label, action), LinearLayout.LayoutParams(dp(c, 46f), dp(c, 46f)).apply {
-                if (i > 0) marginStart = dp(c, 12f)
-            })
+            val b = round(icon, label, action)
+            b.setOnFocusChangeListener { v, has ->
+                Motion.spring(v, if (has) 1.08f else 1f)
+                caption.text = if (has) label else memoryLine()
+                caption.setTextColor(if (has) 0xE6FFFFFF.toInt() else 0x80FFFFFF.toInt())
+            }
+            buttons.addView(b, LinearLayout.LayoutParams(dp(c, 36f), dp(c, 36f)).apply { if (i > 0) marginStart = dp(c, 9f) })
         }
-        panel.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 18f) })
+        panel.addView(buttons, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 14f) })
 
-        // ---- Memory / storage ----
-        panel.addView(GlassUi.text(c, memoryLine(), 11f, R.font.inter_medium, 0x80FFFFFF.toInt()).apply {
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 14f) })
+        panel.addView(caption, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 9f) })
 
-        firstFocus = firstFocusTop ?: tiles.firstOrNull()
+        firstFocus = tiles.firstOrNull()
     }
 
     /** Rebuild (to show new on/off states) and keep focus on the same tile. */
@@ -261,15 +239,14 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
 
     private fun whoRow(people: List<String>): View {
         val active = ProfileManager.getActiveProfile(c)
-        val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
+        val row = LinearLayout(c).apply { clipChildren = false; clipToPadding = false }
         val strip = android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) }
         people.sortedByDescending { it == active }.forEachIndexed { i, name ->
+            val on = name == active
             val p = LinearLayout(c).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                background = GlassUi.rowBackground(c, 17f, if (name == active) 0x40FFFFFF else 0x14FFFFFF)
-                setPadding(dp(c, 5f), 0, dp(c, 14f), 0)
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                 isFocusable = true; isClickable = true
-                contentDescription = if (name == active) "$name, watching now" else "Switch to $name"
+                contentDescription = if (on) "$name, watching now" else "Switch to $name"
                 setOnClickListener {
                     if (name == ProfileManager.getActiveProfile(c)) return@setOnClickListener
                     Kids.guardLeave(activity, name) {
@@ -279,28 +256,27 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
                     }
                 }
             }
-            p.addView(ImageView(c).apply { setImageBitmap(Avatars.render(c, name, dp(c, 24f))) }, LinearLayout.LayoutParams(dp(c, 24f), dp(c, 24f)))
-            p.addView(GlassUi.rowText(c, name, 12f, R.font.inter_semibold, GlassUi.primaryText()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 8f) })
-            GlassUi.focusLift(p, 1.04f)
-            row.addView(p, LinearLayout.LayoutParams(-2, dp(c, 34f)).apply { if (i > 0) marginStart = dp(c, 8f) })
+            val face = ImageView(c).apply {
+                setImageBitmap(Avatars.render(c, name, dp(c, 44f)))
+                val pad = dp(c, 2.5f); setPadding(pad, pad, pad, pad)
+                alpha = if (on) 1f else 0.7f
+            }
+            val label = GlassUi.text(c, name, 10.5f, if (on) R.font.inter_semibold else R.font.inter_medium, if (on) -1 else 0x99FFFFFF.toInt()).apply {
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER
+            }
+            p.addView(face, LinearLayout.LayoutParams(dp(c, 43f), dp(c, 43f)))
+            p.addView(label, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 4f) })
+            p.setTag(R.id.focus_ring_target, face)
+            // The one you're on: bigger, with a white ring round the face.
+            p.setOnFocusChangeListener { _, has ->
+                Motion.spring(face, if (has) 1.1f else 1f)
+                face.alpha = if (has || on) 1f else 0.7f
+                face.background = if (has) GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0); setStroke(dp(c, 2f), -1) } else null
+                label.setTextColor(if (has || on) -1 else 0x99FFFFFF.toInt())
+            }
+            row.addView(p, LinearLayout.LayoutParams(dp(c, 70f), -1).apply { if (i > 0) marginStart = dp(c, 6f) })
         }
         return strip
-    }
-
-    /** The big square tvOS 26 tile (Power Off): round icon on top, name underneath. */
-    private fun bigTile(icon: Int, title: String, onClick: () -> Unit): View {
-        val t = LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = GlassUi.rowBackground(c, 22f, 0x1FFFFFFF)
-            isFocusable = true; isClickable = true
-            tag = title; contentDescription = title
-            setOnClickListener { onClick() }
-        }
-        t.addView(icon(icon, 34f), LinearLayout.LayoutParams(dp(c, 34f), dp(c, 34f)))
-        t.addView(GlassUi.rowText(c, title, 13f, R.font.inter_semibold, GlassUi.primaryText()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 12f) })
-        GlassUi.focusLift(t, 1.04f)
-        return t
     }
 
     /** Audio: where the sound goes and the volume; hold Left/Right to turn it down/up, OK for sound settings. */
@@ -329,7 +305,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GlassUi.rowBackground(c, 16f, if (active) 0x38FFFFFF else 0x1AFFFFFF)
-            setPadding(dp(c, 14f), 0, dp(c, 12f), 0)
+            setPadding(dp(c, 12f), 0, dp(c, 8f), 0)
             isFocusable = true
             isClickable = true
             tag = title
@@ -338,29 +314,12 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         }
         t.addView(icon(icon, 18f), LinearLayout.LayoutParams(dp(c, 18f), dp(c, 18f)))
         val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
-        text.addView(GlassUi.rowText(c, title, 13f, R.font.inter_semibold, GlassUi.primaryText()))
-        text.addView(GlassUi.rowText(c, subtitle, 11f, R.font.inter_regular, GlassUi.secondaryText()),
-            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 3f) })
+        text.addView(GlassUi.rowText(c, title, 12.5f, R.font.inter_semibold, GlassUi.primaryText()))
+        text.addView(GlassUi.rowText(c, subtitle, 10.5f, R.font.inter_regular, GlassUi.secondaryText()),
+            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 2f) })
         t.addView(text, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 11f) })
         GlassUi.focusLift(t, 1.03f)
         return t
-    }
-
-    private fun pill(icon: Int, label: String, onClick: () -> Unit): View {
-        val p = LinearLayout(c).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            background = GlassUi.rowBackground(c, 17f, 0x1AFFFFFF)
-            setPadding(dp(c, 12f), 0, dp(c, 14f), 0)
-            isFocusable = true
-            isClickable = true
-            contentDescription = label
-            setOnClickListener { onClick() }
-        }
-        p.addView(icon(icon, 14f), LinearLayout.LayoutParams(dp(c, 14f), dp(c, 14f)))
-        p.addView(GlassUi.rowText(c, label, 11.5f, R.font.inter_medium, GlassUi.primaryText()),
-            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 7f) })
-        GlassUi.focusLift(p, 1.04f)
-        return p
     }
 
     private fun round(icon: Int, label: String, onClick: () -> Unit): View {
@@ -390,7 +349,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         val card = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = GlassUi.rowBackground(c, 18f, 0x1AFFFFFF)
-            setPadding(dp(c, 10f), 0, dp(c, 14f), 0)
+            setPadding(dp(c, 8f), 0, dp(c, 14f), 0)
             isFocusable = true
             isClickable = true
             contentDescription = "Open ${app.label}"
@@ -409,10 +368,10 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             } catch (e: PackageManager.NameNotFoundException) { null }
             if (banner != null) setImageDrawable(banner) else setImageBitmap(TileRenderer.forApp(app, dp(c, 58f)))
         }
-        card.addView(thumb, LinearLayout.LayoutParams(dp(c, 103f), dp(c, 58f)))
+        card.addView(thumb, LinearLayout.LayoutParams(dp(c, 78f), dp(c, 44f)))
         val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
-        text.addView(GlassUi.rowText(c, "CONTINUE", 9.5f, R.font.inter_semibold, GlassUi.secondaryText()).apply { letterSpacing = 0.08f })
-        text.addView(GlassUi.rowText(c, app.label, 15f, R.font.inter_semibold, GlassUi.primaryText()),
+        text.addView(GlassUi.rowText(c, "Continue", 10.5f, R.font.inter_medium, GlassUi.secondaryText()))
+        text.addView(GlassUi.rowText(c, app.label, 13.5f, R.font.inter_semibold, GlassUi.primaryText()),
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) })
         card.addView(text, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 12f) })
         GlassUi.focusLift(card, 1.02f)

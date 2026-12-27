@@ -202,7 +202,7 @@ class LiveGuideActivity : Activity() {
         cats[id] = name
         val v = categoryView(id, name)
         catViews[id] = v
-        catList.addView(v, LinearLayout.LayoutParams(-1, dp(this, 34f)).apply { bottomMargin = dp(this@LiveGuideActivity, 1f) })
+        catList.addView(v, LinearLayout.LayoutParams(-1, dp(this, 31f)).apply { bottomMargin = dp(this@LiveGuideActivity, 1f) })
     }
 
     /** The main list (Favourites, All channels, HD, +1 ... International, Others) or, under "Others", everything else. */
@@ -222,7 +222,7 @@ class LiveGuideActivity : Activity() {
         }
     }
 
-    private fun categoryView(id: String, name: String) = GlassUi.text(this, name, 14f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply {
+    private fun categoryView(id: String, name: String) = GlassUi.text(this, name, 13f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(context, 12f), 0, dp(context, 8f), 0)
         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
@@ -237,7 +237,8 @@ class LiveGuideActivity : Activity() {
         }
         setOnFocusChangeListener { v, has ->
             Motion.spring(v, if (has) 1.04f else 1f)
-            v.background = if (has) GlassUi.panel(context, 10f, 0x55) else if (id == current) GlassUi.panel(context, 10f, 0x24) else null
+            v.background = if (has) GlassUi.rowBackground(context, 15f) else if (id == current) GlassUi.chosen(context, 15f) else null
+            (v as TextView).setTextColor(if (has) GlassUi.INK else if (id == current) GlassUi.WHITE else 0xCCFFFFFF.toInt())
             if (has && id != "_others" && id != "_back") selectCategory(id, focusGrid = false)
         }
         setOnKeyListener { _, k, e ->
@@ -250,7 +251,7 @@ class LiveGuideActivity : Activity() {
     private fun selectCategory(id: String, focusGrid: Boolean) {
         if (id == current) { if (focusGrid) (if (id == "_rec") recList.getChildAt(0) else epg)?.requestFocus(); return }
         current = id
-        catViews.forEach { (k, v) -> if (!v.isFocused) v.background = if (k == id) GlassUi.panel(this, 10f, 0x24) else null }
+        catViews.forEach { (k, v) -> if (!v.isFocused) { v.background = if (k == id) GlassUi.chosen(this, 15f) else null; (v as? TextView)?.setTextColor(if (k == id) GlassUi.WHITE else 0xCCFFFFFF.toInt()) } }
         if (id == "_rec") { showRecordings(focusGrid); return }
         recScroll.visibility = View.GONE; epg.visibility = View.VISIBLE
         val app = applicationContext

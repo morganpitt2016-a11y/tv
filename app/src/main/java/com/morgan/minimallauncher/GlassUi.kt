@@ -84,41 +84,34 @@ object GlassUi {
     }
 
     /**
-     * tvOS 26 "Liquid Glass": a frosted fill, a specular rim that catches the light along the top and fades
-     * down the sides, and a soft sheen across the top - drawn in one pass, so it stays smooth on TV hardware.
+     * Dark glass, like Apple TV's: see-through, a shade lighter at the top, one fine line of light round the edge, drawn in
+     * one pass so it stays smooth on TV hardware. [fillAlpha]: how solid (more over moving pictures, less over a still one).
      */
     fun panel(c: Context, radiusDp: Float, fillAlpha: Int = 0x24): Drawable =
         // Reduce Transparency: solid dark panels instead of see-through glass (easier to read over busy pictures).
         if (solidPanels(c)) GradientDrawable().apply {
             cornerRadius = dp(c, radiusDp).toFloat(); setColor(0xF2242428.toInt()); setStroke(dp(c, 1f), 0x40FFFFFF)
-        } else LiquidGlass(dp(c, radiusDp).toFloat(), fillAlpha, dp(c, 1f).toFloat() * 1.2f)
+        } else LiquidGlass(dp(c, radiusDp).toFloat(), fillAlpha, maxOf(1f, 0.75f * c.resources.displayMetrics.density))
 
     class LiquidGlass(private val r: Float, private val fillAlpha: Int, private val rim: Float) : Drawable() {
         private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val edge = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE }
-        private val sheen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val box = android.graphics.RectF()
         private var alphaMul = 255
 
         override fun onBoundsChange(b: android.graphics.Rect) {
-            val h = b.height().toFloat().coerceAtLeast(1f)
-            val top = (minOf(255, fillAlpha + 0x14) shl 24) or 0xFFFFFF
-            val bottom = (fillAlpha shl 24) or 0xFFFFFF
-            fill.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), top, bottom, Shader.TileMode.CLAMP)
+            val solid = glassAlpha(fillAlpha) shl 24
+            fill.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), solid or 0x2B2C31, solid or 0x1A1A1E, Shader.TileMode.CLAMP)
             edge.strokeWidth = rim
-            edge.shader = android.graphics.LinearGradient(b.left.toFloat(), b.top.toFloat(), b.left + b.width() * 0.35f, b.bottom.toFloat(),
-                intArrayOf(0x8CFFFFFF.toInt(), 0x33FFFFFF, 0x14FFFFFF), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-            val sh = minOf(h * 0.5f, maxOf(r * 1.6f, h * 0.18f))
-            sheen.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.top + sh, 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+            edge.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), 0x38FFFFFF, 0x17FFFFFF, Shader.TileMode.CLAMP)
         }
 
         override fun draw(canvas: android.graphics.Canvas) {
             val b = bounds
             box.set(b.left + rim / 2, b.top + rim / 2, b.right - rim / 2, b.bottom - rim / 2)
-            listOf(fill, sheen, edge).forEach { it.alpha = alphaMul }
+            fill.alpha = alphaMul; edge.alpha = alphaMul
             canvas.drawRoundRect(box, r, r, fill)
-            canvas.drawRoundRect(box, r, r, sheen)
-            canvas.drawRoundRect(box, r, r, edge)
+            if (r > 0f) canvas.drawRoundRect(box, r, r, edge)
         }
 
         override fun getOutline(outline: android.graphics.Outline) { outline.setRoundRect(bounds, r) }
@@ -126,6 +119,12 @@ object GlassUi {
         override fun setColorFilter(cf: android.graphics.ColorFilter?) { fill.colorFilter = cf; invalidateSelf() }
         @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
+
+    /** How solid the dark glass is for a panel asked for at [fillAlpha]. */
+    internal fun glassAlpha(fillAlpha: Int) = (0x70 + fillAlpha * 6 / 5).coerceIn(0x70, 0xEB)
+
+    /** The thing that's chosen in a list, when the highlight is somewhere else: a soft lighter patch. */
+    fun chosen(c: Context, radiusDp: Float): Drawable = GradientDrawable().apply { cornerRadius = dp(c, radiusDp).toFloat(); setColor(0x2BFFFFFF) }
 
     /** The dark glass of pop-ups and menus: nearly solid, a shade lighter at the top, one fine line of light round the edge. */
     fun sheet(c: Context, radiusDp: Float): Drawable = android.graphics.drawable.LayerDrawable(arrayOf(

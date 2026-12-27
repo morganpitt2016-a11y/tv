@@ -109,8 +109,7 @@ object Coach {
         val tv = TourView(c)
         val card = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = android.graphics.drawable.LayerDrawable(arrayOf(
-                android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(c, 22f).toFloat(); setColor(0xE61C1C1F.toInt()) }, GlassUi.panel(c, 22f, 0x24)))
+            background = GlassUi.sheet(c, 22f)
             setPadding(dp(c, 24f), dp(c, 20f), dp(c, 24f), dp(c, 18f))
         }
         card.addView(GlassUi.text(c, "LEARNING MODE  ·  ${i + 1} OF ${steps.size}", 10.5f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply { letterSpacing = 0.1f })

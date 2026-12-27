@@ -204,8 +204,7 @@ internal fun WatchActivity.showFinding(t: WatchCatalog.Title): () -> Unit {
     val card = LinearLayout(c).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = android.graphics.drawable.LayerDrawable(arrayOf(
-            GradientDrawable().apply { cornerRadius = dp(c, 24f).toFloat(); setColor(0xE61C1C1F.toInt()) }, GlassUi.panel(c, 24f, 0x20)))
+        background = GlassUi.sheet(c, 24f)
         setPadding(dp(c, 22f), dp(c, 22f), dp(c, 30f), dp(c, 22f))
     }
     val poster = ImageView(c).apply {
