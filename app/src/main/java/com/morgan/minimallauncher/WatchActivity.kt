@@ -398,6 +398,10 @@ class WatchActivity : AppCompatActivity() {
         // another row when the remote repeated faster than the row could lay out its next cards).
         if (event.action == KeyEvent.ACTION_DOWN && rail == null && (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT)) {
             val f = currentFocus
+            // A film's page: Left on its first button and Right on its last stop there (they used to drop into the posters below).
+            val line = f?.parent as? LinearLayout
+            if (detail != null && line?.orientation == LinearLayout.HORIZONTAL && android.view.FocusFinder.getInstance().findNextFocus(line, f,
+                    if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) View.FOCUS_RIGHT else View.FOCUS_LEFT) == null) return true
             val rv = f?.parent as? RecyclerView
             if (f != null && rv != null) {
                 val dir = if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) View.FOCUS_RIGHT else View.FOCUS_LEFT
