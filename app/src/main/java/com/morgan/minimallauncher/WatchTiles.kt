@@ -69,7 +69,9 @@ internal object TileArt {
             if (v.want != key) return@execute                       // scrolled away before its turn
             val bmp = cache.get(key) ?: try { paint(c, film, raised) } catch (e: Throwable) { null }
             if (bmp != null) cache.put(key, bmp)
-            main.post { if (v.want == key) v.show(bmp, true) }
+            // Its picture wouldn't load: its name instead of an empty card (not kept, so the picture is tried again next time).
+            val show = bmp ?: try { nameOnly(c, film.name, c.resources.displayMetrics.density * GROW) } catch (e: Throwable) { null }
+            main.post { if (v.want == key) v.show(show, true) }
         }
     }
 
@@ -79,7 +81,7 @@ internal object TileArt {
         val small = film.wide?.replace("/s1440", "/s640")
         val wide = listOfNotNull(HeroArt.artUrl(film.imdb, small = true), small, film.wide).distinct().firstNotNullOfOrNull { open(c, it, w) }
         val tall = if (wide == null) film.tall?.let { open(c, it, h) } else null
-        val source = wide ?: tall ?: return if (film.wide == null && film.tall == null) nameOnly(c, film.name, w, h, d) else null
+        val source = wide ?: tall ?: return if (film.wide == null && film.tall == null) nameOnly(c, film.name, d) else null
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val r = ROUND * d
@@ -92,12 +94,16 @@ internal object TileArt {
             canvas.drawColor(0x73000000)
             val pw = h * source.width / source.height.toFloat()
             // Its left edge melts into the soft copy: no line down the middle of the card.
-            val at = RectF(w - pw, 0f, w.toFloat(), h.toFloat())
+            // (When the name is written underneath anyway, it sits in the middle and melts on both sides.)
+            val middle = film.quiet
+            val left = if (middle) (w - pw) / 2f else w - pw
+            val at = RectF(left, 0f, left + pw, h.toFloat())
             val layer = canvas.saveLayer(at, null)
             canvas.drawBitmap(source, null, at, Paint(Paint.FILTER_BITMAP_FLAG))
             canvas.drawRect(at, Paint(Paint.DITHER_FLAG).apply {
                 xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
-                shader = LinearGradient(at.left, 0f, at.left + pw * 0.42f, 0f, 0, 0xFF000000.toInt(), Shader.TileMode.CLAMP)
+                shader = if (middle) LinearGradient(at.left, 0f, at.right, 0f, intArrayOf(0, 0xFF000000.toInt(), 0xFF000000.toInt(), 0), floatArrayOf(0f, 0.2f, 0.8f, 1f), Shader.TileMode.CLAMP)
+                    else LinearGradient(at.left, 0f, at.left + pw * 0.42f, 0f, 0, 0xFF000000.toInt(), Shader.TileMode.CLAMP)
             })
             canvas.restoreToCount(layer)
         } else fill(canvas, source, w, h, 0.35f)
@@ -110,7 +116,7 @@ internal object TileArt {
         if (logo != null) {
             canvas.drawBitmap(logo, side, base - logo.height, Paint(Paint.FILTER_BITMAP_FLAG))
             logo.recycle()
-        } else if (poster || !film.quiet) {
+        } else if (!film.quiet) {
             val room = if (poster) w - h * 0.67f - side * 2 else w * 0.78f
             val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = -1; textSize = 12.5f * d; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.01f
@@ -125,7 +131,8 @@ internal object TileArt {
     }
 
     /** No picture anywhere: its name on a quiet dark card. */
-    private fun nameOnly(c: Context, name: String, w: Int, h: Int, d: Float): Bitmap {
+    private fun nameOnly(c: Context, name: String, d: Float): Bitmap {
+        val w = Math.round(W * d); val h = Math.round(H * d)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out); val r = ROUND * d
         canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
@@ -206,8 +213,8 @@ internal class TileView(c: Context, private val round: Float = TileArt.ROUND) : 
     /** The highlight arrives or leaves: it lifts off the page with a shadow, like an Apple TV tile. */
     fun lift(has: Boolean, grow: Float) {
         on = has
-        clipToOutline = has                       // the light that sweeps across keeps to the rounded corners
-        Motion.float(this, has, grow, 12f)
+        clipToOutline = has && Motion.off and 1 == 0                       // the light that sweeps across keeps to the rounded corners
+        Motion.float(this, has, grow, 12f, round * d)
         invalidate()
     }
 

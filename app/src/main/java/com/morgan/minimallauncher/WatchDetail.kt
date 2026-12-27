@@ -148,7 +148,8 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
             d.cast.takeIf { it.isNotEmpty() }?.let { "Starring " + it.joinToString(", ") },
             d.directors.takeIf { it.isNotEmpty() }?.let { "Directed by " + it.joinToString(", ") },
         ).joinToString("\n")      // each on its own line (joined with a dot, a wrap left a stray "·" at a line start)
-        d.trailer?.let { id ->
+        WatchCatalog.trailer(this, t, d) { id ->
+            if (id == null || detail !== page) return@trailer
             trailerButton.visibility = View.VISIBLE
             trailerButton.setOnClickListener { WatchCatalog.playTrailer(this, id) }
         }

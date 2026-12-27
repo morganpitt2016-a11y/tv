@@ -534,6 +534,34 @@ object WatchCatalog {
         GlassUi.toast(activity, "Install ${p.displayName} from the Google Play Store")
     }
 
+    /**
+     * The trailer for a title: JustWatch's, or (it stopped listing them in December 2026) the one Cinemeta knows for its
+     * IMDb number. Main-thread callback, null when there isn't one.
+     */
+    fun trailer(c: Context, t: Title, d: Detail?, done: (String?) -> Unit) {
+        val imdb = t.imdbId
+        if (d?.trailer != null || imdb == null) return done(d?.trailer)
+        val app = c.applicationContext
+        Thread {
+            val id = try {
+                val kind = if (t.type == "SHOW") "series" else "movie"
+                val meta = cached(app, "tr_$imdb", 7 * 24 * 3600_000L) {
+                    val m = JSONObject(Net.get("https://v3-cinemeta.strem.io/meta/$kind/$imdb.json")).getJSONObject("meta")
+                    JSONObject().put("trailers", m.optJSONArray("trailers") ?: JSONArray())       // the rest of it is big
+                }
+                trailerIn(meta.optJSONArray("trailers"))
+            } catch (e: Exception) { null }
+            main.post { done(id) }
+        }.start()
+    }
+
+    /** The first proper trailer in Cinemeta's list. */
+    internal fun trailerIn(list: JSONArray?): String? {
+        val all = (0 until (list?.length() ?: 0)).mapNotNull { list!!.optJSONObject(it) }
+        return (all.firstOrNull { it.optString("type") == "Trailer" } ?: all.firstOrNull())?.optString("source")
+            ?.takeIf { Regex("[A-Za-z0-9_-]{11}").matches(it) }
+    }
+
     /** Plays a YouTube trailer in the YouTube app. */
     fun playTrailer(activity: android.app.Activity, youtubeId: String) {
         val uri = Uri.parse("https://www.youtube.com/watch?v=$youtubeId")

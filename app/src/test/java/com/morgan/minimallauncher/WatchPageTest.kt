@@ -50,4 +50,12 @@ class WatchPageTest {
         val red = duskPixel(0xFFC02020.toInt())
         assertTrue((red shr 16 and 255) > (red and 255))          // it keeps the film's colour
     }
+
+    @Test fun trailerIsTheProperOneAndOnlyARealYouTubeId() {
+        fun list(json: String) = org.json.JSONArray(json)
+        assertEquals("amE57OniG9Y", WatchCatalog.trailerIn(list("""[{"source":"aaaaaaaaaaa","type":"Clip"},{"source":"amE57OniG9Y","type":"Trailer"}]""")))
+        assertEquals("aaaaaaaaaaa", WatchCatalog.trailerIn(list("""[{"source":"aaaaaaaaaaa","type":"Clip"}]""")))
+        assertEquals(null, WatchCatalog.trailerIn(list("""[{"source":"\" onload=x","type":"Trailer"}]""")))
+        assertEquals(null, WatchCatalog.trailerIn(null))
+    }
 }

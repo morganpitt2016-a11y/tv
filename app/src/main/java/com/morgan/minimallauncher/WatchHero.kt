@@ -82,32 +82,34 @@ internal fun WatchActivity.queueTrailer(t: WatchCatalog.Title?) {
     if (t != null && Prefs.bool(this, "hero_trailers", true) && !Kids.isOn(this) && !Device.lite(this)) handler.postDelayed(trailerJob, 3000)
 }
 
-    internal fun WatchActivity.startTrailer() {
-        val t = trailerTitle ?: return
-        if (detail != null || isFinishing || t.id.startsWith("dodgy:")) return
-        WatchCatalog.detail(this, t) { d ->
-            val id = d?.trailer ?: return@detail
-            if (trailerTitle?.id != t.id || detail != null || isFinishing) return@detail
-            trailerFor = t.id
-            val w = trailerView ?: android.webkit.WebView(this).apply {
-                isFocusable = false; isFocusableInTouchMode = false
-                setBackgroundColor(0xFF000000.toInt())
-                settings.javaScriptEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.domStorageEnabled = true
-                trailerView = this
-                trailerHost.addView(this, FrameLayout.LayoutParams(-1, -1))
-            }
-            val html = """<html><body style="margin:0;background:#000;overflow:hidden">
-                <iframe width="100%" height="100%" frameborder="0" allow="autoplay; encrypted-media"
-                src="https://www.youtube-nocookie.com/embed/$id?autoplay=1&mute=1&controls=0&rel=0&iv_load_policy=3&modestbranding=1&disablekb=1&fs=0&playsinline=1&start=8&loop=1&playlist=$id"></iframe>
-                </body></html>"""
-            w.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
-            // Fade in once the video has had a moment to start, so there's no black flash.
-            trailerHost.animate().cancel()
-            trailerHost.animate().alpha(1f).setStartDelay(1800).setDuration(900).start()
-        }
+internal fun WatchActivity.startTrailer() {
+    val t = trailerTitle ?: return
+    if (detail != null || isFinishing || t.id.startsWith("dodgy:")) return
+    WatchCatalog.detail(this, t) { d ->
+        WatchCatalog.trailer(this, t, d) { id -> if (id != null && trailerTitle?.id == t.id && detail == null && !heroCollapsed && popMenu == null && !isFinishing) showTrailer(t, id) }
     }
+}
+
+private fun WatchActivity.showTrailer(t: WatchCatalog.Title, id: String) {
+    trailerFor = t.id
+    val w = trailerView ?: android.webkit.WebView(this).apply {
+        isFocusable = false; isFocusableInTouchMode = false
+        setBackgroundColor(0xFF000000.toInt())
+        settings.javaScriptEnabled = true
+        settings.mediaPlaybackRequiresUserGesture = false
+        settings.domStorageEnabled = true
+        trailerView = this
+        trailerHost.addView(this, FrameLayout.LayoutParams(-1, -1))
+    }
+        val html = """<html><body style="margin:0;background:#000;overflow:hidden">
+            <iframe width="100%" height="100%" frameborder="0" allow="autoplay; encrypted-media"
+            src="https://www.youtube-nocookie.com/embed/$id?autoplay=1&mute=1&controls=0&rel=0&iv_load_policy=3&modestbranding=1&disablekb=1&fs=0&playsinline=1&start=8&loop=1&playlist=$id"></iframe>
+            </body></html>"""
+    w.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "utf-8", null)
+    // Fade in once the video has had a moment to start, so there's no black flash.
+    trailerHost.animate().cancel()
+    trailerHost.animate().alpha(1f).setStartDelay(1800).setDuration(900).start()
+}
 
 internal fun WatchActivity.stopTrailer() {
     handler.removeCallbacks(trailerJob)

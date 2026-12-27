@@ -49,12 +49,13 @@ object Motion {
      * The home screen's app tiles and cards (solid pictures, so a real shadow is safe under them): the one you're on
      * grows and floats above its neighbours, with no outline.
      */
-    fun float(v: View, focused: Boolean, scale: Float, liftDp: Float = 18f) {
+    @Volatile var off = 0          // TEMPORARY: which effects to leave out, for measuring
+    fun float(v: View, focused: Boolean, scale: Float, liftDp: Float = 18f, round: Float = 0f) {
         if (android.os.Build.VERSION.SDK_INT >= 28) { v.outlineSpotShadowColor = 0xFF000000.toInt(); v.outlineAmbientShadowColor = 0xFF000000.toInt() }
         spring(v, if (focused) scale else 1f)
-        springs[v]?.z?.animateToFinalPosition(if (focused) liftDp * v.resources.displayMetrics.density else 0f)
-        tilt(v, focused)
-        if (focused) gleam(v)
+        springs[v]?.z?.animateToFinalPosition(if (focused && off and 4 == 0) liftDp * v.resources.displayMetrics.density else 0f)
+        if (off and 2 == 0) tilt(v, focused)
+        if (focused && off and 8 == 0) gleam(v, round)
     }
 
     /** Lift [v] when focused: a small grow and a soft shadow; settle back when not. */
@@ -110,10 +111,10 @@ object Motion {
     }
 
     /** A soft diagonal light that sweeps across a focused card once, in the direction you moved. */
-    fun gleam(v: View) {
+    fun gleam(v: View, round: Float = 0f) {
         if (v.width <= 0 || v.height <= 0) return
         // Laid over the card, not put in its foreground: that's where the highlight ring lives, and this was wiping it out.
-        val g = Gleam().apply { setBounds(0, 0, v.width, v.height) }
+        val g = Gleam(round).apply { setBounds(0, 0, v.width, v.height) }
         v.overlay.add(g)
         val back = dir().first < 0f || dir().second < 0f
         android.animation.ValueAnimator.ofFloat(if (back) 1.4f else -0.4f, if (back) -0.4f else 1.4f).apply {
@@ -126,7 +127,7 @@ object Motion {
         }
     }
 
-    class Gleam : android.graphics.drawable.Drawable() {
+    class Gleam(private val round: Float = 0f) : android.graphics.drawable.Drawable() {
         var t = -1f
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val slide = android.graphics.Matrix()
@@ -142,7 +143,7 @@ object Motion {
             val w = b.width().toFloat(); val h = b.height().toFloat()
             val x = b.left + t * (w + h) - h
             slide.setTranslate(x, b.top.toFloat()); paint.shader.setLocalMatrix(slide)
-            canvas.drawRect(b, paint)
+            if (round > 0f) canvas.drawRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), round, round, paint) else canvas.drawRect(b, paint)
         }
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
