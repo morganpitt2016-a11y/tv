@@ -49,13 +49,12 @@ object Motion {
      * The home screen's app tiles and cards (solid pictures, so a real shadow is safe under them): the one you're on
      * grows and floats above its neighbours, with no outline.
      */
-    @Volatile var off = 0          // TEMPORARY: which effects to leave out, for measuring
     fun float(v: View, focused: Boolean, scale: Float, liftDp: Float = 18f, round: Float = 0f) {
         if (android.os.Build.VERSION.SDK_INT >= 28) { v.outlineSpotShadowColor = 0xFF000000.toInt(); v.outlineAmbientShadowColor = 0xFF000000.toInt() }
         spring(v, if (focused) scale else 1f)
-        springs[v]?.z?.animateToFinalPosition(if (focused && off and 4 == 0) liftDp * v.resources.displayMetrics.density else 0f)
-        if (off and 2 == 0) tilt(v, focused)
-        if (focused && off and 8 == 0) gleam(v, round)
+        springs[v]?.z?.animateToFinalPosition(if (focused) liftDp * v.resources.displayMetrics.density else 0f)
+        tilt(v, focused)
+        if (focused) gleam(v, round)
     }
 
     /** Lift [v] when focused: a small grow and a soft shadow; settle back when not. */

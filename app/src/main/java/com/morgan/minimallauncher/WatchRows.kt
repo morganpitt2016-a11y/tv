@@ -207,7 +207,8 @@ internal fun WatchActivity.resumeOptions(item: ResumeStore.Item) {
             if (item.durSec > 0 && item.posSec > 0) item.posSec / item.durSec.toFloat() else -1f)
         d.message((if (item.kind == "episode") "Season ${item.season}, Episode ${item.episode}  ·  " else "") + if (item.posSec > 0) GlassDialog.soFar(item.posSec, item.durSec) else "Not started")
     }
-    if (item.kind != "live" && item.posSec > 0) d.button("Start from Beginning", GlassDialog.Style.BOLD) {
+    if (item.kind != "live" && item.posSec > 0) d.button("Resume", GlassDialog.Style.BOLD) { openResume(item) }
+    if (item.kind != "live" && item.posSec > 0) d.button("Start from Beginning") {
         Prefs.setInt(this, WatchHistory.posKey(this, item.url), 0)
         openResume(item.copy(posSec = 0))
     }

@@ -349,7 +349,6 @@ class WatchActivity : AppCompatActivity() {
             }
             return true
         }
-        if (event.action == KeyEvent.ACTION_DOWN) Motion.off = android.provider.Settings.Global.getInt(contentResolver, "mtv_fx", 0)   // TEMPORARY
         if (event.action == KeyEvent.ACTION_DOWN) { armSaver(); lastKeyAt = android.os.SystemClock.uptimeMillis() }
         if (Coach.onKey(this, event) { coachTarget(it) }) return true
         rail?.let {

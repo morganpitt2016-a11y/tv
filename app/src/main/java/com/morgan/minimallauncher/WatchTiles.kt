@@ -213,7 +213,7 @@ internal class TileView(c: Context, private val round: Float = TileArt.ROUND) : 
     /** The highlight arrives or leaves: it lifts off the page with a shadow, like an Apple TV tile. */
     fun lift(has: Boolean, grow: Float) {
         on = has
-        clipToOutline = has && Motion.off and 1 == 0                       // the light that sweeps across keeps to the rounded corners
+        clipToOutline = has                       // the light that sweeps across keeps to the rounded corners
         Motion.float(this, has, grow, 12f, round * d)
         invalidate()
     }

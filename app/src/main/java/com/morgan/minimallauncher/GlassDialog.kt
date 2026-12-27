@@ -90,6 +90,7 @@ class GlassDialog(private val context: Context) {
             clipChildren = false; clipToPadding = false          // the button you're on may grow past its place
         }
         root.addView(panel, FrameLayout.LayoutParams(width, -2, Gravity.CENTER))
+        if (film != null) panel.foreground = GlassUi.edge(c, ROUND)
         film?.let { panel.addView(header(it, width), LinearLayout.LayoutParams(-1, dp(c, PICTURE))) }
         val card = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL

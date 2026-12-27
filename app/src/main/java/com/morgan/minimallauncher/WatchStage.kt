@@ -276,7 +276,7 @@ internal fun WatchActivity.layoutPage(ms: Long = 380) {
     searchBar?.let { put(it, page && !low && searching, x, 0f, ms) }
     put(scroll, page, x, rest, ms)
     // Behind it all: the picture, its dark soft copy (or a plain dimming on the other pages) and the shading for words.
-    val soft = page && low && onStage && stage.film != null && Motion.off and 16 == 0
+    val soft = page && low && onStage && stage.film != null
     heroLayer.visibility = View.VISIBLE
     deep.visibility = View.VISIBLE
     deep.animate().alpha(if (soft) 1f else 0f).setDuration(ms).withEndAction {

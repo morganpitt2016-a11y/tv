@@ -128,12 +128,13 @@ object GlassUi {
     }
 
     /** The dark glass of pop-ups and menus: nearly solid, a shade lighter at the top, one fine line of light round the edge. */
-    fun sheet(c: Context, radiusDp: Float): Drawable {
-        val r = dp(c, radiusDp).toFloat()
-        return android.graphics.drawable.LayerDrawable(arrayOf(
-            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF229292D.toInt(), 0xF2161618.toInt())).apply { cornerRadius = r },
-            GradientDrawable().apply { cornerRadius = r; setColor(0); setStroke(maxOf(1, dp(c, 0.75f)), 0x2BFFFFFF) }))
-    }
+    fun sheet(c: Context, radiusDp: Float): Drawable = android.graphics.drawable.LayerDrawable(arrayOf(
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xF229292D.toInt(), 0xF2161618.toInt())).apply { cornerRadius = dp(c, radiusDp).toFloat() },
+        edge(c, radiusDp)))
+
+    /** Just the line of light, to go over a picture that fills the top of a [sheet]. */
+    fun edge(c: Context, radiusDp: Float): Drawable =
+        GradientDrawable().apply { cornerRadius = dp(c, radiusDp).toFloat(); setColor(0); setStroke(maxOf(1, dp(c, 0.75f)), 0x2BFFFFFF) }
 
     /** Row background: invisible normally, solid white when focused (tvOS style). */
     fun rowBackground(c: Context, radiusDp: Float = 14f, idleColor: Int = 0x00FFFFFF): Drawable {
