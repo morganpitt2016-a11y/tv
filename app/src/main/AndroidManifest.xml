@@ -109,6 +109,14 @@
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
+            android:name=".XboxActivity"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.MinimalLauncher" />
+
+        <activity
             android:name=".ProfileStyleActivity"
             android:exported="false"
             android:screenOrientation="landscape"

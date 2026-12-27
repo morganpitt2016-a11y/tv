@@ -108,6 +108,9 @@ class SettingsActivity : AppCompatActivity() {
             dockRow = row("Dock Apps") { showDockAppsPicker() }
             vrow("Arrange Dock", { "" }, chevron = true) { arrangeDock() }
             vrow("Favourites", { ProfileManager.getFavourites(this).size.let { if (it == 0) "None" else "$it" } }) { pickFavourites() }
+            if (Xbox.known(this)) vrow("Xbox on Home", { onOff(Prefs.bool(this, Xbox.SHOW, true)) }) {
+                Prefs.setBool(this, Xbox.SHOW, !Prefs.bool(this, Xbox.SHOW, true)); AppListHelper.invalidate(); refreshValues()
+            }
             vrow("Wallpaper", { WallpaperLibrary.describe(this) }) { pickWallpaper() }
         }
         footnote("Each person has their own dock, favourites, wallpaper, watch history and recommendations. Tip: hold OK on any app to favourite it or move it in the dock.")

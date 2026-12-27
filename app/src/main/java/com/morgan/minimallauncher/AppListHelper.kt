@@ -70,5 +70,6 @@ object AppListHelper {
             }
             .filter { it.launchIntent != null }
             .sortedBy { it.label.lowercase() }
+            .let { apps -> if (Xbox.here(context)) listOf(Xbox.entry(context)) + apps else apps }
     }
 }

@@ -233,8 +233,15 @@ class MainActivity : AppCompatActivity() {
         row.getChildAt(row.childCount - 1)?.let { if (it.id == View.NO_ID) it.id = View.generateViewId(); it.nextFocusRightId = it.id }
     }
 
+    private var xboxLookedAt = 0L
+
     override fun onResume() {
         super.onResume()
+        // An Xbox on this network gets its own tile (looked for now and then, once the screen has settled).
+        if (android.os.SystemClock.elapsedRealtime().let { xboxLookedAt == 0L || it - xboxLookedAt > 10 * 60_000L }) {
+            xboxLookedAt = android.os.SystemClock.elapsedRealtime()
+            handler.postDelayed({ Xbox.look(this) { if (!isDestroyed) refreshAll() } }, 4_000)
+        }
         window.decorView.post { LaunchTransition.close(this) }       // the tile you opened shrinks back into place
         // First launch: set up the account. Start-up / waking the TV: "Who's watching?"
         // Not straight after an update: the launcher restarting isn't someone new sitting down.
