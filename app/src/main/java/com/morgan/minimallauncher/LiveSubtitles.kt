@@ -16,7 +16,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
-import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
@@ -56,7 +56,8 @@ class LiveSubtitles(
             val m = SubtitleModel.current(c) ?: throw java.io.IOException("no speech model")
             val d = SubtitleModel.dir(c, m)
             val model = when (m) {
-                SubtitleModel.Model.PARAKEET -> OfflineModelConfig(nemo = OfflineNemoEncDecCtcModelConfig(model = File(d, "model.int8.onnx").path))
+                SubtitleModel.Model.PARAKEET -> OfflineModelConfig(modelType = "nemo_transducer", transducer = OfflineTransducerModelConfig(
+                    encoder = File(d, "encoder.int8.onnx").path, decoder = File(d, "decoder.int8.onnx").path, joiner = File(d, "joiner.int8.onnx").path))
                 SubtitleModel.Model.MOONSHINE -> OfflineModelConfig(moonshine = OfflineMoonshineModelConfig(
                     encoder = File(d, "encoder_model.ort").path, mergedDecoder = File(d, "decoder_model_merged.ort").path))
             }

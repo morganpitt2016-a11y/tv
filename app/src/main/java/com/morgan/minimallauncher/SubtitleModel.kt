@@ -11,16 +11,17 @@ import java.security.MessageDigest
 
 /**
  * The speech model for Morgan's Subtitles, from sherpa-onnx's official releases:
- *  - Parakeet TDT-CTC 110M (English) by NVIDIA NeMo and Suno.ai, CC-BY-4.0. About half the mistakes of the one before it
- *    once there's sound behind the voices (measured with tools/subs-test on the test/subtitle-accuracy branch).
+ *  - Parakeet TDT-CTC 110M (English) by NVIDIA NeMo and Suno.ai, CC-BY-4.0, its transducer half: the CTC half stutters on
+ *    film sound ("enginine", "inin"). Fewer wrong words than the one before it (measured on real films, tools/subs-test
+ *    on the test/subtitle-accuracy branch).
  *  - Moonshine Base (English, MIT licence): the one before, used until Parakeet has arrived, or if it's too slow here.
  * Downloaded once (about 100 MB) the first time it's needed, checked against its published SHA-256 fingerprint while it
  * downloads, and thrown away if it doesn't match - nothing unchecked is ever used.
  */
 object SubtitleModel {
     enum class Model(val folder: String, val sha256: String, val files: Set<String>) {
-        PARAKEET("sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8", "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b",
-            setOf("model.int8.onnx", "tokens.txt")),
+        PARAKEET("sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8", "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b",
+            setOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")),
         MOONSHINE("sherpa-onnx-moonshine-base-en-quantized-2026-02-27", "43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891",
             setOf("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt"));
         val url get() = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$folder.tar.bz2"
@@ -40,6 +41,9 @@ object SubtitleModel {
 
     /** This TV already makes subtitles, but not with the wanted model: fetch it while nothing is playing. Off the main thread. */
     fun upgrade(c: Context) {
+        // Models no longer used make room (they can always be downloaded again).
+        File(c.filesDir, "stt").listFiles()?.filter { f -> f.isDirectory && f.name.startsWith("sherpa-onnx-") && Model.values().none { it.folder == f.name } }
+            ?.forEach { it.deleteRecursively() }
         if (ready(c) && !has(c, wanted(c)) && engineOk) {
             val ok = fetch(c, wanted(c))
             Diag.send(c, "player", "subtitle model ${wanted(c)}: " + if (ok) "ready" else "failed - $lastError")

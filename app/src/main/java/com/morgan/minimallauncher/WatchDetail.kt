@@ -38,6 +38,8 @@ import java.util.Date
 // Part of the Watch screen (WatchActivity), kept in its own file to keep each piece small.
 
 internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
+    // Subtitles on for this title: their speech engine loads while you read about it, once the page has settled.
+    handler.postDelayed({ if (!isDestroyed && detail != null) PlayerActivity.warmSubtitles(this, t.name) }, 1_200)
     // A Dodgy Box title not loaded yet (e.g. from "More Like This"): fetch its details first.
     LibraryPick.of(t.id)?.takeIf { it.detail == null }?.let { p -> return openLibraryPage(p.vod, p.series) }
     // The film's genres, for the lights' pace when it plays.
