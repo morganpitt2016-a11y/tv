@@ -542,7 +542,11 @@ class LauncherApp : Application() {
         // Scheduled TiviMate recordings survive a restart.
         try { TiviRecorder.rearm(this) } catch (e: Exception) {}
         Diag.start(this)
-        Prefs.string(this, "last_crash")?.let { Diag.send(this, "crash", it); Prefs.setString(this, "last_crash", null) }
+        // Forgotten only once it has really been sent (after a restart the Wi-Fi isn't back yet), or if sharing is off.
+        Prefs.string(this, "last_crash")?.let { crash ->
+            val forget = { if (Prefs.string(this, "last_crash") == crash) Prefs.setString(this, "last_crash", null) }
+            if (Diag.enabled(this)) Diag.sendSure(this, "crash", crash, forget) else forget()
+        }
         try { Xtream.warm(this) } catch (e: Exception) {}
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Updater.maybeUpdate(this) }, 25_000)      // films, series and channels ready before you ask
         // A few seconds after start (not during it), get the TV guide and the streaming services

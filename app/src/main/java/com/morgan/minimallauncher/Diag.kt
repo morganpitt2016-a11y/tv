@@ -45,6 +45,7 @@ object Diag {
 
     /** Start checking for requests (if it's switched on). Safe to call again. */
     fun start(c: Context) {
+        Blackbox.start(c)
         if (!enabled(c) || looping) return
         looping = true
         val app = c.applicationContext
@@ -64,6 +65,19 @@ object Diag {
         if (!enabled(c)) return
         val app = c.applicationContext
         thread(isDaemon = true) { try { post(app, kind, body) } catch (e: Exception) {} }
+    }
+
+    /** The same as [send], but keeps trying for ten minutes: just after a restart the Wi-Fi isn't back yet. [onSent] runs once it has gone. */
+    fun sendSure(c: Context, kind: String, body: String, onSent: () -> Unit) {
+        val app = c.applicationContext
+        thread(isDaemon = true) {
+            for (i in 1..40) {
+                if (!enabled(app)) return@thread
+                val sent = try { post(app, kind, body); true } catch (e: Exception) { false }
+                if (sent) { onSent(); return@thread }
+                Thread.sleep(15_000)
+            }
+        }
     }
 
     // ---------- Talking to the mailbox ----------

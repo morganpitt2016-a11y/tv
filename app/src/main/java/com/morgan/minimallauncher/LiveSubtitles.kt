@@ -67,7 +67,7 @@ class LiveSubtitles(
         }
 
         /** Workers using the recogniser right now, and whether it should go once the last one leaves. */
-        private var users = 0
+        @Volatile private var users = 0
         private var releaseWanted = false
         @Synchronized private fun acquire(c: Context): OfflineRecognizer { val r = engine(c); users++; releaseWanted = false; return r }
         @Synchronized private fun leave() { users = (users - 1).coerceAtLeast(0); if (users == 0 && releaseWanted) free() }
@@ -79,6 +79,9 @@ class LiveSubtitles(
         @Synchronized fun returnEngine() { users = (users - 1).coerceAtLeast(0); if (users == 0) free() }
         /** Memory is short: let it go if nothing is using it right now. */
         @Synchronized fun dropIfIdle() { if (users == 0) free() }
+
+        /** Whether the speech engine is in use right now (never waits for it to load). */
+        fun busy() = users > 0
 
         /** The player has closed: let the recogniser go - straight away, or as soon as a worker still mid-sentence is done. */
         @Synchronized fun releaseEngine() { releaseWanted = true; if (users == 0) free() }
