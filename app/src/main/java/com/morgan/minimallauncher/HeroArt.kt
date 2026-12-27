@@ -94,8 +94,9 @@ object HeroArt {
     fun match(c: Context, key: String, home: String?, away: String?, a: Int, b: Int): Art? {
         ready(key, watch = true)?.let { return it }
         fun open(u: String?) = u?.let { ImageLoader.file(c, it) }?.let { decode(it.path, 400) }
-        val one = open(home); val two = open(away)
-        val left = teamColour(a, one); val right = if (two != null) teamColour(b, two) else left
+        val plainOne = open(home); val plainTwo = open(away)
+        val left = teamColour(a, plainOne); val right = if (plainTwo != null) teamColour(b, plainTwo) else left
+        val one = plainOne?.let { onColour(it, left, home) { u -> open(u) } }; val two = plainTwo?.let { onColour(it, right, away) { u -> open(u) } }
         return paint(c, key) { canvas, w, h ->
             glow(canvas, w * 0.5f, h * 0.26f, w * 0.52f, calm(left) and 0xFFFFFF or (0xD9 shl 24))
             glow(canvas, w * 0.98f, h * 0.3f, w * 0.52f, calm(right) and 0xFFFFFF or (0xD9 shl 24))
@@ -137,10 +138,35 @@ object HeroArt {
     /** The team's own colour if the scores feed gave one, otherwise the main colour of its crest. */
     fun teamColour(known: Int, crest: Bitmap?): Int {
         if (known != LiveScores.NO_COLOUR || crest == null) return known
-        val small = Bitmap.createScaledBitmap(crest, 48, 48, true)
+        return crestColour(dots(crest)) ?: known
+    }
+
+    private fun dots(b: Bitmap): IntArray {
+        val small = Bitmap.createScaledBitmap(b, 48, 48, true)
         val px = IntArray(48 * 48); small.getPixels(px, 0, 48, 0, 0, 48, 48)
-        if (small !== crest) small.recycle()
-        return crestColour(px) ?: known
+        if (small !== b) small.recycle()
+        return px
+    }
+
+    /** The crest as it goes on its team's colour: an all-red one on red would vanish, so the club's own version for dark backgrounds is used. */
+    fun onColour(crest: Bitmap, colour: Int, url: String?, open: (String) -> Bitmap?): Bitmap {
+        if (url == null || !url.contains("/500/") || !vanishes(dots(crest), colour)) return crest
+        return open(url.replace("/500/", "/500-dark/")) ?: crest
+    }
+
+    /** Is most of this crest the same colour as what's behind it? */
+    fun vanishes(px: IntArray, colour: Int): Boolean {
+        val r = colour shr 16 and 255; val g = colour shr 8 and 255; val b = colour and 255
+        val behind = calm(colour); val br = behind shr 16 and 255; val bg = behind shr 8 and 255; val bb = behind and 255
+        var seen = 0; var same = 0
+        for (p in px) {
+            if ((p ushr 24) < 128) continue
+            seen++
+            val pr = p shr 16 and 255; val pg = p shr 8 and 255; val pb = p and 255
+            fun near(x: Int, y: Int, z: Int) = Math.abs(pr - x) + Math.abs(pg - y) + Math.abs(pb - z) < 130
+            if (near(r, g, b) || near(br, bg, bb)) same++
+        }
+        return seen > 0 && same * 100 >= seen * 65
     }
 
     /** The colour there's most of on a crest, leaving out white, black and grey. Null if it hardly has any. */

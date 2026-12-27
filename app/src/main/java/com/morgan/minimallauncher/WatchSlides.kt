@@ -151,7 +151,7 @@ internal fun WatchActivity.matchSlide(m: Sport.Match, ch: LiveGuide.Channel?): S
         else -> "${m.home} v ${m.away}"
     }
     val comp = Sport.GROUPS.flatMap { it.second }.firstOrNull { it.path == m.follow.path }?.name?.substringBefore(" (")?.substringBefore(" -") ?: m.follow.name
-    val tables = Press("Tables & Fixtures") { openTables() }
+    val tables = Press("Tables & Fixtures") { openTables(m.follow.path) }
     val main = when {
         ch == null -> null
         m.live -> Press("Watch Live", R.drawable.ic_lucide_play) { openMatch(m, ch) }

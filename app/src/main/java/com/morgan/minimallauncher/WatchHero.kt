@@ -138,9 +138,9 @@ internal fun WatchActivity.showTitleHero(t: WatchCatalog.Title, now: Boolean = f
 
 internal fun WatchActivity.showProgrammeHero(ch: LiveGuide.Channel, p: LiveGuide.Programme) = setHero(false) {
     if (onStage) return@setHero
-    eyebrow.text = (if (p.isOn()) "ON NOW  ·  " else "LATER  ·  ") + ch.name.uppercase()
+    eyebrow.text = ""
     heroTitle.text = p.title
-    heroMeta.text = listOf(timeRange(p), p.episode).filter { it.isNotBlank() }.joinToString("  ·  ")
+    heroMeta.text = listOf(ch.name, timeRange(p), p.episode).filter { it.isNotBlank() }.joinToString("  ·  ")
     heroText.text = p.desc
     heroWhere.text = if (LiveGuide.hasTiviMate(this) && p.isOn()) "Press OK to watch on Dodgy Box · hold OK for more" else if (LiveGuide.hasTiviMate(this)) "Hold OK for options" else ""
     setHeroImage(p.image)
@@ -148,9 +148,9 @@ internal fun WatchActivity.showProgrammeHero(ch: LiveGuide.Channel, p: LiveGuide
 
 internal fun WatchActivity.showPlainHero(top: String, title: String, text: String) = setHero(true) {
     if (onStage) return@setHero
-    eyebrow.text = top
+    eyebrow.text = ""
     heroTitle.text = title
-    heroMeta.text = ""
+    heroMeta.text = if (top == "RECORDING") "Recording" else if (top == "DOWNLOADED") "Downloaded" else ""
     heroText.text = text
     heroWhere.text = ""
 }

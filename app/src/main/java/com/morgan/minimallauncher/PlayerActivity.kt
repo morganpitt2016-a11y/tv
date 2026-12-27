@@ -1356,7 +1356,7 @@ class PlayerActivity : Activity() {
                 h.name.text = (if (ch.num > 0) "${ch.num}  " else "") + ch.name + if (pos == zapIndex) "  ·  Watching" else ""
                 h.show.text = p?.title ?: ch.name
                 h.next.text = when { p != null -> timeRange(p) + (nx?.let { "  ·  Next: " + it.title } ?: ""); nx != null -> "Next: " + nx.title; else -> "" }
-                ImageLoader.load(h.logo, ch.icon ?: g?.logo, ImageLoader.ICON)
+                ImageLoader.load(h.logo, g?.logo ?: ch.icon, ImageLoader.ICON)
                 h.art.setImageDrawable(null)
                 h.art.visibility = if (p?.image != null) View.VISIBLE else View.GONE
                 p?.image?.let { ImageLoader.load(h.art, it, ImageLoader.CARD) }
@@ -2358,24 +2358,27 @@ class PlayerActivity : Activity() {
     /** Subtitle Style (Settings, per profile): the film's own look, bigger, or bigger on a dark box (Apple TV's). */
     private fun applySubtitleStyle() {
         val sv = view.subtitleView ?: return
+        val inter = androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_semibold)
         when (Prefs.string(this, ProfileManager.scope(this, "sub_style")) ?: "standard") {
             "large" -> {
                 sv.setApplyEmbeddedStyles(false)
-                sv.setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), null))
+                sv.setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), inter))
                 sv.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 1.3f)
             }
             "box" -> {
                 sv.setApplyEmbeddedStyles(false)
-                sv.setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0xCC000000.toInt(), 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE, 0, null))
+                sv.setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0xA6000000.toInt(), 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE, 0, inter))
                 sv.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 1.3f)
             }
             else -> {
                 sv.setApplyEmbeddedStyles(true); sv.setUserDefaultTextSize()
-                // Caption settings of your own on this TV win; otherwise clean white words with a soft shadow, no black box.
-                val own = (getSystemService(CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager)?.isEnabled == true
+                // A caption style picked in this TV's own settings wins; otherwise clean white words with a soft shadow, no black box.
+                // (Captions merely switched on there report Android's plain white on black: nobody picked that.)
+                val look = (getSystemService(CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager)?.takeIf { it.isEnabled }?.userStyle
+                val own = look != null && !(look.foregroundColor == 0xFFFFFFFF.toInt() && look.backgroundColor == 0xFF000000.toInt() &&
+                    look.edgeType <= android.view.accessibility.CaptioningManager.CaptionStyle.EDGE_TYPE_NONE && look.typeface == null)
                 if (own) sv.setUserDefaultStyle()
-                else sv.setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(),
-                    androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_semibold)))
+                else sv.setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(), inter))
             }
         }
     }

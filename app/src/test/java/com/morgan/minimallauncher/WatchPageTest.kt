@@ -131,6 +131,14 @@ class WatchPageTest {
         assertNull(HeroArt.crestColour(IntArray(1000)))
     }
 
+    @Test fun aRedCrestOnRedIsSpotted() {
+        val red = 0xFFD11317.toInt()
+        assertTrue(HeroArt.vanishes(IntArray(100) { if (it < 90) red else -1 }, red))
+        assertFalse(HeroArt.vanishes(IntArray(100) { if (it < 40) red else -1 }, red))
+        assertEquals("", Sport.showable("0B1426"))
+        assertEquals("87cced", Sport.showable("87cced"))
+    }
+
     @Test fun skippingGetsFasterTheLongerYouHold() {
         val film = 2 * 3_600_000L
         assertEquals(10_000L, scrubStep(0, film))

@@ -71,8 +71,8 @@ internal object TileArt {
     }
 
     private fun crests(c: Context, m: Sport.Match, one: String?, two: String?, score: String?): Bitmap? {
-        val a = one?.let { open(c, it, 200) } ?: return null
-        val b = two?.let { open(c, it, 200) }
+        val plainA = one?.let { open(c, it, 200) } ?: return null
+        val plainB = two?.let { open(c, it, 200) }
         val d = c.resources.displayMetrics.density * GROW
         val w = Math.round(W * d); val h = Math.round(H * d)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -80,8 +80,10 @@ internal object TileArt {
         canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
         canvas.drawColor(0xFF17181D.toInt())
         fun soft(colour: Int) = HeroArt.calm(colour) and 0xFFFFFF or (0xB3 shl 24)
-        val ca = HeroArt.teamColour(LiveScores.colourOf(m.homeColor, m.homeAbbr, m.homeAlt), a)
-        val cb = HeroArt.teamColour(LiveScores.colourOf(m.awayColor, m.awayAbbr, m.awayAlt), b)
+        val ca = HeroArt.teamColour(LiveScores.colourOf(m.homeColor, m.homeAbbr, m.homeAlt), plainA)
+        val cb = HeroArt.teamColour(LiveScores.colourOf(m.awayColor, m.awayAbbr, m.awayAlt), plainB)
+        val a = HeroArt.onColour(plainA, ca, one) { u -> open(c, u, 200) }
+        val b = plainB?.let { HeroArt.onColour(it, cb, two) { u -> open(c, u, 200) } }
         HeroArt.glow(canvas, w * 0.12f, h * 0.35f, w * 0.62f, soft(ca)); HeroArt.glow(canvas, w * 0.88f, h * 0.35f, w * 0.62f, soft(if (b != null) cb else ca))
         val size = 46f * d
         fun put(crest: Bitmap, x: Float) {

@@ -91,7 +91,7 @@ class EpgView(context: Context) : View(context) {
             if (!asked.add(r.ch.id)) continue
             f(r) { g ->
                 if (g != null) post {
-                    r.guide = if (g.logo == null) g.copy(logo = r.guide?.logo) else g; r.fromProvider = true
+                    r.guide = g.copy(logo = r.guide?.logo ?: LiveGuide.channelFor(r.ch.name)?.logo ?: g.logo); r.fromProvider = true      // the provider's own logo links are often dead
                     if (rows.getOrNull(selRow) === r) notifySelect()
                     invalidate()
                 }

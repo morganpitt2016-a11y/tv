@@ -106,8 +106,8 @@ internal fun WatchActivity.bindMatch(h: TileHolder, m: Sport.Match, ch: LiveGuid
 }
 
 /** The tables and fixtures of what you follow: straight there if it's one competition, otherwise which one. */
-internal fun WatchActivity.openTables() {
-    val comps = Sport.follows(this).distinctBy { it.path }
+internal fun WatchActivity.openTables(of: String? = null) {
+    val comps = Sport.follows(this).distinctBy { it.path }.let { all -> all.filter { it.path == of }.ifEmpty { all } }
     val names = Sport.GROUPS.flatMap { it.second }.associate { it.path to it.name.substringBefore(" (").substringBefore(" -") }
     if (comps.size == 1) return SportTableActivity.open(this, comps[0].path, names[comps[0].path] ?: comps[0].name)
     val d = GlassDialog(this).title("Which Competition?").scrolling()

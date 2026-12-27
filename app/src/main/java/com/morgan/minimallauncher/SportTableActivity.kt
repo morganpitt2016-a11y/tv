@@ -371,7 +371,7 @@ class SportTableActivity : Activity() {
             pair.forEachIndexed { i, grp ->
                 row.addView(table(grp), LinearLayout.LayoutParams(0, -2, 1f).apply { if (i == 1) marginStart = dp(c, 28f) })
             }
-            if (pair.size == 1) row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(c, 28f) })
+            if (pair.size == 1 && g.size > 1) row.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(c, 28f) })
             content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 14f) })
         }
     }
@@ -379,14 +379,18 @@ class SportTableActivity : Activity() {
     private fun table(g: SportTables.Group): View {
         if (theme.card) return cardTable(g)
         val c = this
+        // One table has the whole screen: full names and room to breathe, and its name is already at the top.
+        val alone = groups?.size == 1
+        val football = path.startsWith("soccer/")          // goal difference, and no bonus points
+        val w = dp(c, if (alone) 58f else 34f)
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
-        col.addView(bigTitle(g.name.ifBlank { "Table" }), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 12f) })
-        val cols = listOf("P", "W", "D", "L", "PD", "BP")
+        if (!alone) col.addView(bigTitle(g.name.ifBlank { "Table" }), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 12f) })
+        val cols = if (football) listOf("P", "W", "D", "L", "GD") else listOf("P", "W", "D", "L", "PD", "BP")
         // Column heads
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 14f), 0, dp(c, 6f), 0) }
         head.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
-        for (h in cols) head.addView(cell(h, 11f, ACCENT, bold = true), LinearLayout.LayoutParams(dp(c, 34f), -2))
-        head.addView(cell("PTS", 11f, ACCENT, bold = true), LinearLayout.LayoutParams(dp(c, 52f), -2))
+        for (h in cols) head.addView(cell(h, 11f, ACCENT, bold = true), LinearLayout.LayoutParams(w, -2))
+        head.addView(cell("PTS", 11f, ACCENT, bold = true), LinearLayout.LayoutParams(dp(c, if (alone) 68f else 52f), -2))
         col.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 6f) })
         for (r in g.rows) {
             val bar = LinearLayout(c).apply {
@@ -402,15 +406,15 @@ class SportTableActivity : Activity() {
             bar.addView(cell(r.rank.toString(), 18f, ACCENT, bold = true), LinearLayout.LayoutParams(dp(c, 26f), -2))
             bar.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; r.logo?.let { ImageLoader.load(this, it, ImageLoader.ICON) } },
                 LinearLayout.LayoutParams(dp(c, 26f), dp(c, 26f)).apply { marginStart = dp(c, 8f) })
-            bar.addView(TextView(c).apply { text = r.abbr.ifBlank { r.name }.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
+            bar.addView(TextView(c).apply { text = if (alone) r.name.ifBlank { r.abbr } else r.abbr.ifBlank { r.name }.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 16f
                 typeface = Typeface.create(GlassUi.font(c, R.font.inter_semibold), Typeface.BOLD); maxLines = 1 },
                 LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 10f) })
-            for (v in listOf(r.p, r.w, r.d, r.l, r.pd, r.bp)) bar.addView(cell(v, 14f, 0xE6FFFFFF.toInt()), LinearLayout.LayoutParams(dp(c, 34f), -2))
+            for (v in listOfNotNull(r.p, r.w, r.d, r.l, r.pd, r.bp.takeIf { !football })) bar.addView(cell(v, 14f, 0xE6FFFFFF.toInt()), LinearLayout.LayoutParams(w, -2))
             // Points in the neon pill.
             bar.addView(TextView(c).apply {
                 text = r.pts; gravity = Gravity.CENTER; textSize = 17f; setTextColor(theme.onAccent); typeface = Typeface.create(GlassUi.font(c, R.font.inter_semibold), Typeface.BOLD)
                 background = GradientDrawable().apply { cornerRadii = floatArrayOf(0f, 0f, dp(c, 14f).toFloat(), dp(c, 14f).toFloat(), dp(c, 14f).toFloat(), dp(c, 14f).toFloat(), 0f, 0f); setColor(ACCENT) }
-            }, LinearLayout.LayoutParams(dp(c, 52f), -1))
+            }, LinearLayout.LayoutParams(dp(c, if (alone) 68f else 52f), -1))
             col.addView(bar, LinearLayout.LayoutParams(-1, dp(c, 44f)).apply { bottomMargin = dp(c, 7f) })
         }
         return col

@@ -259,7 +259,7 @@ class WatchActivity : AppCompatActivity() {
             }
         })
 
-        eyebrow.text = "WATCH"
+        eyebrow.text = ""
         heroMeta.text = "Everything on all your apps"
         heroWhere.text = "Loading…"
         Bg.run {

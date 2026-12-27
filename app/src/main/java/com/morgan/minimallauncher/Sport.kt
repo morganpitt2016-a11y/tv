@@ -95,6 +95,23 @@ object Sport {
         }.sortedBy { it.name }
     }
 
+    /** A league's official team colours (id to colour and second colour), fetched once: fixtures come without them. */
+    private val colours = java.util.concurrent.ConcurrentHashMap<String, Map<String, Pair<String, String>>>()
+    private fun coloursOf(path: String): Map<String, Pair<String, String>> = colours.getOrPut(path) {
+        try {
+            val arr = JSONObject(EspnFeed.get("site/v2/sports/$path/teams", timeoutMs = 8_000))
+                .getJSONArray("sports").getJSONObject(0).getJSONArray("leagues").getJSONObject(0).getJSONArray("teams")
+            (0 until arr.length()).map { arr.getJSONObject(it).getJSONObject("team") }
+                .associate { it.optString("id") to (showable(it.optString("color")) to showable(it.optString("alternateColor"))) }
+        } catch (e: Exception) { emptyMap() }
+    }
+
+    /** Nearly black isn't a colour you'd see on a dark screen: blank, so the crest's own colour is used instead. */
+    internal fun showable(hex: String): String {
+        val n = hex.trim().removePrefix("#").takeIf { it.length == 6 }?.toIntOrNull(16) ?: return ""
+        return if (maxOf(n shr 16 and 255, n shr 8 and 255, n and 255) < 70) "" else hex
+    }
+
     private fun fmt(p: String) = SimpleDateFormat(p, Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
     private val isoA = fmt("yyyy-MM-dd'T'HH:mm'Z'"); private val isoB = fmt("yyyy-MM-dd'T'HH:mm:ss'Z'"); private val isoC = fmt("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
     fun time(s: String): Long = listOf(isoA, isoB, isoC).firstNotNullOfOrNull { f -> try { synchronized(f) { f.parse(s)?.time } } catch (e: Exception) { null } } ?: 0L
@@ -116,6 +133,11 @@ object Sport {
         fun score(x: JSONObject?) = x?.optJSONObject("score")?.optString("displayValue") ?: x?.optString("score").orEmpty()
         fun logo(x: JSONObject?) = team(x).let { t -> t.optJSONArray("logos")?.optJSONObject(0)?.optString("href") ?: t.optString("logo").ifBlank { null } }
         val teamGame = home != null && away != null
+        fun colour(x: JSONObject?, second: Boolean): String {
+            val t = team(x)
+            if (t.optString("color").isNotBlank() || !teamGame) return t.optString(if (second) "alternateColor" else "color")
+            return coloursOf(f.path)[t.optString("id")]?.let { if (second) it.second else it.first }.orEmpty()
+        }
         return Match(
             e.optString("id") + "_" + comp.optString("id"), start, if (teamGame) "${team(home).optString("displayName")} v ${team(away).optString("displayName")}" else name,
             team(home).optString("displayName"), team(away).optString("displayName"),
@@ -124,9 +146,9 @@ object Sport {
             st?.optString("state").orEmpty(), st?.optString("shortDetail").orEmpty(),
             e.optJSONObject("season")?.optString("slug")?.replace('-', ' ')?.replaceFirstChar { it.uppercase() } ?: f.name,
             logo(home), logo(away), teamGame, f,
-            homeColor = team(home).optString("color"), awayColor = team(away).optString("color"),
+            homeColor = colour(home, false), awayColor = colour(away, false),
             period = (comp.optJSONObject("status") ?: e.optJSONObject("status"))?.optInt("period") ?: 0,
-            homeAlt = team(home).optString("alternateColor"), awayAlt = team(away).optString("alternateColor"),
+            homeAlt = colour(home, true), awayAlt = colour(away, true),
             statusName = st?.optString("name").orEmpty(),
             displayClock = (comp.optJSONObject("status") ?: e.optJSONObject("status"))?.optString("displayClock").orEmpty(),
         )

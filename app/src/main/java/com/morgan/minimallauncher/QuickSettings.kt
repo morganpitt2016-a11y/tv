@@ -66,13 +66,18 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         }
         panel = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            background = GlassUi.panel(c, 28f, 0x58)
             setPadding(dp(c, 16f), dp(c, 18f), dp(c, 16f), dp(c, 12f))
-            elevation = dp(c, 30f).toFloat()
         }
+        // The glass stays put with its round corners; what's on it scrolls inside, fading out at the edges.
         val scroll = ScrollView(c).apply {
             isVerticalScrollBarEnabled = false
-            clipToPadding = false
+            background = GlassUi.panel(c, 28f, 0x58)
+            elevation = dp(c, 30f).toFloat()
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(c, 28f).toFloat())
+            }
+            clipToOutline = true
+            isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(c, 26f))
             addView(panel)
         }
         root.addView(scroll, FrameLayout.LayoutParams(dp(c, 344f), -2, Gravity.END or Gravity.TOP).apply {

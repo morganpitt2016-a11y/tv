@@ -146,7 +146,7 @@ class HomeWidgets(
 
         val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
         val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        text.addView(label(if (info.playing) "NOW PLAYING" else "PAUSED"))
+        text.addView(label(if (info.playing) "Now Playing" else "Paused"))
         text.addView(GlassUi.text(c, info.title, 13.5f, R.font.inter_semibold).apply { oneLine(); shade() }, gap(4f))
         text.addView(small(listOf(info.artist, info.app).filter { it.isNotBlank() }.joinToString(" · ")).apply { oneLine() }, gap(2f))
 
@@ -189,7 +189,7 @@ class HomeWidgets(
     }
 
     private fun label(t: String) = GlassUi.text(c, t, 9.5f, R.font.inter_semibold, 0xA6FFFFFF.toInt()).apply {
-        letterSpacing = 0.1f
+        letterSpacing = 0f
         shade()
     }
 
