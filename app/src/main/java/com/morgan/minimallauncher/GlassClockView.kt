@@ -96,12 +96,30 @@ class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? 
         art?.let { canvas.drawBitmap(it, -spill.toFloat(), -spill.toFloat(), null) } ?: paintClock(canvas)
     }
 
+    /**
+     * How far to move the numerals so they look centred under the date: by weight, not by their outer edges. (A thin "1"
+     * at the start of 17:15 left the heavy part to the right of the middle, and the date looked off centre.)
+     */
+    private fun balance(text: String): Float {
+        val k = 0.125f
+        val w = paint.measureText(text); val h = paint.descent() - paint.ascent()
+        val bw = (w * k).toInt(); val bh = (h * k).toInt()
+        if (bw < 4 || bh < 4) return 0f
+        val b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        Canvas(b).apply { scale(k, k) }.drawText(text, 0f, -paint.ascent(), Paint(paint).apply { shader = null; color = -1; clearShadowLayer() })
+        val px = IntArray(bw * bh); b.getPixels(px, 0, bw, 0, 0, bw, bh); b.recycle()
+        var sum = 0L; var at = 0L
+        for (i in px.indices) { val a = px[i] ushr 24; sum += a; at += a.toLong() * (i % bw) }
+        if (sum == 0L) return 0f
+        return (w / 2f - (at.toFloat() / sum + 0.5f) / k).coerceIn(-w * 0.06f, w * 0.06f)
+    }
+
     private fun paintClock(canvas: Canvas) {
         val l = layout
         val text = text?.toString().orEmpty()
         if (l == null || text.isEmpty()) return super.onDraw(canvas)
         val p = paint
-        val x = totalPaddingLeft + l.getLineLeft(0)
+        val x = totalPaddingLeft + l.getLineLeft(0) + balance(text)
         val y = totalPaddingTop + l.getLineBaseline(0).toFloat()
         val keepColor = p.color; val keepShader = p.shader; val keepStyle = p.style
         val keepMask = p.maskFilter; val keepStroke = p.strokeWidth
