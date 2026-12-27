@@ -13,7 +13,7 @@ jobs:
       - name: Get the tools, models and background sounds
         run: |
           set -euo pipefail
-          pip install -q sherpa-onnx soundfile soxr scipy numpy &
+          pip install -q sherpa-onnx soundfile soxr scipy numpy onnx onnxruntime &
           B=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
           (curl -sSL --fail -O $B/silero_vad.onnx) &
           for m in sherpa-onnx-moonshine-base-en-quantized-2026-02-27 sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8 sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8; do (curl -sSL --fail $B/$m.tar.bz2 | tar xj) & done
@@ -22,11 +22,9 @@ jobs:
           ls sherpa-onnx-*; ls ESC-50-master/audio | wc -l; python -c "import sherpa_onnx as s; print(s.__version__, [m for m in dir(s.OfflineRecognizer) if m.startswith('from_')])"
       - name: Measure
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
-          curl -sSL --fail -o tos.ac3 "https://media.xiph.org/tearsofsteel/Surround-TOS_DVDSURROUND-Dolby%205.1.ac3" &
-          curl -sSL --fail -o sintel.flac https://media.xiph.org/sintel/sintel-master-51.flac &
-          curl -sSL --fail -o tos.srt https://download.blender.org/demo/movies/ToS/subtitles/TOS-en.srt
-          curl -sSL --fail -o sintel.srt https://durian.blender.org/wp-content/content/subtitles/sintel_en.srt
-          wait; ls -la *.ac3 *.flac *.srt sherpa-onnx-nemo-parakeet_tdt_transducer*; ffprobe -v error -show_entries stream=channels,channel_layout,sample_rate,duration -of csv tos.ac3 sintel.flac 2>&1 | head; ffprobe -v error -show_entries stream=channels,channel_layout,sample_rate -of csv sintel.flac
-          python tools/subs-test/film.py
-          for v in "parakeet 5" "tdt 5" "tdt 8"; do python tools/subs-test/mem.py $v; done
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg qemu-user libc6-armhf-cross libstdc++6-armhf-cross >/dev/null
+          V=https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1; mkdir -p x64 arm
+          curl -sSL --fail $V/sherpa-onnx-v2.0.1-linux-x64-shared.tar.bz2 | tar xj -C x64 &
+          curl -sSL --fail $V/sherpa-onnx-v2.0.1-linux-arm-gnueabihf-shared.tar.bz2 | tar xj -C arm &
+          curl -sSL --fail -o tos.ac3 "https://media.xiph.org/tearsofsteel/Surround-TOS_DVDSURROUND-Dolby%205.1.ac3"; wait
+          python tools/subs-test/load.py
