@@ -1498,7 +1498,7 @@ class PlayerActivity : Activity() {
                 player?.play(); swallowOkUp = true; return true
             }
         }
-        // A quick skip's release: the player's own view would bring its controls up on any arrow key, so it never sees it.
+        // A quick skip's release: it's been dealt with.
         if (skipKeyUp != 0 && event.keyCode == skipKeyUp && event.action == KeyEvent.ACTION_UP) { skipKeyUp = 0; return true }
         // The key that closed the channel strip: its release mustn't also leave the player.
         if (chStripClosedBy != 0 && event.keyCode == chStripClosedBy) { if (event.action == KeyEvent.ACTION_UP) chStripClosedBy = 0; return true }
@@ -2444,8 +2444,6 @@ class PlayerActivity : Activity() {
         playNext()
     }
 
-    // ---------- Previews while skipping through ----------
-
     // ---------- The controls: what's on the buttons and in the tabs (see PlayerControls) ----------
 
     private fun setUpControls(root: FrameLayout) {
@@ -2770,6 +2768,8 @@ class PlayerActivity : Activity() {
         handler.removeCallbacks(previewSeek); handler.removeCallbacks(releasePreview); handler.postDelayed(releasePreview, 20_000)
     }
 
+    // ---------- Previews while skipping through ----------
+
     /** Gets the preview stream connected as soon as the bar appears, so pictures are ready when you skip. */
     private var scrubWasPlaying: Boolean? = null
     private var scrubDim: View? = null
@@ -2820,7 +2820,7 @@ class PlayerActivity : Activity() {
         previewFrame = frame; previewTex = tex
         box.addView(iv, LinearLayout.LayoutParams(dp(c, 240f), dp(c, 135f)).apply { bottomMargin = dp(c, 6f) })
         val time = GlassUi.text(c, "", 18f, R.font.inter_semibold).apply {
-            background = GlassUi.panel(c, 12f, 0x60)
+            background = GlassUi.sheet(c, 12f)
             setPadding(dp(c, 14f), dp(c, 6f), dp(c, 14f), dp(c, 6f))
         }
         box.addView(time, LinearLayout.LayoutParams(-2, -2))
