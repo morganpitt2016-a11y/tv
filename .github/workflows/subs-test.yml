@@ -22,7 +22,7 @@ jobs:
           ls sherpa-onnx-*; ls ESC-50-master/audio | wc -l; python -c "import sherpa_onnx as s; print(s.__version__, [m for m in dir(s.OfflineRecognizer) if m.startswith('from_')])"
       - name: Measure
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user-static libc6-armhf-cross libstdc++6-armhf-cross >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user libc6-armhf-cross libstdc++6-armhf-cross >/dev/null
           V=https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1
           mkdir -p x64 arm
           curl -sSL --fail $V/sherpa-onnx-v2.0.1-linux-x64-shared.tar.bz2 | tar xj -C x64 &

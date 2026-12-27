@@ -19,7 +19,7 @@ arg = {"parakeet": [f"--nemo-ctc-model={P}/model.int8.onnx", f"--tokens={P}/toke
        "moonshine": [f"--moonshine-encoder={M}/encoder_model.ort", f"--moonshine-merged-decoder={M}/decoder_model_merged.ort", f"--tokens={M}/tokens.txt"]}
 def go(arch, m, files):
     d = glob.glob(f"{arch}/sherpa-onnx-*/")[0]; exe = f"{d}bin/sherpa-onnx-offline"
-    cmd = ([] if arch == "x64" else ["qemu-arm-static", "-L", "/usr/arm-linux-gnueabihf", "-E", f"LD_LIBRARY_PATH={d}lib"]) + [exe, "--num-threads=1"] + arg[m] + files
+    cmd = ([] if arch == "x64" else ["qemu-arm", "-L", "/usr/arm-linux-gnueabihf", "-E", f"LD_LIBRARY_PATH={d}lib"]) + [exe, "--num-threads=1"] + arg[m] + files
     r = subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, LD_LIBRARY_PATH=f"{d}lib") if arch == "x64" else None)
     t = re.findall(r'"text": "(.*?)", "', r.stdout + r.stderr)
     if len(t) != len(files): print(arch, m, "got", len(t), "of", len(files), (r.stdout + r.stderr)[-700:])
