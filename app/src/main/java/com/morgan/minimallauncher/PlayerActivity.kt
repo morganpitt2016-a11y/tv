@@ -171,6 +171,8 @@ class PlayerActivity : Activity() {
     private var liveSubs: LiveSubtitles? = null
     private var liveKey: String? = null
     @Volatile private var playheadForSubs = 0L
+    /** Goes at a film whose server answered "unavailable", since it last played. */
+    private var serverTries = 0
     private var subsMovedAt = 0L
     /** Until when to say "getting ready" in place of the first line, and whether that's on screen. */
     private var subsWaitUntil = 0L
@@ -758,6 +760,13 @@ class PlayerActivity : Activity() {
                 val http = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
                 val ext = url.substringBefore('?').substringAfterLast('.', "?").take(5)
                 Diag.send(this@PlayerActivity, "player", "error: ${error.errorCodeName}${http?.let { " (HTTP $it)" }.orEmpty()} [.$ext] for \"$titleText\" S${curSeason}E${curEpisode}")
+                // Dodgy Box's own server is having a moment (502, 503…): keep trying from the same place for about half a minute.
+                if (http != null && http in 500..599 && serverTries < SERVER_WAITS.size) {
+                    val again = player; val u = url
+                    if (serverTries == 0) GlassUi.toast(this@PlayerActivity, "Dodgy Box is busy - trying again…")
+                    handler.postDelayed({ if (!isDestroyed && !isFinishing && player === again && url == u) again?.prepare() }, SERVER_WAITS[serverTries++])
+                    return
+                }
                 // An episode file this player can't read (or a broken upload): Dodgy Box often has the show more than once
                 // (other languages, HD/SD, older and newer uploads) - play the same episode from another copy.
                 if (!live && seriesTitle != null && curSeason > 0 && http == null) { triedCopies += url; if (tryOtherCopy()) return }
@@ -807,6 +816,7 @@ class PlayerActivity : Activity() {
                 if (isPlaying && hideControlsOnStart) { hideControlsOnStart = false; view.hideController() }
             }
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) serverTries = 0
                 if (state == Player.STATE_READY) player?.duration?.takeIf { it > 0 && it != C.TIME_UNSET }?.let { knownDurationMs = it }
                 if (state == Player.STATE_READY && pauseAtStart) { pauseAtStart = false; player?.playWhenReady = false }
                 if (state == Player.STATE_READY && recAnalysis != null && !askedHighlights && !pauseAtStart) offerHighlights()
@@ -2933,6 +2943,9 @@ class PlayerActivity : Activity() {
     }
 
     companion object {
+        /** How long to wait before each new go at a film whose server is briefly down. */
+        private val SERVER_WAITS = longArrayOf(3_000, 6_000, 10_000, 15_000)
+
         /** The player on screen now (for the iPhone remote's Now Playing). */
         @Volatile var onScreen: java.lang.ref.WeakReference<PlayerActivity>? = null
 
