@@ -2369,7 +2369,14 @@ class PlayerActivity : Activity() {
                 sv.setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0xCC000000.toInt(), 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE, 0, null))
                 sv.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 1.3f)
             }
-            else -> { sv.setApplyEmbeddedStyles(true); sv.setUserDefaultStyle(); sv.setUserDefaultTextSize() }
+            else -> {
+                sv.setApplyEmbeddedStyles(true); sv.setUserDefaultTextSize()
+                // Caption settings of your own on this TV win; otherwise clean white words with a soft shadow, no black box.
+                val own = (getSystemService(CAPTIONING_SERVICE) as? android.view.accessibility.CaptioningManager)?.isEnabled == true
+                if (own) sv.setUserDefaultStyle()
+                else sv.setStyle(androidx.media3.ui.CaptionStyleCompat(0xFFFFFFFF.toInt(), 0, 0, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xE6000000.toInt(),
+                    androidx.core.content.res.ResourcesCompat.getFont(this, R.font.inter_semibold)))
+            }
         }
     }
 
@@ -2462,6 +2469,7 @@ class PlayerActivity : Activity() {
             override fun shown(on: Boolean, lift: Int) {
                 // The words being spoken move up out of the way.
                 view.subtitleView?.animate()?.translationY(-lift.toFloat())?.setDuration(240)?.start()
+                skipView.animate().translationY(-lift.toFloat()).setDuration(240).start()
                 if (on) { handler.removeCallbacks(showPause); handler.removeCallbacks(hideBanner); hideBanner.run(); if (seriesTitle != null && episodeList == null) showPauseInfoFetchOnly { ctl?.refill("episodes"); ctl?.refill("info") } }
                 // Gone while still paused: bring back the "You're watching" card.
                 else if (player?.playWhenReady == false && player?.playbackState == Player.STATE_READY && !counting && !creditsMode && talk == null) {

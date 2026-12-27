@@ -264,11 +264,28 @@ internal fun WatchActivity.openResume(it: ResumeStore.Item) {
 
 /** The row at the top of Home, Films, Shows and Live TV: click to carry on where you left off. */
 internal fun WatchActivity.refreshResumeRow() {
-    findRow("resume")?.let { rows.removeView(it) }
-    if (tab != "home") return
-    val items = ResumeStore.forTab(this, tab)
+    val old = findRow("resume")
+    val items = if (tab == "home") ResumeStore.forTab(this, tab) else emptyList()
+    val was = old?.getTag(R.id.card_info) as? List<*>
+    if (old != null && was == items) return                      // nothing's changed: leave it be
+    // On one of its cards: stay on that film, which has probably moved to the front by now.
+    val line = (old as? ViewGroup)?.let { r -> (0 until r.childCount).map { r.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView }
+    val spot = line?.focusedChild?.let { line.getChildAdapterPosition(it) } ?: -1
+    old?.let { rows.removeView(it) }
     if (items.isEmpty()) return
-    rows.addView(resumeRow("resume", if (tab == "live") "Recently Watched" else "Continue Watching", items).view, 0)
+    val r = resumeRow("resume", "Continue Watching", items)
+    r.view.setTag(R.id.card_info, items)
+    rows.addView(r.view, 0)
+    if (spot < 0) return
+    val key = (was?.getOrNull(spot) as? ResumeStore.Item)?.key
+    val at = items.indexOfFirst { it.key == key }.takeIf { it >= 0 } ?: spot.coerceAtMost(items.size - 1)
+    r.list.scrollToPosition(at)
+    fun land(tries: Int) {
+        if (isDestroyed || !r.view.isAttachedToWindow || detail != null || popMenu != null) return
+        val card = r.list.findViewHolderForAdapterPosition(at)?.itemView
+        if (card != null) card.requestFocus() else if (tries > 0) r.list.postDelayed({ land(tries - 1) }, 30)
+    }
+    r.list.post { land(10) }
 }
 
 internal fun WatchActivity.findRow(key: String): View? = (0 until rows.childCount).map { rows.getChildAt(it) }.firstOrNull { it.tag == key }

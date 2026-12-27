@@ -101,12 +101,18 @@ internal fun WatchActivity.buildHome(token: Int) {
 /** Continue Watching and My List: refreshed whenever you come back. */
 internal fun WatchActivity.refreshPersonalRows() {
     if (tab != "home") return
-    listOf("history", "mylist", "recordings").forEach { key -> findRow(key)?.let { rows.removeView(it) } }
-    val history = WatchCatalog.history(this)
-    val myList = WatchCatalog.myList(this)
-    var at = 0
-    if (history.isNotEmpty()) { rows.addView(staticTitleRow("history", "Recently Viewed", history).view, at++) }
-    if (myList.isNotEmpty()) { rows.addView(staticTitleRow("mylist", "My List", myList).view, at++) }
+    // Under Continue Watching. A row that hasn't changed is left be, highlight and all.
+    var at = findRow("resume")?.let { rows.indexOfChild(it) + 1 } ?: 0
+    fun put(key: String, title: String, list: List<WatchCatalog.Title>) {
+        val old = findRow(key)
+        val ids = list.map { it.id }
+        if (old != null && list.isNotEmpty() && old.getTag(R.id.card_info) == ids && rows.indexOfChild(old) == at) { at++; return }
+        old?.let { rows.removeView(it) }
+        if (list.isEmpty()) return
+        rows.addView(staticTitleRow(key, title, list).view.apply { setTag(R.id.card_info, ids) }, at++)
+    }
+    put("history", "Recently Viewed", WatchCatalog.history(this))
+    put("mylist", "My List", WatchCatalog.myList(this))
     findRow("recordings")?.let { rows.removeView(it) }
     recordingsRow("recordings")?.let { rows.addView(it, at) }
 }
