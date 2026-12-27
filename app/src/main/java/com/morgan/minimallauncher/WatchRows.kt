@@ -86,6 +86,14 @@ internal fun WatchActivity.titleRow(
     r.list.adapter = SkeletonAdapter(TileArt.W, TileArt.H)            // soft placeholders until the titles arrive
     val host = rows
     host.addView(r.view)
+    // A collection page puts the highlight on the first title of its top row, even if a lower row arrives sooner.
+    fun landFirst(waited: Boolean = false) {
+        if (!focusFirstLoaded || containerToken[host] != token || isDestroyed) return
+        val lists = (0 until host.childCount).mapNotNull { i -> (host.getChildAt(i) as? ViewGroup)?.let { v -> (0 until v.childCount).map { v.getChildAt(it) }.firstOrNull { it is RecyclerView } as? RecyclerView } }
+        val list = (if (waited) lists.firstOrNull { it.adapter is CardAdapter<*> } else lists.firstOrNull()?.takeIf { it.adapter is CardAdapter<*> }) ?: return
+        focusFirstLoaded = false
+        list.post { if (popMenu == null && detail == null) list.getChildAt(0)?.requestFocus() }
+    }
     load { raw ->
         if (containerToken[host] != token || isDestroyed) return@load
         val liked = raw?.filterNot { Ratings.disliked(this, it.name) }   // "Not for me" titles stay hidden
@@ -101,10 +109,10 @@ internal fun WatchActivity.titleRow(
                 r.list.adapter = adapter
                 adapter.update(titles)
                 if (key != "soon") offerTabHero(host, titles, key)
-                // A collection page puts the highlight on its first title as soon as it arrives.
-                if (focusFirstLoaded) { focusFirstLoaded = false; r.list.post { if (popMenu == null && detail == null) r.list.getChildAt(0)?.requestFocus() } }
             }
         }
+        landFirst()
+        if (focusFirstLoaded) host.postDelayed({ landFirst(waited = true) }, 2_500)
     }
     return r
 }

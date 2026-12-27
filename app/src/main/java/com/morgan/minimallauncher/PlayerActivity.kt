@@ -369,7 +369,8 @@ class PlayerActivity : Activity() {
             background = GlassUi.panel(context, 18f, 0x40)
             setPadding(dp(context, 22f), dp(context, 14f), dp(context, 26f), dp(context, 16f))
         }
-        intent.getStringExtra(EXTRA_EYEBROW)?.let { banner.addView(GlassUi.text(this, it, 11f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply { letterSpacing = 0.12f }) }
+        intent.getStringExtra(EXTRA_EYEBROW)?.takeIf { it != "FILM" && it != "SERIES" }?.let {
+            banner.addView(GlassUi.text(this, it.lowercase().split(" ").joinToString(" ") { w -> w.replaceFirstChar { x -> x.uppercase() } }, 11.5f, R.font.inter_semibold, 0x99FFFFFF.toInt())) }
         titleText = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         bannerTitle = GlassUi.text(this, titleText, 22f, R.font.inter_semibold)
         bannerSub = GlassUi.text(this, intent.getStringExtra(EXTRA_SUBTITLE).orEmpty(), 13f, R.font.inter_medium, 0xCCFFFFFF.toInt())
@@ -433,56 +434,59 @@ class PlayerActivity : Activity() {
         root.addView(pauseInfo, 1, FrameLayout.LayoutParams(dp(this, 900f), -1, Gravity.START))
         setContentView(root)
         applySubtitleStyle()
-        handler.postDelayed({ banner.animate().alpha(0f).setDuration(600).start() }, 4500)
+        // The loading picture already says what a film or episode is; a channel says it here.
+        if (live) handler.postDelayed({ banner.animate().alpha(0f).setDuration(600).start() }, 4500) else banner.alpha = 0f
 
         seriesTitle = intent.getStringExtra(EXTRA_SERIES)
         image = intent.getStringExtra(EXTRA_IMAGE)
         if (!live) { setUpControls(root); setUpScrubPreview() }
-        // While it loads: the title's artwork as a card in the middle (over a dark, blurred copy), with its name
-        // underneath - instead of a black screen. Fades into the picture.
+        // While it loads: the title's own picture across the whole screen with its logo at the bottom left, like its page -
+        // instead of a black screen. Fades into the film.
         curtain = FrameLayout(this).apply {
             val c = this@PlayerActivity
             setBackgroundColor(0xFF000000.toInt())
-            val back = android.widget.ImageView(c).apply {
-                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; alpha = 0.3f
-                if (android.os.Build.VERSION.SDK_INT >= 31) setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60f, 60f, android.graphics.Shader.TileMode.CLAMP))
-            }
+            val back = android.widget.ImageView(c).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; alpha = 0f }
             addView(back, FrameLayout.LayoutParams(-1, -1))
-            val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            val card = android.widget.ImageView(c).apply {
-                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(c, 16f).toFloat(); setColor(0xFF1C1C1E.toInt()) }
+            fun shade(way: android.graphics.drawable.GradientDrawable.Orientation, vararg colours: Int) =
+                addView(View(c).apply { background = android.graphics.drawable.GradientDrawable(way, colours) }, FrameLayout.LayoutParams(-1, -1))
+            shade(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, 0xE6000000.toInt(), 0x66000000, 0, 0)
+            shade(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, 0x99000000.toInt(), 0x33000000, 0, 0)
+            val name = seriesTitle ?: titleText
+            // With only a tall poster: that at the right, over a dark, soft copy of itself.
+            val poster = android.widget.ImageView(c).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; visibility = View.GONE
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(c, 14f).toFloat(); setColor(0xFF1C1C1E.toInt()) }
                 clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             }
-            // The show's wide artwork when we have it (a tall cover cropped into a wide card cut the faces off);
-            // with only a tall poster, the card becomes poster-shaped instead.
-            val art = Prefs.string(c, "rart_" + (seriesTitle ?: titleText)) ?: image
-            art?.let { a ->
-                ImageLoader.load(back, a, ImageLoader.HERO)
-                ImageLoader.load(card, a, ImageLoader.HERO) { bmp ->
-                    if (bmp != null && bmp.height > bmp.width) card.layoutParams = LinearLayout.LayoutParams(dp(c, 170f), dp(c, 255f))
+            addView(poster, FrameLayout.LayoutParams(dp(c, 220f), dp(c, 330f), Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = dp(c, 72f) })
+            (Prefs.string(c, "rart_$name") ?: image)?.let { a ->
+                ImageLoader.load(back, a, ImageLoader.HERO, fade = false) { bmp ->
+                    val tall = bmp != null && (bmp.height > bmp.width || bmp.width < 600)          // or too small to fill a screen
+                    if (bmp != null && tall) {
+                        if (bmp.height <= bmp.width) poster.layoutParams = FrameLayout.LayoutParams(dp(c, 360f), dp(c, 203f), Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = dp(c, 60f) }
+                        if (android.os.Build.VERSION.SDK_INT >= 31) back.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60f, 60f, android.graphics.Shader.TileMode.CLAMP))
+                        poster.setImageBitmap(bmp); poster.visibility = View.VISIBLE
+                    }
+                    back.animate().alpha(if (tall) 0.4f else 1f).setDuration(320).start()
                 }
             }
-            if (art != null) col.addView(card, LinearLayout.LayoutParams(dp(c, 400f), dp(c, 225f)))
             // A film: "Now Showing", like the moment the cinema lights go down.
             isFilm = !live && seriesTitle == null && intent.getStringExtra(EXTRA_EYEBROW) != "START OVER"
-            if (isFilm) col.addView(GlassUi.text(c, "NOW SHOWING", 12f, R.font.inter_semibold, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.32f; gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 22f) })
-            col.addView(GlassUi.text(c, (seriesTitle ?: titleText), if (isFilm) 30f else 24f, R.font.inter_semibold).apply { maxLines = 2; gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, if (isFilm) 6f else 18f) })
-            if (isFilm) {
-                val year = Xtream.yearOf(titleText)?.toString().orEmpty()
-                val line = AvBadges.withBadges(c, year, titleText)
-                if (line.isNotBlank()) col.addView(GlassUi.text(c, "", 14f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply { text = line; gravity = Gravity.CENTER },
-                    LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 6f) })
-                // The backdrop drifts slowly while it loads.
-                back.animate().scaleX(1.08f).scaleY(1.08f).setDuration(9000).start()
-            }
-            intent.getStringExtra(EXTRA_SUBTITLE)?.takeIf { it.isNotBlank() }?.let {
-                col.addView(GlassUi.text(c, it, 14f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply { gravity = Gravity.CENTER },
-                    LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) })
-            }
-            addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+            if (isFilm) col.addView(GlassUi.text(c, "Now Showing", 14f, R.font.inter_semibold, 0xB3FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(c, 10f) })
+            val words = GlassUi.text(c, name.replace(YEAR_TAG, ""), 34f, R.font.inter_semibold).apply { maxLines = 2 }
+            val logo = android.widget.ImageView(c).apply { visibility = View.GONE }
+            col.addView(words, LinearLayout.LayoutParams(-2, -2)); col.addView(logo, LinearLayout.LayoutParams(-2, -2))
+            Prefs.string(c, "rid_$name")?.let { id -> Bg.run {
+                val b = try { HeroArt.logo(applicationContext, id) } catch (_: Throwable) { null } ?: return@run
+                runOnUiThread { if (!isDestroyed) { logo.setImageBitmap(b); logo.contentDescription = name; logo.visibility = View.VISIBLE; words.visibility = View.GONE } }
+            } }
+            val line = if (isFilm) AvBadges.withBadges(c, Xtream.yearOf(titleText)?.toString().orEmpty(), titleText) else intent.getStringExtra(EXTRA_SUBTITLE).orEmpty()
+            if (line.isNotBlank()) col.addView(GlassUi.text(c, "", 14f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply { text = line }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 10f) })
+            if (!live) addView(col, FrameLayout.LayoutParams(dp(c, 440f), -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(c, 40f), 0, 0, dp(c, 44f)) })
+            // The picture settles slowly while it loads.
+            back.scaleX = 1.06f; back.scaleY = 1.06f
+            back.animate().scaleX(1f).scaleY(1f).setDuration(9000).start()
         }
         root.addView(curtain, 1, FrameLayout.LayoutParams(-1, -1))
         curtainShownAt = android.os.SystemClock.uptimeMillis()

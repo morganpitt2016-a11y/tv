@@ -387,7 +387,7 @@ internal fun Context.metaLine(t: WatchCatalog.Title, d: WatchCatalog.Detail?, ep
         d?.age?.takeIf { it.isNotBlank() }?.let { "\u0000$it" },          // the age rating, in a box like tvOS
         d?.runtime?.takeIf { it > 0 }?.let { if (it >= 60 && t.type == "MOVIE") "${it / 60}h ${it % 60}m" else "$it min" },
         t.imdb?.let { "IMDb %.1f".format(it) },
-        t.genres.take(3).joinToString(", ").ifEmpty { null },
+        t.genres.take(if (episodes == null) 3 else 2).joinToString(", ").ifEmpty { null },
     )
     val b = android.text.SpannableStringBuilder()
     parts.forEachIndexed { i, p ->
