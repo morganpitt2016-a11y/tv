@@ -847,6 +847,7 @@ class MainActivity : AppCompatActivity() {
         val art = Prefs.string(this, "rart_$name") ?: item.image ?: return
         val box = shelf ?: FrameLayout(this).apply {
             alpha = 0f
+            forceHasOverlappingRendering(false)        // fades by blending, without copying the whole screen aside
             val img = ImageView(this@MainActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             addView(img, FrameLayout.LayoutParams(-1, -1))
             // Fades into the wallpaper towards the dock, and darkens behind the words.
@@ -1103,14 +1104,12 @@ class MainActivity : AppCompatActivity() {
             text.addView(label(subtitle, R.font.inter_medium, 11f, 0xB3FFFFFF.toInt()), marginTop(3))
             item.addView(text, LinearLayout.LayoutParams(dp(130), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
 
-            // A clear outline (your highlight colour, or white) and brighter words: growing a little was too easy to miss.
+            // A clear outline (your highlight colour, or white): growing a little was too easy to miss.
             val outline = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0) }
             frame.foreground = outline
-            text.forceHasOverlappingRendering(false)
             fun mark(has: Boolean) {
                 val accent = ProfileStyle.accent(this)
                 outline.setStroke(if (has) dp(3) else 0, if (!has) 0 else if (accent != 0) accent else 0xFFFFFFFF.toInt())
-                text.alpha = if (has) 1f else 0.7f
             }
             mark(false)
             item.setOnFocusChangeListener { _, has -> Motion.focus(frame, has, 1.1f, 10f); mark(has) }
