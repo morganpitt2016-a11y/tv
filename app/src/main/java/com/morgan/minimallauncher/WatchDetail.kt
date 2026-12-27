@@ -294,6 +294,7 @@ internal fun WatchActivity.playFilm(t: WatchCatalog.Title, url: String) {
     }
     val at = WatchHistory.seconds(this, url)
     Xtream.preResolve(url)            // the stream's connection gets ready while you choose
+    PlayerActivity.warmSubtitles(this, t.name)
     if (at <= 30) return go(false)
     GlassDialog(this).title(t.name).message("You stopped at ${WatchHistory.clock(at)}.")
         .button("Continue from ${WatchHistory.clock(at)}", GlassDialog.Style.BOLD) { go(false) }

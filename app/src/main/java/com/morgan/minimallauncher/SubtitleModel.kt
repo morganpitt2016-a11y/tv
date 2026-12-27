@@ -10,18 +10,41 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 
 /**
- * The speech model for Morgan's Subtitles: Moonshine Base (English, MIT licence) from sherpa-onnx's official releases.
- * Downloaded once (about 106 MB) the first time it's needed, checked against its published SHA-256 fingerprint while it
+ * The speech model for Morgan's Subtitles, from sherpa-onnx's official releases:
+ *  - Parakeet TDT-CTC 110M (English) by NVIDIA NeMo and Suno.ai, CC-BY-4.0. About half the mistakes of the one before it
+ *    once there's sound behind the voices (measured with tools/subs-test on the test/subtitle-accuracy branch).
+ *  - Moonshine Base (English, MIT licence): the one before, used until Parakeet has arrived, or if it's too slow here.
+ * Downloaded once (about 100 MB) the first time it's needed, checked against its published SHA-256 fingerprint while it
  * downloads, and thrown away if it doesn't match - nothing unchecked is ever used.
  */
 object SubtitleModel {
-    private const val NAME = "sherpa-onnx-moonshine-base-en-quantized-2026-02-27"
-    private const val URL_ = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$NAME.tar.bz2"
-    private const val SHA256 = "43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891"
-    private val FILES = setOf("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt")
+    enum class Model(val folder: String, val sha256: String, val files: Set<String>) {
+        PARAKEET("sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8", "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b",
+            setOf("model.int8.onnx", "tokens.txt")),
+        MOONSHINE("sherpa-onnx-moonshine-base-en-quantized-2026-02-27", "43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891",
+            setOf("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt"));
+        val url get() = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$folder.tar.bz2"
+    }
 
-    fun dir(c: Context) = File(c.filesDir, "stt/$NAME")
-    fun ready(c: Context) = FILES.all { File(dir(c), it).let { f -> f.exists() && f.length() > 0 } }
+    /** The one this TV should use: "subs_model" is set to "moonshine" where Parakeet can't keep up. */
+    private fun wanted(c: Context) = if (Prefs.string(c, "subs_model") == "moonshine") Model.MOONSHINE else Model.PARAKEET
+    fun dir(c: Context, m: Model) = File(c.filesDir, "stt/${m.folder}")
+    private fun has(c: Context, m: Model) = m.files.all { File(dir(c, m), it).let { f -> f.exists() && f.length() > 0 } }
+
+    /** The model to use right now: the wanted one, or whichever is already here. Null if neither is. */
+    fun current(c: Context): Model? = wanted(c).takeIf { has(c, it) } ?: Model.values().firstOrNull { has(c, it) }
+    fun ready(c: Context) = current(c) != null
+
+    /** Parakeet couldn't keep up with a film on this TV: the lighter one from now on. */
+    fun tooSlow(c: Context) = Prefs.setString(c, "subs_model", "moonshine")
+
+    /** This TV already makes subtitles, but not with the wanted model: fetch it while nothing is playing. Off the main thread. */
+    fun upgrade(c: Context) {
+        if (ready(c) && !has(c, wanted(c)) && engineOk) {
+            val ok = fetch(c, wanted(c))
+            Diag.send(c, "player", "subtitle model ${wanted(c)}: " + if (ok) "ready" else "failed - $lastError")
+        }
+    }
 
     /** Can this TV run the engine at all (the 32-bit Android build is included; other kinds of box go without). */
     val engineOk: Boolean by lazy {
@@ -34,14 +57,16 @@ object SubtitleModel {
     @Volatile var lastError: String? = null
 
     /** Fetch the model if it isn't here (blocking - call off the main thread). True once it's ready. */
-    @Synchronized fun ensure(c: Context): Boolean {
-        if (ready(c)) return true
+    fun ensure(c: Context): Boolean = ready(c) || fetch(c, wanted(c))
+
+    @Synchronized private fun fetch(c: Context, m: Model): Boolean {
+        if (has(c, m)) return true
         val free = c.filesDir.usableSpace
         if (free < 260L * 1024 * 1024) { lastError = "not enough space on this TV (needs about 250 MB free)"; return false }
         downloading = true; progress = 0; lastError = null
         val tmp = File(c.filesDir, "stt/.incoming").apply { deleteRecursively(); mkdirs() }
         try {
-            val conn = URL(URL_).openConnection() as HttpURLConnection
+            val conn = URL(m.url).openConnection() as HttpURLConnection
             conn.connectTimeout = 15_000; conn.readTimeout = 30_000; conn.instanceFollowRedirects = true
             conn.setRequestProperty("User-Agent", Net.USER_AGENT)
             if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP ${conn.responseCode}")
@@ -60,7 +85,7 @@ object SubtitleModel {
                     while (true) {
                         val e = tar.nextEntry ?: break
                         val name = e.name.substringAfterLast('/')
-                        if (e.isDirectory || name !in FILES) continue
+                        if (e.isDirectory || name !in m.files) continue
                         File(tmp, name).outputStream().use { tar.copyTo(it) }
                     }
                     // Read to the very end so the fingerprint covers the whole download.
@@ -69,9 +94,9 @@ object SubtitleModel {
             }
             conn.disconnect()
             val got = md.digest().joinToString("") { "%02x".format(it) }
-            if (got != SHA256) throw SecurityException("fingerprint didn't match")
-            if (!FILES.all { File(tmp, it).length() > 0 }) throw java.io.IOException("files missing")
-            val d = dir(c); d.deleteRecursively(); d.parentFile?.mkdirs()
+            if (got != m.sha256) throw SecurityException("fingerprint didn't match")
+            if (!m.files.all { File(tmp, it).length() > 0 }) throw java.io.IOException("files missing")
+            val d = dir(c, m); d.deleteRecursively(); d.parentFile?.mkdirs()
             if (!tmp.renameTo(d)) throw java.io.IOException("couldn't move into place")
             return true
         } catch (e: Exception) {

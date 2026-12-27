@@ -20,20 +20,25 @@ object OurSubtitles {
     private const val LIB = "https://ligqohydmupgahmlxqvy.supabase.co/rest/v1/subtitle_library"
     private const val LIBKEY = "sb_publishable_q0N-x_5djDRRq3ZHLfGAqQ_8_4_939Y"
     /** Everything we make is filed under this prefix - nothing else (old downloads) is ever read again. */
-    private const val PREFIX = "gen1-"
+    private const val PREFIX = "gen"
+    /** Made with the better model (2) or the one before (1): films done with the old one are done again, not reused. */
+    private fun generation(m: SubtitleModel.Model?) = if (m == SubtitleModel.Model.MOONSHINE) "${PREFIX}1-" else "${PREFIX}2-"
 
     /** The film's key: its exact TMDB id when the provider gave one, otherwise its name and year. */
-    fun key(title: String, year: Int, season: Int, episode: Int, tmdb: Int?): String {
+    fun key(title: String, year: Int, season: Int, episode: Int, tmdb: Int?, model: SubtitleModel.Model?): String {
+        val gen = generation(model)
         val ep = if (season > 0) "-s${season}e$episode" else ""
-        if (tmdb != null) return "${PREFIX}tmdb$tmdb$ep-en"
+        if (tmdb != null) return "${gen}tmdb$tmdb$ep-en"
         val t = title.lowercase().replace(Regex("\\s*[(\\[](19|20)\\d\\d[)\\]]\\s*$"), "").replace(Regex("[^a-z0-9]+"), "")
-        return "$PREFIX$t${if (season > 0) ep else "-${if (year > 0) year else 0}"}-en"
+        return "$gen$t${if (season > 0) ep else "-${if (year > 0) year else 0}"}-en"
     }
 
     private fun file(c: Context, k: String) = File(c.filesDir, "subs/$k.srt")
 
     /** A finished film's subtitles, if this TV or the library already has them. Off the main thread. */
     fun findSaved(c: Context, k: String): List<Line>? {
+        // A TV on the lighter model still takes the better one's work when another TV has done this film.
+        if (k.startsWith("${PREFIX}1-")) findSaved(c, k.replaceFirst("${PREFIX}1-", "${PREFIX}2-"))?.let { return it }
         val f = file(c, k)
         if (f.exists()) return parse(f.readText()).takeIf { it.size >= 20 }
         libGet(k)?.let { srt -> val l = parse(srt); if (l.size >= 20) { save(f, srt); return l } }

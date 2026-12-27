@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineMoonshineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineNemoEncDecCtcModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.SileroVadModelConfig
@@ -28,7 +29,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Morgan's Subtitles, made live: while you watch, a second, silent copy of the film's sound is decoded up to ~90 s
- * ahead of you; speech is found (Silero VAD) and written out (Moonshine), so the lines are ready before you reach them.
+ * ahead of you; speech is found (Silero VAD) and written out (see [SubtitleModel]), so the lines are ready before you reach them.
  * Skip and it starts again from where you landed. Everything happens on the TV - no sound leaves it.
  *
  * [playheadMs] is read to keep the reader just ahead; [onLines] gets every new batch of lines (on a worker thread).
@@ -46,45 +47,62 @@ class LiveSubtitles(
         private const val RATE = 16_000
         private const val AHEAD_MS = 90_000L
         @Volatile private var recognizer: OfflineRecognizer? = null
+        /** Which model [recognizer] was made from. */
+        @Volatile private var loaded: SubtitleModel.Model? = null
 
         /** The recogniser is big (~150 MB in memory): made once, kept while films play, let go with [releaseEngine]. */
         @Synchronized private fun engine(c: Context): OfflineRecognizer {
             recognizer?.let { return it }
-            val d = SubtitleModel.dir(c)
-            val cfg = OfflineRecognizerConfig(
-                featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80),
-                modelConfig = OfflineModelConfig(
-                    moonshine = OfflineMoonshineModelConfig(
-                        encoder = File(d, "encoder_model.ort").path,
-                        mergedDecoder = File(d, "decoder_model_merged.ort").path,
-                    ),
-                    tokens = File(d, "tokens.txt").path,
-                    numThreads = 3,                       // three of the four cores (video is decoded by its own chip)
-                    provider = "cpu",
-                ),
-            )
-            return OfflineRecognizer(null, cfg).also { recognizer = it }
+            val m = SubtitleModel.current(c) ?: throw java.io.IOException("no speech model")
+            val d = SubtitleModel.dir(c, m)
+            val model = when (m) {
+                SubtitleModel.Model.PARAKEET -> OfflineModelConfig(nemo = OfflineNemoEncDecCtcModelConfig(model = File(d, "model.int8.onnx").path))
+                SubtitleModel.Model.MOONSHINE -> OfflineModelConfig(moonshine = OfflineMoonshineModelConfig(
+                    encoder = File(d, "encoder_model.ort").path, mergedDecoder = File(d, "decoder_model_merged.ort").path))
+            }
+            model.tokens = File(d, "tokens.txt").path
+            model.numThreads = 3                          // three of the four cores (video is decoded by its own chip)
+            model.provider = "cpu"
+            val cfg = OfflineRecognizerConfig(featConfig = FeatureConfig(sampleRate = RATE, featureDim = 80), modelConfig = model)
+            return OfflineRecognizer(null, cfg).also { recognizer = it; loaded = m }
         }
 
         /** Workers using the recogniser right now, and whether it should go once the last one leaves. */
         @Volatile private var users = 0
         private var releaseWanted = false
         @Synchronized private fun acquire(c: Context): OfflineRecognizer { val r = engine(c); users++; releaseWanted = false; return r }
-        @Synchronized private fun leave() { users = (users - 1).coerceAtLeast(0); if (users == 0 && releaseWanted) free() }
+        @Synchronized private fun leave() { users = (users - 1).coerceAtLeast(0); if (users == 0 && releaseWanted && !warm()) free() }
         private fun free() { try { recognizer?.release() } catch (_: Exception) {}; recognizer = null; releaseWanted = false }
+
+        // Loading it takes 8-20 s on the Chromecast, so it's loaded while you're still choosing, not after the film starts.
+        private const val WARM_MS = 90_000L
+        @Volatile private var warmUntil = 0L
+        private fun warm() = android.os.SystemClock.uptimeMillis() < warmUntil
+
+        /**
+         * You're about to watch something you have subtitles on for: load the engine now. Let go again if nothing has
+         * used it a minute and a half later. Call on the main thread (see the note on [worker] about cores).
+         */
+        fun warmUp(c: Context) {
+            val app = c.applicationContext
+            warmUntil = android.os.SystemClock.uptimeMillis() + WARM_MS
+            Handler(android.os.Looper.getMainLooper()).postDelayed({ Bg.run { dropIfIdle() } }, WARM_MS + 1_000)
+            if (recognizer != null) return
+            Thread({ try { if (SubtitleModel.engineOk && SubtitleModel.ready(app)) engine(app) } catch (e: Throwable) {} }, "live-subs-warm").apply { isDaemon = true; start() }
+        }
 
         /** The TV's voice control borrows the same engine (see [Ears]): hand it back with [returnEngine]. */
         fun borrowEngine(c: Context): OfflineRecognizer = acquire(c)
         /** Voice is done: let the engine go now (~150 MB) unless subtitles are using it - the player lets it go when it closes. */
-        @Synchronized fun returnEngine() { users = (users - 1).coerceAtLeast(0); if (users == 0) free() }
+        @Synchronized fun returnEngine() { users = (users - 1).coerceAtLeast(0); if (users == 0 && !warm()) free() }
         /** Memory is short: let it go if nothing is using it right now. */
-        @Synchronized fun dropIfIdle() { if (users == 0) free() }
+        @Synchronized fun dropIfIdle(evenIfWarm: Boolean = false) { if (evenIfWarm) warmUntil = 0; if (users == 0 && !warm()) free() }
 
         /** Whether the speech engine is in use right now (never waits for it to load). */
         fun busy() = users > 0
 
         /** The player has closed: let the recogniser go - straight away, or as soon as a worker still mid-sentence is done. */
-        @Synchronized fun releaseEngine() { releaseWanted = true; if (users == 0) free() }
+        @Synchronized fun releaseEngine() { releaseWanted = true; if (users == 0 && !warm()) free() }
 
         /** "You", "So", "Right": what small speech models write over music and sound effects. */
         private val PHANTOM = setOf("you", "so", "right", "um", "uh", "hmm", "thank you", "thanks", "oh", "ah", "okay", "the", "i")
@@ -172,7 +190,7 @@ class LiveSubtitles(
         private var rate = 48_000; private var channels = 2
         private var lastUs = AudioSink.CURRENT_POSITION_NOT_SET.toLong(); private var endUs = 0L
         private var ended = false; private var params = PlaybackParameters.DEFAULT; private var attrs: AudioAttributes? = null
-        private var carry = 0.0                // resampler position between buffers
+        private var resampler = Resampler(rate, RATE)
         /** The player's own timestamps run ~10^12 us ahead of the film's: this is the gap to take off. */
         private var offsetUs = androidx.media3.common.C.TIME_UNSET
         override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) { offsetUs = outputStreamOffsetUs }
@@ -188,10 +206,10 @@ class LiveSubtitles(
             else AudioSink.SINK_FORMAT_UNSUPPORTED
         override fun getCurrentPositionUs(sourceEnded: Boolean) = if (lastUs < 0) AudioSink.CURRENT_POSITION_NOT_SET.toLong() else endUs
         override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
-            rate = inputFormat.sampleRate.takeIf { it > 0 } ?: 48_000; channels = inputFormat.channelCount.coerceAtLeast(1); ended = false; carry = 0.0
+            rate = inputFormat.sampleRate.takeIf { it > 0 } ?: 48_000; channels = inputFormat.channelCount.coerceAtLeast(1); ended = false; resampler = Resampler(rate, RATE)
         }
         override fun play() {}
-        override fun handleDiscontinuity() { carry = 0.0 }
+        override fun handleDiscontinuity() { resampler.reset() }
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
             if (!running) { buffer.position(buffer.limit()); return true }
             var ms = filmUs(presentationTimeUs) / 1000
@@ -205,28 +223,17 @@ class LiveSubtitles(
             val frames = buffer.remaining() / (2 * channels)
             if (frames > 0) {
                 val sb = buffer.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                // Down-mix to mono and resample (linear) to 16 kHz.
-                val step = rate.toDouble() / RATE
-                val outN = ((frames - carry) / step).toInt().coerceAtLeast(0)
-                val out = FloatArray(outN)
-                var pos = carry
-                for (i in 0 until outN) {
-                    val i0 = pos.toInt().coerceIn(0, frames - 1); val i1 = (i0 + 1).coerceAtMost(frames - 1); val f = (pos - i0).toFloat()
-                    var a: Float; var b: Float
-                    if (channels >= 6) {
-                        // 5.1 / 7.1: the dialogue is in the centre speaker (third channel) - listen mostly to that, not the
-                        // music and explosions in the others.
-                        a = sb.get(i0 * channels + 2) * 0.85f + (sb.get(i0 * channels) + sb.get(i0 * channels + 1)) * 0.075f
-                        b = sb.get(i1 * channels + 2) * 0.85f + (sb.get(i1 * channels) + sb.get(i1 * channels + 1)) * 0.075f
-                    } else {
-                        a = 0f; b = 0f
-                        for (ch in 0 until channels) { a += sb.get(i0 * channels + ch); b += sb.get(i1 * channels + ch) }
-                        a /= channels; b /= channels
-                    }
-                    out[i] = (a + (b - a) * f) / 32768f
-                    pos += step
+                // Down-mix to mono, then to the 16 kHz the speech engine hears.
+                val mono = FloatArray(frames)
+                for (i in 0 until frames) {
+                    val at = i * channels
+                    // 5.1 / 7.1: the dialogue is in the centre speaker (third channel) - listen mostly to that, not the
+                    // music and explosions in the others.
+                    val v = if (channels >= 6) sb.get(at + 2) * 0.85f + (sb.get(at) + sb.get(at + 1)) * 0.075f
+                        else { var s = 0f; for (ch in 0 until channels) s += sb.get(at + ch); s / channels }
+                    mono[i] = v / 32768f
                 }
-                carry = pos - frames
+                val out = resampler.run(mono)
                 queue.offer(ms to out)
                 readMs = ms
                 if (chunks++ == 0) onStatus("first sound read at ${ms / 1000}s (${secs()}s after starting, ${rate} Hz ${channels}ch)")
@@ -252,19 +259,21 @@ class LiveSubtitles(
         override fun setVolume(volume: Float) {}
         override fun pause() {}
         override fun flush() {
-            ended = false; carry = 0.0
+            ended = false; resampler.reset()
             // The player has just thrown away the sound from before the jump: the next sound is from where we jumped to.
             val p = pendingTarget
             if (p >= 0) { pendingTarget = -1; target = p }
         }
-        override fun reset() { ended = false; carry = 0.0 }
+        override fun reset() { ended = false; resampler.reset() }
     }
 
     // ---------- Writing it out ----------
 
     private fun work() {
         val te = android.os.SystemClock.uptimeMillis()
-        val rec = try { acquire(app).also { onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s") } } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
+        val rec = try { acquire(app).also { onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s ($loaded)") } } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
+        // The film carried on while the engine loaded: start from where you are now, not with what's already been said.
+        android.os.Handler(android.os.Looper.getMainLooper()).post { if (running && generation == 0 && playheadMs() > coveredFromMs + 4_000) jumpTo(playheadMs()) }
         try { workWith(rec) } finally { leave() }
     }
 
@@ -287,6 +296,8 @@ class LiveSubtitles(
         val ring = FloatArray(40 * RATE)                 // circular: sample n (since reset) lives at n % size
         var gS = -1L; var gE = -1L                       // the stretch waiting to be written out (samples since reset)
         val pad = RATE / 4                               // a quarter of a second either side: no clipped words
+        var writtenTo = 0L                               // never hear the same moment twice (words were doubled at the joins)
+        var heardMs = 0L; var workMs = 0L                // how fast the writing is, for the log and the check below
         fun audio(from: Long, to: Long): FloatArray {
             val a = maxOf(from, fed - ring.size + 1, 0L); val b = minOf(to, fed)
             if (b <= a) return FloatArray(0)
@@ -294,13 +305,16 @@ class LiveSubtitles(
         }
         fun write(out: MutableList<OurSubtitles.Line>) {
             if (gS < 0) return
-            val from = (gS - pad).coerceAtLeast(0L); val to = minOf(gE + pad, fed)
+            val from = maxOf(gS - pad, writtenTo); val to = minOf(gE + pad, fed)
             val start = baseMs + gS * 1000 / RATE; val end = baseMs + gE * 1000 / RATE
             gS = -1; gE = -1
             val clip = audio(from, to); if (clip.size < RATE / 5) return
+            writtenTo = to
+            val began = android.os.SystemClock.uptimeMillis()
             val s = rec.createStream()
             try { s.acceptWaveform(clip, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start)?.let { out += cards(it, start, end) } }
             finally { s.release() }
+            heardMs += clip.size * 1000L / RATE; workMs += android.os.SystemClock.uptimeMillis() - began
         }
         var lastReport = android.os.SystemClock.uptimeMillis()
         var segs = 0
@@ -308,18 +322,22 @@ class LiveSubtitles(
             while (running) {
                 if (android.os.SystemClock.uptimeMillis() - lastReport > 60_000) {
                     lastReport = android.os.SystemClock.uptimeMillis()
-                    onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines")
+                    onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines, ${workMs / 10 / (heardMs / 1000).coerceAtLeast(1)}% of real time")
+                    // Speech has to be written well inside the time it takes to say it, or the lines fall behind the film.
+                    if (loaded == SubtitleModel.Model.PARAKEET && heardMs > 60_000 && workMs > heardMs * 7 / 10) {
+                        SubtitleModel.tooSlow(app); onStatus("Parakeet is too slow on this TV - the lighter model from the next film")
+                    }
                 }
                 val item = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
                 val made = ArrayList<OurSubtitles.Line>()
-                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); gS = -1; gE = -1 }
+                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); gS = -1; gE = -1; writtenTo = 0 }
                 val (ms, raw) = item
                 val samples = highPass.run(raw)
                 // A gap in the sound (a jump the reader made by itself): finish what was waiting, start counting again.
                 val expect = if (baseMs < 0) -1L else baseMs + fed * 1000 / RATE
                 if (baseMs < 0 || kotlin.math.abs(ms - expect) > 1500) {
                     write(made)
-                    vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0)
+                    vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0); writtenTo = 0
                 }
                 var buf = if (pending.isEmpty()) samples else pending + samples
                 var off = 0
@@ -329,17 +347,20 @@ class LiveSubtitles(
                     vad.acceptWaveform(w); off += window; fed += window
                 }
                 pending = if (off < buf.size) buf.copyOfRange(off, buf.size) else FloatArray(0)
+                // Only just ahead of you (the start, or after a skip): each line goes up as soon as it's said, rather than
+                // waiting to hear whether the sentence goes on.
+                val tight = baseMs + fed * 1000 / RATE < playheadMs() + 8_000
                 while (!vad.empty()) {
                     val seg = vad.front(); vad.pop()
                     if (gen != generation) break
                     segs++
                     val s0 = seg.start.toLong(); val e0 = s0 + seg.samples.size
                     // Close to the last stretch (a breath, not a new scene) and still sentence-sized: hear them as one.
-                    if (gS >= 0 && s0 - gE < RATE * 7 / 10 && e0 - gS < RATE * 12) gE = e0
+                    if (!tight && gS >= 0 && s0 - gE < RATE * 7 / 10 && e0 - gS < RATE * 12) gE = e0
                     else { write(made); gS = s0; gE = e0 }
                 }
                 // Nothing more said for a second and a half: write the waiting stretch out.
-                if (gS >= 0 && fed - gE > RATE * 3 / 2) write(made)
+                if (gS >= 0 && (tight || fed - gE > RATE * 3 / 2)) write(made)
                 if (made.isNotEmpty() && gen == generation) { this.made += made.size; onLines(made) }
             }
         } catch (_: InterruptedException) {
@@ -397,9 +418,9 @@ class LiveSubtitles(
         val bare = t.lowercase().trim('.', ',', '!', '?', ' ')
         if (durMs < 1600 && bare in PHANTOM) return null
         // Over noise, speech models make sentences up: the same words over and over, or far more words than the
-        // stretch of sound could hold (nobody says more than ~5 words a second).
+        // stretch of sound could hold (even fast talkers stay under ~8 words a second).
         val words = t.split(' ')
-        if (durMs > 0 && words.size > 3 && words.size * 1000f / durMs > 5.5f) return null
+        if (durMs > 0 && words.size > 3 && words.size * 1000f / durMs > 8f) return null
         val tidy = dedupeRepeats(words)
         if (tidy.size < words.size / 2 && words.size > 6) return null
         return tidy.joinToString(" ")

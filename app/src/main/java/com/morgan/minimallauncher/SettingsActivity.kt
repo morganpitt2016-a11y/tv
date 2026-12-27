@@ -394,6 +394,11 @@ class SettingsActivity : AppCompatActivity() {
         group {
             row("Check for Updates", chevron = true) { checkForUpdates() }
             row("Health Check", chevron = true) { Health.show(this) }
+            row("Speech Credits", chevron = true) {
+                GlassDialog(this).title("Speech Credits").message("Morgan's Subtitles and voice are heard on this TV by Parakeet TDT-CTC 110M, by NVIDIA NeMo and Suno.ai " +
+                    "(licence CC BY 4.0, creativecommons.org/licenses/by/4.0), in the smaller version made by the sherpa-onnx project, or by Moonshine Base by Useful Sensors (MIT licence).")
+                    .button("Done", GlassDialog.Style.BOLD).show()
+            }
             row("Photo Credits", chevron = true) {
                 GlassDialog(this).title("Photo Credits").message(getString(R.string.wallpaper_credits))
                     .button("Done", GlassDialog.Style.BOLD).show()

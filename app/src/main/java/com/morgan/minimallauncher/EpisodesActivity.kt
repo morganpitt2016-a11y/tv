@@ -50,6 +50,8 @@ class EpisodesActivity : Activity() {
         name = intent.getStringExtra(EXTRA_NAME).orEmpty()
         image = intent.getStringExtra(EXTRA_IMAGE)
         val c = this
+        // Subtitles on for this show: their engine loads while you pick an episode (once this page has drawn).
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (!isDestroyed) PlayerActivity.warmSubtitles(this, name) }, 1_200)
         val root = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()) }
         // The show's artwork, full screen, fading into black at the bottom and left.
         val backdrop = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.9f }

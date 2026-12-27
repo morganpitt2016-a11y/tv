@@ -483,7 +483,7 @@ class LauncherApp : Application() {
         val all = level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         ImageLoader.trim(all)
         if (all) { AppTiles.clear(); TileRenderer.clear() }
-        Bg.run { LiveSubtitles.dropIfIdle(); Brain.stop() }
+        Bg.run { LiveSubtitles.dropIfIdle(evenIfWarm = all); Brain.stop() }
     }
 
     override fun onCreate() {
@@ -549,6 +549,14 @@ class LauncherApp : Application() {
         }
         try { Xtream.warm(this) } catch (e: Exception) {}
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ Updater.maybeUpdate(this) }, 25_000)      // films, series and channels ready before you ask
+        // The better subtitle model, fetched in the background when no film is on.
+        val main = Handler(Looper.getMainLooper())
+        main.postDelayed(object : Runnable {
+            override fun run() {
+                if (PlayerActivity.onScreen?.get() != null) main.postDelayed(this, 600_000)
+                else Bg.run { SubtitleModel.upgrade(this@LauncherApp) }
+            }
+        }, 60_000)
         // A few seconds after start (not during it), get the TV guide and the streaming services
         // ready, so Live TV and Watch open instantly instead of loading.
         Handler(Looper.getMainLooper()).postDelayed({

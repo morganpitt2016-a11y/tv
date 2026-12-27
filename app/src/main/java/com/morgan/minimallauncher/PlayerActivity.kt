@@ -226,7 +226,7 @@ class PlayerActivity : Activity() {
             OurSubtitles.clearOldDownloads(app)
             // Filed under the film's exact id (from the provider) when there is one.
             val tmdb = try { Xtream.tmdbId(app, u, name, year, season > 0) } catch (e: Exception) { null }
-            val k = OurSubtitles.key(name, year, season, ep, tmdb)
+            val k = OurSubtitles.key(name, year, season, ep, tmdb, SubtitleModel.current(app))
             val saved = try { OurSubtitles.findSaved(app, k) } catch (e: Exception) { null }
             if (saved != null) {
                 Diag.send(app, "player", "Morgan's Subtitles for \"$name\"${if (season > 0) " S${season}E$ep" else ""}: ${saved.size} lines, already made")
@@ -1226,7 +1226,7 @@ class PlayerActivity : Activity() {
         } else if (pos >= 2) ResumeStore.upsert(c, ResumeStore.Item(key, kind, name, seriesTitle, curSeason, curEpisode, url, image, pos, dur, now))
     }
 
-    private fun trackKey() = (seriesTitle ?: titleText).lowercase().replace(Regex("[^a-z0-9]+"), "")
+    private fun trackKey() = trackKey(seriesTitle ?: titleText)
 
     private fun showBanner(ms: Long = 3500) {
         banner.animate().cancel(); banner.alpha = 1f
@@ -2972,7 +2972,16 @@ class PlayerActivity : Activity() {
                 d.button("Play Anyway") { go() }.button("Cancel").show()
                 return
             }
+            if (!live) warmSubtitles(c, series ?: title)
             playNow(c, url, title, live, subtitle, eyebrow, alt, fromStart, liveId, series, queue, image, season, episode, liveCat)
+        }
+
+        private fun trackKey(name: String) = name.lowercase().replace(Regex("[^a-z0-9]+"), "")
+
+        /** You have subtitles on for this film or show: get the speech engine loading while you choose. Main thread. */
+        fun warmSubtitles(c: Context, name: String) {
+            val wanted = Prefs.string(c, ProfileManager.scope(c, "trk_t_${trackKey(name)}"))
+            if (wanted != null && wanted != "off" && Prefs.bool(c, "our_subs", true)) LiveSubtitles.warmUp(c)
         }
 
         /** The VPN app on this TV, if there is one: (package, name). */
