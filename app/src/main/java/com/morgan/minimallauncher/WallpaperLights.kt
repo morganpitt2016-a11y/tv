@@ -10,25 +10,25 @@ import kotlin.math.max
  * Only when TV Colour Lights is on (and Wallpaper Lights isn't turned off in Settings).
  */
 class WallpaperLights(private val c: Context) {
-    private var link: MagicHue.Link? = null
+    private var link: PhilipsLights.Link? = null
     private val cur = floatArrayOf(-1f, 0f, 0f)
     @Volatile private var target: IntArray? = null
     @Volatile private var gen = 0
 
-    fun enabled() = MagicHue.syncOn(c) && Prefs.bool(c, "wallpaper_lights", true) && MagicHue.allowed(c)
+    fun enabled() = PhilipsLights.syncOn(c) && Prefs.bool(c, "wallpaper_lights", true) && PhilipsLights.allowed(c)
 
     /** A new photo is showing (or home came back): glide to its colour. */
     fun show(bmp: Bitmap?) {
         if (bmp == null || !enabled()) return
-        val ip = MagicHue.ip(c) ?: return
+        val lights = PhilipsLights.room(c) ?: return
         val my = ++gen
         Bg.run {
             val col = try { ColourEngine.dominant(bmp) } catch (e: Exception) { return@run }
             // Calm and dim enough to sit behind a home screen, through the same maths as the film lights.
             val t = ColourEngine.toLed(col, 0.5f)
-            val l = synchronized(this) { if (my != gen) return@run; link ?: MagicHue.Link(ip).also { it.begin(); link = it } }
+            val l = synchronized(this) { if (my != gen) return@run; link ?: PhilipsLights.Link(lights).also { it.begin(); link = it } }
             target = t
-            if (cur[0] < 0) { l.before?.third?.let { b -> cur[0] = b[0].toFloat(); cur[1] = b[1].toFloat(); cur[2] = b[2].toFloat() } ?: run { cur[0] = t[0].toFloat(); cur[1] = t[1].toFloat(); cur[2] = t[2].toFloat() } }
+            if (cur[0] < 0) { l.before?.let { b -> cur[0] = b[0].toFloat(); cur[1] = b[1].toFloat(); cur[2] = b[2].toFloat() } ?: run { cur[0] = t[0].toFloat(); cur[1] = t[1].toFloat(); cur[2] = t[2].toFloat() } }
             // About 3 seconds of glide, 25 steps a second.
             for (i in 0 until 75) {
                 if (my != gen) return@run

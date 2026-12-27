@@ -284,7 +284,7 @@ class VoiceActivity : AppCompatActivity() {
     private fun lights(s: String): String? {
         if (!Regex("\\b(lights?|lamps?|led|leds)\\b").containsMatchIn(s)) return null
         val c = applicationContext
-        if (MagicHue.ip(c) == null) return "No lights set up yet - Settings › Magic Hue Lights"
+        if (PhilipsLights.room(c) == null) return "No lights set up yet - Settings › Philips Lights"
         Regex("\\bin (\\d+|an?|one|two|half an) ?(hours?|minutes?|mins?)\\b").find(s)?.let { m ->
             val n = when (m.groupValues[1]) { "a", "an", "one" -> 1.0; "two" -> 2.0; "half an" -> 0.5; else -> m.groupValues[1].toDouble() }
             val mins = if (m.groupValues[2].startsWith("h")) (n * 60).toInt() else n.toInt()

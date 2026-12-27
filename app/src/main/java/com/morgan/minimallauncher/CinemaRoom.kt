@@ -8,23 +8,23 @@ import android.os.HandlerThread
 
 /**
  * The room becomes the cinema when a film starts in the launcher's player:
- *  - the Magic Hue lights glide from how they were into the film's own colour (taken from its artwork) while the
+ *  - the Philips lights glide from how they were into the film's own colour (taken from its artwork) while the
  *    "Now Showing" card is up, then the picture takes over (TV Colour Lights) - or, with those off, a dim glow
  *    in the film's colour stays for the whole film;
  *  - notifications go quiet (Do Not Disturb) for the film;
  *  - when the credits roll the "house lights" come up slowly, warm, like a real cinema;
  *  - leaving puts the lights and notifications back exactly as they were.
  *
- * Settings › Magic Hue Lights › Cinema Room (on by default once the lights are found).
+ * Settings › Philips Lights › Cinema Room (on by default once the lights are found).
  */
-class CinemaRoom(private val app: Context, host: String) {
+class CinemaRoom(private val app: Context, lights: PhilipsLights.Room) {
     companion object {
-        fun enabled(c: Context) = MagicHue.ip(c) != null && Prefs.bool(c, "cinema_room", true) && MagicHue.allowed(c) &&
+        fun enabled(c: Context) = PhilipsLights.room(c) != null && Prefs.bool(c, "cinema_room", true) && PhilipsLights.allowed(c) &&
             Prefs.string(c, "lights_mode").let { it == null || it == LightsMode.TV }      // a picked colour / Off: films leave the lights alone
         private val HOUSE = intArrayOf(255, 170, 95)      // warm white, as the LEDs show it
     }
 
-    val link = MagicHue.Link(host) { Diag.send(app, "lights", it) }
+    val link = PhilipsLights.Link(lights) { Diag.send(app, "lights", it) }
     private val thread = HandlerThread("cinema-room").apply { start() }
     private val bg = Handler(thread.looper)
     private var cur = floatArrayOf(0f, 0f, 0f)
@@ -41,7 +41,7 @@ class CinemaRoom(private val app: Context, host: String) {
         // Tagged "fade" so the film's own lights can cancel it when they take over (it used to keep fading underneath).
         bg.postAtTime({
             // Start from how the lights were (read by begin() on the link's own thread a moment ago).
-            link.before?.third?.let { cur = floatArrayOf(it[0].toFloat(), it[1].toFloat(), it[2].toFloat()) }
+            link.before?.let { cur = floatArrayOf(it[0].toFloat(), it[1].toFloat(), it[2].toFloat()) }
             fadeTo(scaled(palette, 0.45f), 3000)
         }, "fade", android.os.SystemClock.uptimeMillis() + 500)
         dndWasOn = CinemaMode.setDnd(app, true, "film_dnd_before")
@@ -66,7 +66,7 @@ class CinemaRoom(private val app: Context, host: String) {
         thread.quitSafely()
     }
 
-    // The palette is a screen colour; the strip gets it through the same maths (white balance, LED curve) as the film.
+    // The palette is a screen colour; the lights get it through the same maths (white balance, LED curve) as the film.
     private fun scaled(c: IntArray, k: Float) = ColourEngine.toLed(c, k)
 
     /** A smooth glide to [to] over [ms], ~30 steps a second, eased in and out. */

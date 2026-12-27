@@ -28,20 +28,20 @@ object Soundscape {
         val k = kind(c)
         if (k == "off" || running) return
         running = true
-        val ip = if (MagicHue.syncOn(c) && MagicHue.allowed(c)) MagicHue.ip(c) else null
-        thread = Thread({ try { play(k, ip) } catch (_: Exception) {} finally { if (thread === Thread.currentThread()) running = false } }, "soundscape").apply { isDaemon = true; start() }
+        val lights = if (PhilipsLights.syncOn(c) && PhilipsLights.allowed(c)) PhilipsLights.room(c) else null
+        thread = Thread({ try { play(k, lights) } catch (_: Exception) {} finally { if (thread === Thread.currentThread()) running = false } }, "soundscape").apply { isDaemon = true; start() }
     }
 
     fun stop() { running = false }
 
-    private fun play(k: String, ip: String?) {
+    private fun play(k: String, lights: PhilipsLights.Room?) {
         val fs = 44100
         val min = AudioTrack.getMinBufferSize(fs, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
         val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(fs).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
             .setBufferSizeInBytes(max(min, fs)).setTransferMode(AudioTrack.MODE_STREAM).build()
-        val link = ip?.let { MagicHue.Link(it).also { l -> l.begin() } }
+        val link = lights?.let { PhilipsLights.Link(it).also { l -> l.begin() } }
         track.play()
         val rnd = java.util.Random()
         val frames = 1024

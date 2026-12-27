@@ -32,7 +32,7 @@ class PlayerActivity : Activity() {
 
     private var player: ExoPlayer? = null
     private lateinit var view: PlayerView
-    /** TV Colour Lights: the Magic Hue lights follow the picture while it plays (Settings › Magic Hue Lights). */
+    /** TV Colour Lights: the Philips lights follow the picture while it plays (Settings › Philips Lights). */
     private var colourSync: TvColourSync? = null
     private var droppedTotal = 0
     private var videoNote = ""
@@ -495,10 +495,10 @@ class PlayerActivity : Activity() {
         }
         root.addView(curtain, 1, FrameLayout.LayoutParams(-1, -1))
         curtainShownAt = android.os.SystemClock.uptimeMillis()
-        // A film with the Magic Hue lights: the room starts turning into the cinema now, while the card is up.
-        val roomIp = MagicHue.ip(this)
-        if (isFilm && roomIp != null && CinemaRoom.enabled(this)) {
-            val r = CinemaRoom(applicationContext, roomIp).also { room = it }
+        // A film with the Philips lights: the room starts turning into the cinema now, while the card is up.
+        val roomLights = PhilipsLights.room(this)
+        if (isFilm && roomLights != null && CinemaRoom.enabled(this)) {
+            val r = CinemaRoom(applicationContext, roomLights).also { room = it }
             val art = Prefs.string(this, "rart_$titleText") ?: image
             if (art == null) r.begin(null)
             else Bg.run { val b = try { ImageLoader.fetch(applicationContext, art, ImageLoader.ICON) } catch (_: Exception) { null }; runOnUiThread { if (room === r) r.begin(b) } }
@@ -661,7 +661,7 @@ class PlayerActivity : Activity() {
                 // reads a second dropped 20-50 frames every few seconds (Modern Family 720p, The Hurt Locker), while the
                 // same files with the lights off played smoothly. So it plays tunnelled and the lights follow the sound.
                 val hevc = codecs.startsWith("hvc1") || codecs.startsWith("hev1") || format.sampleMimeType == "video/hevc"
-                val needsTunnel = format.width > 1920 || (tenBit && format.width >= 1600) || (hevc && MagicHue.syncOn(this@PlayerActivity)) ||
+                val needsTunnel = format.width > 1920 || (tenBit && format.width >= 1600) || (hevc && PhilipsLights.syncOn(this@PlayerActivity)) ||
                     format.colorInfo?.colorTransfer.let { it == androidx.media3.common.C.COLOR_TRANSFER_ST2084 || it == androidx.media3.common.C.COLOR_TRANSFER_HLG }
                 if (needsTunnel && !tunnelled) tunnelNow("heavy video ($videoNote)")
             }
@@ -1191,22 +1191,22 @@ class PlayerActivity : Activity() {
     }
 
     private fun startColourSync() {
-        val ip = MagicHue.ip(this)
+        val lights = PhilipsLights.room(this)
         val r = room
         if (houseLit) return
         // A film without TV Colour Lights: a dim glow in the film's colour stays for the film.
-        if (r != null && !MagicHue.syncOn(this)) { r.hold(); return }
-        if (!MagicHue.syncOn(this) || ip == null || !MagicHue.allowed(this)) { if (tunnelled) r?.hold(); return }
+        if (r != null && !PhilipsLights.syncOn(this)) { r.hold(); return }
+        if (!PhilipsLights.syncOn(this) || lights == null || !PhilipsLights.allowed(this)) { if (tunnelled) r?.hold(); return }
         val sv = view.videoSurfaceView as? android.view.SurfaceView
         if (sv == null) { Diag.send(this, "lights", "TV Colour Lights: no SurfaceView (${view.videoSurfaceView?.javaClass?.simpleName})"); return }
-        if (colourSync == null) Diag.send(this, "lights", "TV Colour Lights starting → $ip")
+        if (colourSync == null) Diag.send(this, "lights", "TV Colour Lights starting → $lights")
         r?.handOver()
         // 4D Mode: the room reacts to what it hears - explosions, gunshots, jump scares. (When the lights follow the
         // sound, the soundtrack is listened to even with 4D Mode off - its loudness drives them.)
         val fourD = !live && Prefs.bool(this, "fourd_mode", true)
         SoundEvents.listener = if (fourD || tunnelled || pictureFirst) { kind -> if (!houseLit && fourD) colourSync?.impulse(kind) } else null
-        val cs = colourSync ?: (if (r != null) TvColourSync(applicationContext, sv, ip, shared = r.link, seed = r.current())
-            else TvColourSync(applicationContext, sv, ip)).also { colourSync = it; it.gentle = heavyVideo || bigHevc || Device.lite(this); it.perShot = keyTap.enabled; if (lightsTest == 2) it.minGapMs = 1500L
+        val cs = colourSync ?: (if (r != null) TvColourSync(applicationContext, sv, lights, shared = r.link, seed = r.current())
+            else TvColourSync(applicationContext, sv, lights)).also { colourSync = it; it.gentle = heavyVideo || bigHevc || Device.lite(this); it.perShot = keyTap.enabled; if (lightsTest == 2) it.minGapMs = 1500L
                 it.mood(Prefs.string(this, ResumeStore.keyOf("genres", seriesTitle ?: titleText)).orEmpty()) }
         // Tunnelled (10-bit) films can't be read at all, and some films drop frames if they are: follow the sound.
         // Can't see the picture (10-bit): a neutral warm glow, never a guessed colour (artwork isn't the scene - Percy

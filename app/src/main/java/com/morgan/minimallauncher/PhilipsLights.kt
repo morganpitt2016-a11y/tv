@@ -1,0 +1,384 @@
+package com.morgan.minimallauncher
+
+import android.content.Context
+import android.os.SystemClock
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.security.KeyStore
+import java.util.Base64
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Philips WiZ lights, driven directly over the home Wi-Fi (UDP port 38899) - no cloud, no app, and fast enough to
+ * follow the picture (measured on Morgan's two bulbs: 20 changes a second each, none lost).
+ *
+ * The bulbs only obey commands signed with the home's own WiZ key. It's given to the TV once, through [giveKey], and
+ * kept sealed by the TV's hardware keystore: never shown, logged, synced or copied to another TV.
+ */
+object PhilipsLights {
+    private const val KEY_LIGHTS = "philips_lights"      // "mac=ip,mac=ip"
+    private const val KEY_SECRET = "wiz_key"             // sealed (see [seal])
+    private const val KEY_SYNC = "lights_sync"
+    private const val KEY_LIT = "philips_lit"            // which were on when Lights Down switched them off
+    private const val PORT = 38899
+    private const val GET = """{"method":"getPilot","params":{}}"""
+    private const val OFF = "\"state\":false"
+    /** How strongly the white LEDs are used next to the coloured ones (they're much brighter). */
+    private const val WHITE = 0.5f
+
+    /** The lights in this room and the key they obey. */
+    class Room internal constructor(private val app: Context, @Volatile internal var ips: List<String>, internal val key: ByteArray) {
+        private var lookedAt = 0L
+        override fun toString() = ips.joinToString()      // never the key
+
+        /** A light didn't answer: the router may have given it a new address. */
+        @Synchronized internal fun lookAgain() {
+            val now = SystemClock.uptimeMillis()
+            if (lookedAt != 0L && now - lookedAt < 60_000L) return
+            lookedAt = now
+            Bg.run {
+                val known = saved(app); val seen = discover()
+                val moved = known.mapValues { (mac, ip) -> seen[mac] ?: ip }
+                if (moved != known) { save(app, moved); ips = moved.values.toList() }
+            }
+        }
+    }
+
+    @Volatile private var cached: Room? = null
+
+    /** The lights, once they've been found and the TV has their key; otherwise null. */
+    fun room(c: Context): Room? {
+        cached?.let { return it }
+        val app = c.applicationContext
+        val ips = saved(app).values.toList()
+        if (ips.isEmpty()) return null
+        return Room(app, ips, unseal(app) ?: return null).also { cached = it }
+    }
+
+    fun summary(c: Context): String {
+        val n = saved(c).size
+        return when { n == 0 -> "Not found yet"; room(c) == null -> "Key needed"; n == 1 -> "1 light"; else -> "$n lights" }
+    }
+
+    fun syncOn(c: Context) = Prefs.bool(c, KEY_SYNC, false) && room(c) != null
+    fun setSync(c: Context, on: Boolean) = Prefs.setBool(c, KEY_SYNC, on)
+    /** Cinema Mode has switched the lights off: nothing turns them back on until it ends. */
+    fun allowed(c: Context) = !RoomLights.isDown(c)
+
+    // ---------- Setting up ----------
+
+    /** Look for lights on the Wi-Fi and remember them (blocking, about 3 seconds). How many are known now. */
+    fun find(c: Context): Int {
+        val all = saved(c) + discover()
+        if (all.isNotEmpty()) { save(c, all); cached = null }
+        return all.size
+    }
+
+    /** Take the WiZ key, but only if a light proves it's the right one. Null when it worked, otherwise what's wrong. */
+    fun giveKey(c: Context, text: String): String? {
+        val hex = text.trim().lowercase()
+        if (!Regex("[0-9a-f]{32}").matches(hex)) return "That isn't a WiZ key"
+        if (find(c) == 0) return "No Philips lights found"
+        val key = bytes(hex)
+        if (saved(c).values.none { proves(it, key) }) return "The lights didn't accept that key"
+        Prefs.setString(c, KEY_SECRET, seal(key))
+        cached = null
+        return null
+    }
+
+    /** The old Magic Hue strip is gone: carry its on/off choice over and forget the rest. */
+    fun retireOldLights(c: Context) {
+        val p = c.getSharedPreferences("launcher_settings", Context.MODE_PRIVATE)
+        val old = listOf("magichue_ip", "magichue_sync", "mh_before", "lights_wb")
+        if (old.none { p.contains(it) }) return
+        val e = p.edit()
+        if (p.contains("magichue_sync") && !p.contains(KEY_SYNC)) e.putBoolean(KEY_SYNC, p.getBoolean("magichue_sync", false))
+        old.forEach { e.remove(it) }
+        e.apply()
+    }
+
+    private fun saved(c: Context): Map<String, String> =
+        Prefs.string(c, KEY_LIGHTS).orEmpty().split(",").filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+    private fun save(c: Context, lights: Map<String, String>) = Prefs.setString(c, KEY_LIGHTS, lights.entries.joinToString(",") { "${it.key}=${it.value}" })
+
+    /** Every WiZ light answering on this network: hardware id to address. Asked several times, as broadcasts get lost. */
+    private fun discover(): Map<String, String> {
+        val found = sortedMapOf<String, String>()
+        try {
+            DatagramSocket().use { s ->
+                s.broadcast = true; s.soTimeout = 250
+                val ask = """{"method":"getSystemConfig","params":{}}""".toByteArray()
+                val everyone = InetAddress.getByName("255.255.255.255")
+                val end = SystemClock.uptimeMillis() + 3000
+                var next = 0L
+                while (SystemClock.uptimeMillis() < end) {
+                    if (SystemClock.uptimeMillis() >= next) { next = SystemClock.uptimeMillis() + 500; s.send(DatagramPacket(ask, ask.size, everyone, PORT)) }
+                    val (ip, text) = hear(s) ?: continue
+                    val mac = try { JSONObject(text).optJSONObject("result")?.optString("mac") } catch (_: Exception) { null }
+                    if (mac != null && Regex("[0-9a-fA-F]{12}").matches(mac)) found[mac] = ip
+                }
+            }
+        } catch (_: Exception) {}
+        return found
+    }
+
+    // ---------- The key, sealed by the TV's own keystore ----------
+
+    private fun vault(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey("philips-lights", null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder("philips-lights", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+
+    private fun seal(key: ByteArray): String {
+        val x = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, vault()) }
+        return Base64.getEncoder().encodeToString(x.iv + x.doFinal(key))
+    }
+
+    private fun unseal(c: Context): ByteArray? = try {
+        Prefs.string(c, KEY_SECRET)?.let {
+            val all = Base64.getDecoder().decode(it)
+            Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, vault(), GCMParameterSpec(128, all, 0, 12)) }.doFinal(all, 12, all.size - 12)
+        }
+    } catch (_: Exception) { null }
+
+    // ---------- Talking to the lights ----------
+
+    internal fun bytes(hex: String) = ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    internal fun signature(part: String, key: ByteArray): String =
+        Base64.getEncoder().encodeToString(Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(part.toByteArray()))
+
+    /** A command as the bulbs want it: [params] is the inside of the JSON object. */
+    internal fun command(params: String, key: ByteArray, seconds: Long = System.currentTimeMillis() / 1000): String {
+        val p = "{$params,\"sigTs\":$seconds}"
+        return "{\"method\":\"setPilot\",\"env\":\"pro\",\"params\":$p,\"hmac\":\"${signature(p, key)}\"}"
+    }
+
+    private fun hear(s: DatagramSocket): Pair<String, String>? = try {
+        val p = DatagramPacket(ByteArray(2048), 2048)
+        s.receive(p)
+        p.address.hostAddress?.let { it to String(p.data, 0, p.length) }
+    } catch (_: java.net.SocketTimeoutException) { null }
+
+    /** Send to each light until it answers (up to three times): the raw replies of those that did. */
+    private fun ask(ips: Collection<String>, message: String): Map<String, String> {
+        val got = linkedMapOf<String, String>()
+        try {
+            DatagramSocket().use { s ->
+                val b = message.toByteArray()
+                repeat(3) {
+                    val quiet = ips.filter { it !in got }
+                    if (quiet.isEmpty()) return got
+                    for (ip in quiet) s.send(DatagramPacket(b, b.size, InetAddress.getByName(ip), PORT))
+                    val end = SystemClock.uptimeMillis() + 500
+                    while (got.size < ips.size) {
+                        val left = end - SystemClock.uptimeMillis()
+                        if (left <= 0) break
+                        s.soTimeout = left.toInt()
+                        val (ip, text) = hear(s) ?: break
+                        if (ip in ips) got[ip] = text
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return got
+    }
+
+    private fun states(ips: Collection<String>): Map<String, JSONObject> = ask(ips, GET).mapNotNull { (ip, text) ->
+        try { JSONObject(text).optJSONObject("result")?.let { ip to it } } catch (_: Exception) { null }
+    }.toMap()
+
+    /** Lights sign their answers too, so a key can be checked without changing anything. */
+    private fun proves(ip: String, key: ByteArray): Boolean {
+        val t = ask(listOf(ip), GET)[ip] ?: return false
+        val from = t.indexOf("\"result\":"); val to = t.lastIndexOf(",\"hmac\"")
+        if (from < 0 || to < from) return false
+        return try { JSONObject(t).optString("hmac") == signature(t.substring(from + 9, to), key) } catch (_: Exception) { false }
+    }
+
+    /** Is at least one light answering? (Blocking, up to 1.5 s.) */
+    fun answering(room: Room) = ask(room.ips, GET).isNotEmpty()
+
+    /** Lights Down: remember which are on, then switch them off. The bulbs keep their own colour. */
+    fun switchOff(c: Context) {
+        val room = room(c) ?: return
+        val app = c.applicationContext
+        Thread {
+            val on = states(room.ips).filterValues { it.optBoolean("state") }.keys
+            Prefs.setString(app, KEY_LIT, on.joinToString(","))
+            if (on.isNotEmpty()) ask(on, command(OFF, room.key))
+        }.start()
+    }
+
+    /** Lights Down over: the ones that were on come back as they were. */
+    fun switchBackOn(c: Context) {
+        val room = room(c) ?: return
+        val on = Prefs.string(c, KEY_LIT).orEmpty().split(",").filter { it.isNotBlank() }
+        Prefs.setString(c, KEY_LIT, null)
+        if (on.isNotEmpty()) Thread { ask(on, command("\"state\":true", room.key)) }.start()
+    }
+
+    // ---------- Colours ----------
+
+    /**
+     * A colour with its brightness in it (what [ColourEngine] sends) as a bulb takes it: red, green, blue, cool white,
+     * warm white and brightness %. The part common to all three colours goes to the bulb's real white LEDs, so whites
+     * look white. Below 10 %, the least the bulbs dim to, the LEDs themselves are turned down. Null: dark, so off.
+     */
+    internal fun bulb(r: Int, g: Int, b: Int): IntArray? {
+        val m = maxOf(r, g, b)
+        if (m < 3) return null
+        val level = m / 255f
+        val k = 255f / m * min(1f, level / 0.1f)
+        val white = minOf(r, g, b) * k
+        fun led(v: Float) = v.roundToInt().coerceIn(0, 255)
+        return intArrayOf(led(r * k - white), led(g * k - white), led(b * k - white), led(white * WHITE), led(white * WHITE),
+            (level * 100).roundToInt().coerceIn(10, 100))
+    }
+
+    /** The other way round: what a bulb is showing, as a colour with its brightness in it. */
+    internal fun shown(r: Int, g: Int, b: Int, cool: Int, warm: Int, percent: Int): IntArray {
+        val white = (cool + warm) / 2f / WHITE
+        return intArrayOf(r, g, b).map { ((it + white) * percent / 100f).roundToInt().coerceIn(0, 255) }.toIntArray()
+    }
+
+    private fun params(c: IntArray): String {
+        val v = bulb(c[0], c[1], c[2]) ?: return OFF
+        return "\"r\":${v[0]},\"g\":${v[1]},\"b\":${v[2]},\"c\":${v[3]},\"w\":${v[4]},\"dimming\":${v[5]}"
+    }
+
+    private fun shown(o: JSONObject): IntArray {
+        val dim = o.optInt("dimming", 100)
+        if (!o.optBoolean("state")) return intArrayOf(0, 0, 0)
+        if (o.has("r")) return shown(o.optInt("r"), o.optInt("g"), o.optInt("b"), o.optInt("c"), o.optInt("w"), dim)
+        return if (o.optInt("temp", 2700) < 4000) shown(255, 170, 95, 0, 0, dim) else shown(255, 240, 225, 0, 0, dim)
+    }
+
+    /** The settings that put a light back exactly as [o] says it was. */
+    private fun asItWas(o: JSONObject): String {
+        val dim = "\"dimming\":${o.optInt("dimming", 100)}"
+        return when {
+            !o.optBoolean("state") -> OFF
+            o.optInt("sceneId") > 0 -> "\"sceneId\":${o.optInt("sceneId")}," + (if (o.has("speed")) "\"speed\":${o.optInt("speed")}," else "") + dim
+            o.has("temp") -> "\"temp\":${o.optInt("temp")},$dim"
+            else -> listOf("r", "g", "b", "c", "w").joinToString(",") { "\"$it\":${o.optInt(it)}" } + ",$dim"
+        }
+    }
+
+    /** Anything colours can be sent to. */
+    interface Sink { fun colour(r: Int, g: Int, b: Int) }
+
+    /** One user of the lights (a film, the wallpaper, a soundscape...). Everything happens on its own thread, in order. */
+    class Link(private val room: Room, private val log: (String) -> Unit = {}) : Sink {
+        private val exec = Executors.newSingleThreadScheduledExecutor()
+        @Volatile private var pending: IntArray? = null
+        @Volatile private var busy = false
+        /** Set the moment the lights are handed back: late colours from a picture read already under way are dropped. */
+        @Volatile private var closed = false
+        private var sock: DatagramSocket? = null
+        private var was: Map<String, JSONObject> = emptyMap()
+        private var last: IntArray? = null
+        private var sentAt = 0L
+        private var failed = false
+
+        /** The colour the lights had before we started. */
+        @Volatile var before: IntArray? = null
+            private set
+
+        /** You fell asleep watching: when this lets go, the lights switch off instead of going back as they were. */
+        @Volatile var asleep = false
+
+        /** False when this has already let go of the lights. */
+        private fun later(job: () -> Unit): Boolean = try {
+            exec.execute { try { job() } catch (e: Exception) { if (!failed) { failed = true; log("Philips lights: ${e.javaClass.simpleName}: ${e.message}") } } }
+            true
+        } catch (_: RejectedExecutionException) { false }
+
+        /** Remember how the lights are now. */
+        fun begin() {
+            later {
+                was = states(room.ips)
+                if (was.size < room.ips.size) room.lookAgain()
+                before = (was.values.firstOrNull { it.optBoolean("state") } ?: was.values.firstOrNull())?.let { shown(it) }
+                log("Philips lights: ${was.size} of ${room.ips.size} answering (colour before: ${before?.joinToString(",")})")
+            }
+        }
+
+        /** The next colour to show. Only the newest is sent if the lights fall behind - never a queue of old ones. */
+        override fun colour(r: Int, g: Int, b: Int) {
+            if (closed) return
+            pending = intArrayOf(r, g, b)
+            if (busy) return
+            busy = true
+            val taken = later {
+                try {
+                    while (!closed) {
+                        val c = pending ?: break
+                        pending = null
+                        val wait = 50L - (SystemClock.uptimeMillis() - sentAt)      // the 20 a second they were measured at
+                        if (wait > 0) Thread.sleep(wait)
+                        send(c)
+                    }
+                } finally { busy = false }
+                // A colour that arrived while we were finishing: send it too.
+                pending?.let { colour(it[0], it[1], it[2]) }
+                // These messages can get lost: once the colour settles, say it once more.
+                val c = last
+                if (!closed && c != null) exec.schedule(Runnable { try { if (!closed && last === c) send(c) } catch (_: Exception) {} }, 250, TimeUnit.MILLISECONDS)
+            }
+            if (!taken) busy = false
+        }
+
+        private fun send(c: IntArray) {
+            last = c; sentAt = SystemClock.uptimeMillis()
+            val b = command(params(c), room.key).toByteArray()
+            val s = sock ?: DatagramSocket().also { sock = it }
+            for (ip in room.ips) s.send(DatagramPacket(b, b.size, InetAddress.getByName(ip), PORT))
+        }
+
+        /** Settle on the colour [to], or put every light back exactly as it was; then let go. */
+        fun end(to: IntArray? = null) {
+            closed = true
+            later {
+                try {
+                    if (asleep) ask(room.ips, command(OFF, room.key))
+                    else {
+                        // Switched off by someone else meanwhile ("All off" in My Room, the WiZ app): leave them off.
+                        val lit = last?.let { params(it) != OFF } == true
+                        val off = if (lit) states(room.ips).filterValues { !it.optBoolean("state") }.keys else emptySet()
+                        room.ips.filter { it !in off }.mapNotNull { ip -> (to?.let { params(it) } ?: was[ip]?.let { asItWas(it) })?.let { ip to it } }
+                            .groupBy({ it.second }, { it.first }).forEach { (p, ips) -> ask(ips, command(p, room.key)) }
+                    }
+                } finally { close() }
+            }
+        }
+
+        /** Let go without changing the lights (the next thing to use them carries on from here). */
+        fun hangUp() {
+            later {
+                closed = true
+                try { last?.let { ask(room.ips, command(params(it), room.key)) } } finally { close() }
+            }
+        }
+
+        private fun close() { sock?.close(); sock = null; exec.shutdown() }
+    }
+}

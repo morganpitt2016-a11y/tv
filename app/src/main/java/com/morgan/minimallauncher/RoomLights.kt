@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * Lights Down, for Night Mode and Cinema Mode: the Magic Hue lights switch off and the Govee strip behind the TV
+ * Lights Down, for Night Mode and Cinema Mode: the Philips lights switch off and the Govee strip behind the TV
  * drops to its lowest glow. They come back as they were only when neither mode is on any more.
  * (Settings › Cinema Mode › Lights Down turns this off.)
  */
@@ -19,7 +19,7 @@ object RoomLights {
         val app = c.applicationContext
         if (!Prefs.cinemaLights(app) || isDown(app)) return
         Prefs.setBool(app, DOWN, true)
-        MagicHue.switchOff(app)
+        PhilipsLights.switchOff(app)
         GoveeHelper.listDevices(app) { devices, _ ->
             val on = devices?.filter { it.isOn }.orEmpty()
             if (on.isEmpty()) return@listDevices
@@ -39,7 +39,7 @@ object RoomLights {
         val app = c.applicationContext
         if (!isDown(app) || Prefs.cinemaOn(app) || NightDim.isOn(app)) return
         Prefs.setBool(app, DOWN, false)
-        MagicHue.switchBackOn(app)
+        PhilipsLights.switchBackOn(app)
         val saved = try { JSONObject(Prefs.string(app, GOVEE) ?: return) } catch (e: Exception) { return }
         Prefs.setString(app, GOVEE, null)
         GoveeHelper.listDevices(app) { devices, _ ->

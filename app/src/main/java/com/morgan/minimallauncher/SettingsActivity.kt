@@ -329,16 +329,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         devicesNote = footnote("")
 
-        section("Magic Hue Lights")
+        section("Philips Lights")
         group {
-            vrow("TV Colour Lights", { onOff(MagicHue.syncOn(this)) }) {
-                if (MagicHue.ip(this) == null) findMagicHue(thenTurnOn = true)
+            vrow("TV Colour Lights", { onOff(PhilipsLights.syncOn(this)) }) {
+                if (PhilipsLights.room(this) == null) findLights(thenTurnOn = true)
                 else {
-                    MagicHue.setSync(this, !MagicHue.syncOn(this)); refreshValues()
+                    PhilipsLights.setSync(this, !PhilipsLights.syncOn(this)); refreshValues()
                 }
             }
             vrow("Cinema Room", { onOff(CinemaRoom.enabled(this)) }) {
-                if (MagicHue.ip(this) == null) findMagicHue(thenTurnOn = false)
+                if (PhilipsLights.room(this) == null) findLights(thenTurnOn = false)
                 else { Prefs.setBool(this, "cinema_room", !Prefs.bool(this, "cinema_room", true)); refreshValues() }
             }
             vrow("Wallpaper Lights", { onOff(Prefs.bool(this, "wallpaper_lights", true)) }) { Prefs.setBool(this, "wallpaper_lights", !Prefs.bool(this, "wallpaper_lights", true)); refreshValues() }
@@ -353,16 +353,16 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Night Sound", { onOff(Prefs.bool(this, "night_sound", true)) }) { Prefs.setBool(this, "night_sound", !Prefs.bool(this, "night_sound", true)); VirtualSurround.nightAllowed = Prefs.bool(this, "night_sound", true); refreshValues() }
             vrow("Still Watching?", { onOff(Prefs.bool(this, "sleep_check", true)) }) { Prefs.setBool(this, "sleep_check", !Prefs.bool(this, "sleep_check", true)); refreshValues() }
             vrow("4D Mode", { onOff(Prefs.bool(this, "fourd_mode", true)) }) { Prefs.setBool(this, "fourd_mode", !Prefs.bool(this, "fourd_mode", true)); refreshValues() }
-            vrow("Lights", { MagicHue.ip(this) ?: "Not found yet" }) { findMagicHue(thenTurnOn = false) }
+            vrow("Lights", { PhilipsLights.summary(this) }) { findLights(thenTurnOn = false) }
         }
         footnote("Wallpaper Lights: on the home screen the room slowly takes on the colours of the photo showing. Pausing a film brings the lights up to a soft warm glow; pressing play lets the film's colours back in.")
         footnote("Morgan's Subtitles: when a film or episode has no subtitles in its file, the TV makes them itself from the film's own dialogue, as you watch (turn them on in the player's Subtitles menu). Nothing leaves the TV. The speech model (about 100 MB, free and open-source) downloads the first time; a finished film is kept in your shared library, so every TV has it straight away next time.")
         footnote("Auto Subtitles: when music or explosions drown out the voices (in 5.1 films and shows with subtitles), the subtitles appear for that line, then fade away. Night Sound: from 10 pm to 7 am loud bangs are evened out and quiet voices lifted. Still Watching?: late at night, after 90 minutes with nothing pressed, the TV checks - if you've nodded off, sound and lights fade over a minute, it pauses where you were, and the lights switch off.")
-        footnote("Calibrate Lights: the screen turns white and the lights show their white beside it - make them match with the remote (the wall's paint and the strip itself tint the light). Films the TV can't read the picture of (10-bit, or ones that would drop frames) get lights that follow the soundtrack in the film's colour instead.")
-        footnote("Lights Down: in Night Mode and Cinema Mode the Magic Hue lights switch off and the Govee strip drops to its lowest glow; they come back as they were when both are off.")
+        footnote("Calibrate Lights: the screen turns white and the lights show their white beside it - make them match with the remote (the wall's paint and the bulbs themselves tint the light). Films the TV can't read the picture of (10-bit, or ones that would drop frames) get lights that follow the soundtrack in the film's colour instead.")
+        footnote("Lights Down: in Night Mode and Cinema Mode the Philips lights switch off and the Govee strip drops to its lowest glow; they come back as they were when both are off.")
         footnote("Lights Style: Calm drifts gently and only reacts to big moments; Balanced follows the film and catches flashes like police lights; Intense reacts to every flicker.")
         footnote("Cinema Room: when a film starts the lights glide into its colours under a \"Now Showing\" card, notifications go quiet, and at the credits the house lights come up - then everything goes back as it was.")
-        footnote("While a film, show or channel plays in the launcher, your Magic Hue lights take on the colours on screen, then go back to how they were. Works with the launcher's own player (Dodgy Box, live TV, recordings) - Netflix and other apps don't let any app see their picture.")
+        footnote("While a film, show or channel plays in the launcher, your Philips lights take on the colours on screen, then go back to how they were. Works with the launcher's own player (Dodgy Box, live TV, recordings) - Netflix and other apps don't let any app see their picture.")
 
         section("Copy to Another TV")
         group {
@@ -1061,18 +1061,22 @@ class SettingsActivity : AppCompatActivity() {
         d.show()
     }
 
-    /** Looks for Magic Hue controllers on the Wi-Fi and remembers the first one. */
-    private fun findMagicHue(thenTurnOn: Boolean) {
-        GlassUi.toast(this, "Looking for Magic Hue lights…")
+    /** Looks for Philips lights on the Wi-Fi and remembers them. */
+    private fun findLights(thenTurnOn: Boolean) {
+        GlassUi.toast(this, "Looking for your Philips lights…")
         val app = applicationContext
         Bg.run {
-            val found = MagicHue.discover()
+            val found = PhilipsLights.find(app)
+            val ready = PhilipsLights.room(app) != null
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                if (found.isEmpty()) { GlassUi.toast(this, "No Magic Hue lights found - are they on the same Wi-Fi?"); return@runOnUiThread }
-                MagicHue.setIp(app, found.first())
-                if (thenTurnOn) MagicHue.setSync(app, true)
-                GlassUi.toast(this, if (found.size == 1) "Found your Magic Hue lights" else "Found ${found.size} Magic Hue controllers - using the first")
+                if (thenTurnOn && ready) PhilipsLights.setSync(app, true)
+                GlassUi.toast(this, when {
+                    found == 0 -> "No Philips lights found - are they switched on and on the same Wi-Fi?"
+                    !ready -> "Found your lights, but the TV doesn't have their WiZ key yet"
+                    found == 1 -> "Found your Philips light"
+                    else -> "Found your $found Philips lights"
+                })
                 refreshValues()
             }
         }

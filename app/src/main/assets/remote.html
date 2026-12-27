@@ -161,7 +161,7 @@
 </section>
 
 <section id="lights">
-  <div class="note" id="lNote">Your Magic Hue lights, and how the room follows what's on.</div>
+  <div class="note" id="lNote">Your Philips lights, and how the room follows what's on.</div>
   <div class="rowx"><div>TV Colour Lights<small>The room follows the picture</small></div><input type="checkbox" class="sw" data-l="on"></div>
   <h2>Style</h2><div class="seg" data-seg="style"><button data-v="0">Calm</button><button data-v="1">Balanced</button><button data-v="2">Intense</button></div>
   <h2>Brightness</h2><div class="seg" data-seg="bright"><button data-v="0">Low</button><button data-v="1">Medium</button><button data-v="2">High</button></div>
@@ -373,7 +373,7 @@
   async function loadLights(set) {
     try {
       const l = await api('/api/lights', set);
-      $('#lNote').textContent = l.found ? 'Your Magic Hue lights, and how the room follows what\'s on.' : 'Find your lights first: Settings › Magic Hue Lights › Lights on the TV.';
+      $('#lNote').textContent = l.found ? 'Your Philips lights, and how the room follows what\'s on.' : 'Find your lights first: Settings › Philips Lights › Lights on the TV.';
       document.querySelectorAll('[data-l]').forEach(c => { c.checked = !!l[c.dataset.l]; });
       document.querySelectorAll('[data-seg]').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.v === l[g.dataset.seg])));
     } catch (_) { toast('TV not reachable'); }

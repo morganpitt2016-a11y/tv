@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Color
 
 /**
- * What the Magic Hue lights are doing, chosen in the Control Centre (hold Home → Lights):
+ * What the Philips lights are doing, chosen in the Control Centre (hold Home → Lights):
  *  - TV: they follow the picture during films and the wallpaper on the home screen (TV Colour Lights);
  *  - Colour: one colour you picked (a preset or the colour wheel) - films leave it alone;
  *  - Off: off, and films leave them off.
@@ -35,7 +35,7 @@ object LightsMode {
     private const val KEY = "lights_mode"
 
     /** The mode; before anyone chose one, TV if TV Colour Lights is on, otherwise off. */
-    fun mode(c: Context): String = Prefs.string(c, KEY) ?: if (MagicHue.syncOn(c)) TV else OFF
+    fun mode(c: Context): String = Prefs.string(c, KEY) ?: if (PhilipsLights.syncOn(c)) TV else OFF
 
     fun hue(c: Context) = Prefs.int(c, "lights_h", 30).coerceIn(0, 359)
     fun strength(c: Context) = Prefs.int(c, "lights_s", 60).coerceIn(0, 100)
@@ -75,7 +75,7 @@ object LightsMode {
 
     /** One line for the Control Centre tile. */
     fun summary(c: Context): String = when {
-        MagicHue.ip(c) == null -> "Not set up"
+        PhilipsLights.room(c) == null -> "Not set up"
         RoomLights.isDown(c) -> "Off for Cinema/Night"
         else -> when (mode(c)) { TV -> "TV mode"; COLOUR -> colourName(c) + " · " + brightness(c) + "%"; else -> "Off" }
     }
@@ -84,7 +84,7 @@ object LightsMode {
     fun setMode(c: Context, m: String) {
         val app = c.applicationContext
         Prefs.setString(app, KEY, m)
-        MagicHue.setSync(app, m == TV)
+        PhilipsLights.setSync(app, m == TV)
         when (m) {
             COLOUR -> show(app)
             OFF -> switchOff(app)
@@ -99,17 +99,17 @@ object LightsMode {
 
     /** Show the picked colour once (and leave the lights on it). */
     fun show(c: Context, col: IntArray = rgb(c)) {
-        val ip = MagicHue.ip(c) ?: return
+        val lights = PhilipsLights.room(c) ?: return
         if (RoomLights.isDown(c)) return
-        val l = MagicHue.Link(ip)
+        val l = PhilipsLights.Link(lights)
         l.begin()
         l.end(col)          // sent on the link's own thread after begin(), then hang up (colour() + hangUp() dropped it)
     }
 
     private fun switchOff(c: Context) {
-        val ip = MagicHue.ip(c) ?: return
-        val l = MagicHue.Link(ip)
-        l.begin(powerOn = false)
+        val lights = PhilipsLights.room(c) ?: return
+        val l = PhilipsLights.Link(lights)
+        l.begin()
         l.asleep = true
         l.end()
     }

@@ -185,7 +185,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             true
         }
         tiles += nightTile
-        if (MagicHue.ip(c) != null) {
+        if (PhilipsLights.room(c) != null) {
             val mode = LightsMode.mode(c)
             tiles += tile(R.drawable.ic_lucide_bulb, "Lights", LightsMode.summary(c), active = mode != LightsMode.OFF) {
                 open(Intent(c, LightsActivity::class.java), inApp = true)

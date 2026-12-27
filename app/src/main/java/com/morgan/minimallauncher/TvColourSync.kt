@@ -14,17 +14,17 @@ import kotlin.math.pow
  * TV Colour Lights: about 30 times a second, a tiny copy of the picture playing in the launcher's player is read
  * (PixelCopy - only our own player's video, never other apps), its main colour worked out the way Ambilight-style
  * systems do it (vivid, well-lit areas count most; black bars and dark shadows barely count), smoothed so the room
- * doesn't flicker, and sent to the Magic Hue lights. Dark scenes dim the lights; bright ones lift them.
+ * doesn't flicker, and sent to the Philips lights. Dark scenes dim the lights; bright ones lift them.
  */
 private const val FRAME_MS = 33L
 
-class TvColourSync(private val app: android.content.Context, private val surface: SurfaceView, host: String,
-                   shared: MagicHue.Link? = null, seed: IntArray? = null) {
+class TvColourSync(private val app: android.content.Context, private val surface: SurfaceView, lights: PhilipsLights.Room,
+                   shared: PhilipsLights.Link? = null, seed: IntArray? = null) {
     /** A film's Cinema Room already holds the connection (and puts the lights back itself). */
     private val owns = shared == null
-    private val link = shared ?: MagicHue.Link(host) { msg -> Diag.send(app, "lights", msg) }
+    private val link = shared ?: PhilipsLights.Link(lights) { msg -> Diag.send(app, "lights", msg) }
     private val engine = ColourEngine(link, Prefs.int(app, "lights_style", 1).also { ColourEngine.loadWb(app) }).also { e ->
-        // [seed] is what the strip is showing (LED output): carry on from it as the same colour, not re-converted.
+        // [seed] is what the lights are showing (LED output): carry on from it as the same colour, not re-converted.
         seed?.let { ColourEngine.fromLed(it).let { (screen, lvl) -> e.seed(screen, lvl) } }
         e.maxLevel = floatArrayOf(0.6f, 0.85f, 1f)[Prefs.int(app, "lights_bright", 1).coerceIn(0, 2)] }
     private val px = IntArray(96 * 54)

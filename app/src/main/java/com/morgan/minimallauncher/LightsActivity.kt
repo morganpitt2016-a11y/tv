@@ -25,7 +25,7 @@ import kotlin.math.sin
  * steer with the remote (OK to grab it, then the arrows move round it), Strength and Brightness, and a sleep timer - with a line saying what the lights are doing and why. Changes show straight away.
  */
 class LightsActivity : Activity() {
-    private var link: MagicHue.Link? = null
+    private var link: PhilipsLights.Link? = null
     private lateinit var status: TextView
     private lateinit var modeButtons: Map<String, TextView>
     private lateinit var wheel: Wheel
@@ -137,11 +137,11 @@ class LightsActivity : Activity() {
 
     /** A colour, strength or brightness changed: switch to Colour mode and show it now. */
     private fun colourChanged() {
-        if (LightsMode.mode(this) != LightsMode.COLOUR) { Prefs.setString(this, "lights_mode", LightsMode.COLOUR); MagicHue.setSync(this, false) }
+        if (LightsMode.mode(this) != LightsMode.COLOUR) { Prefs.setString(this, "lights_mode", LightsMode.COLOUR); PhilipsLights.setSync(this, false) }
         if (!RoomLights.isDown(this)) {
-            val ip = MagicHue.ip(this)
-            if (ip != null) {
-                val l = link ?: MagicHue.Link(ip).also { it.begin(); link = it }
+            val lights = PhilipsLights.room(this)
+            if (lights != null) {
+                val l = link ?: PhilipsLights.Link(lights).also { it.begin(); link = it }
                 val rgb = LightsMode.rgb(this)
                 l.colour(rgb[0], rgb[1], rgb[2])
             }
@@ -164,9 +164,9 @@ class LightsActivity : Activity() {
     private var reachable: Boolean? = null
 
     private fun statusLine(): String {
-        if (MagicHue.ip(this) == null) return "No lights found - set them up in Settings › Magic Hue Lights"
+        if (PhilipsLights.room(this) == null) return "No lights found - set them up in Settings › Philips Lights"
         if (RoomLights.isDown(this)) return "Switched off for Cinema Mode / Night Mode - they come back when that ends"
-        if (reachable == false) return "Can't reach the lights - if they're stuck on one colour, unplug the light box for 10 seconds"
+        if (reachable == false) return "Can't reach the lights - check they're switched on at the wall"
         val now = when (LightsMode.mode(this)) {
             LightsMode.TV -> "TV mode: the lights follow the picture during films, and the wallpaper on the home screen"
             LightsMode.COLOUR -> "Colour: ${LightsMode.colourName(this)} at ${LightsMode.brightness(this)}% - films leave it as it is"
@@ -176,11 +176,11 @@ class LightsActivity : Activity() {
         return now + " · off at " + android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(off))
     }
 
-    /** One quick connection test, so the status can say when the light box can't be reached. */
+    /** One quick connection test, so the status can say when the lights can't be reached. */
     private fun checkReachable() {
-        val ip = MagicHue.ip(this) ?: return
+        val lights = PhilipsLights.room(this) ?: return
         Thread {
-            val ok = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress(ip, 5577), 2000) }; true } catch (_: Exception) { false }
+            val ok = PhilipsLights.answering(lights)
             bg.post { if (!isDestroyed) { reachable = ok; status.text = statusLine() } }
         }.start()
     }

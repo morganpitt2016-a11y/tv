@@ -90,7 +90,7 @@ class RemoteServer(private val context: Context) {
 
     // ---------- HTTP ----------
 
-    private class Request(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: ByteArray)
+    private class Request(val method: String, val path: String, val query: Map<String, String>, val headers: Map<String, String>, val body: ByteArray, val onThisTv: Boolean)
 
     private fun handle(client: Socket) {
         client.use { sock ->
@@ -104,7 +104,7 @@ class RemoteServer(private val context: Context) {
             if (first == 0x16 || first < 0) { try { sock.setSoLinger(true, 0) } catch (_: Exception) {}; return }
             input.reset()
             val out = sock.getOutputStream()
-            val req = try { read(input) } catch (e: Exception) { null } ?: return
+            val req = try { read(input, sock.inetAddress.isLoopbackAddress) } catch (e: Exception) { null } ?: return
             // A web page can't trick a phone's browser into talking to the TV: only requests addressed to an IP.
             val host = req.headers["host"]
             if (host != null && !HOST_OK.matches(host)) { send(out, 403, "text/plain", ByteArray(0)); return }
@@ -116,7 +116,7 @@ class RemoteServer(private val context: Context) {
         }
     }
 
-    private fun read(input: InputStream): Request? {
+    private fun read(input: InputStream, onThisTv: Boolean): Request? {
         val head = ByteArrayOutputStream()
         var last4 = 0
         while (true) {
@@ -148,7 +148,7 @@ class RemoteServer(private val context: Context) {
         val target = parts[1]
         val query = target.substringAfter('?', "").split('&').filter { '=' in it }
             .associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
-        return Request(parts[0], target.substringBefore('?'), query, headers, body)
+        return Request(parts[0], target.substringBefore('?'), query, headers, body, onThisTv)
     }
 
     private fun send(out: OutputStream, code: Int, type: String, body: ByteArray) {
@@ -312,12 +312,17 @@ class RemoteServer(private val context: Context) {
                     else onMain { PlayerActivity.onScreen?.get()?.takeIf { !it.isFinishing }?.remoteState() } ?: JSONObject().put("active", false)
                 json(out, o.put("typing", want.first).put("hint", want.second))
             }
-            // ---- Lights: everything in Settings › Magic Hue Lights, plus Night Mode ----
+            // ---- Lights: everything in Settings › Philips Lights, plus Night Mode ----
             "/api/lights" -> {
                 val c = context
+                // The lights' key is only taken over the TV's own encrypted cable/debug link, never across the Wi-Fi in the open.
+                if (body.optString("set") == "key") {
+                    val wrong = if (req.onThisTv) PhilipsLights.giveKey(c, body.optString("value")) else "Not allowed from here"
+                    json(out, JSONObject().put("ok", wrong == null).put("error", wrong ?: "")); return
+                }
                 if (body.has("set")) {
                     when (body.optString("set")) {
-                        "on" -> MagicHue.setSync(c, body.optBoolean("value"))
+                        "on" -> PhilipsLights.setSync(c, body.optBoolean("value"))
                         "style" -> Prefs.setInt(c, "lights_style", body.optInt("value").coerceIn(0, 2))
                         "bright" -> Prefs.setInt(c, "lights_bright", body.optInt("value").coerceIn(0, 2))
                         "wallpaper" -> Prefs.setBool(c, "wallpaper_lights", body.optBoolean("value"))
@@ -327,7 +332,7 @@ class RemoteServer(private val context: Context) {
                         "calibrate" -> start(Intent(c, CalibrateActivity::class.java))
                     }
                 }
-                json(out, JSONObject().put("found", MagicHue.ip(c) != null).put("on", MagicHue.syncOn(c))
+                json(out, JSONObject().put("found", PhilipsLights.room(c) != null).put("on", PhilipsLights.syncOn(c))
                     .put("style", Prefs.int(c, "lights_style", 1)).put("bright", Prefs.int(c, "lights_bright", 1))
                     .put("wallpaper", Prefs.bool(c, "wallpaper_lights", true)).put("fourd", Prefs.bool(c, "fourd_mode", true))
                     .put("cinemaroom", Prefs.bool(c, "cinema_room", true)).put("night", NightDim.isOn(c)).put("down", RoomLights.isDown(c)))
@@ -488,6 +493,7 @@ class LauncherApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        PhilipsLights.retireOldLights(this)
         // If the launcher ever crashes, keep what went wrong so it can be fixed (sent next time, only with Share with Claude on).
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
