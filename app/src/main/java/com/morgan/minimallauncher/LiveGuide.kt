@@ -263,23 +263,6 @@ object LiveGuide {
 
     private fun cleanName(n: String) = n.replace("&amp;", "&").removeSuffix(" HD").trim()
 
-    /** BBC One, ITV1 etc. come in many regional versions: keep one of each (London if there). */
-    internal fun dedupeRegions(list: List<Channel>): List<Channel> {
-        val families = listOf("BBC One", "BBC Two", "ITV1", "ITV 1", "Channel 4", "STV", "UTV")
-        val seen = HashMap<String, Channel>()
-        val out = mutableListOf<Channel>()
-        for (ch in list) {
-            val fam = families.firstOrNull { ch.name.startsWith(it) && !ch.name.contains("+1") }
-            if (fam == null) { out += ch; continue }
-            val existing = seen[fam]
-            if (existing == null) { seen[fam] = ch; out += ch }
-            else if (ch.name.contains("London") && !existing.name.contains("London")) {
-                out[out.indexOf(existing)] = ch.copy(name = fam); seen[fam] = ch
-            }
-        }
-        return out.map { ch -> families.firstOrNull { ch.name.startsWith(it) && !ch.name.contains("+1") }?.let { ch.copy(name = it) } ?: ch }
-    }
-
     /** Main channels first, in Freeview order. */
     private fun order(list: List<Channel>): List<Channel> {
         val top = listOf("BBC One", "BBC Two", "ITV1", "ITV 1", "Channel 4", "5", "ITV2", "BBC Three", "BBC Four", "E4", "More4", "Film4",
@@ -466,4 +449,21 @@ object LiveGuide {
 
     fun launchIntent(c: Context, pkg: String): Intent? =
         c.packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: c.packageManager.getLaunchIntentForPackage(pkg)
+}
+
+/** BBC One, ITV1 etc. come in many regional versions: keep one of each (London if there). */
+internal fun dedupeRegions(list: List<LiveGuide.Channel>): List<LiveGuide.Channel> {
+    val families = listOf("BBC One", "BBC Two", "ITV1", "ITV 1", "Channel 4", "STV", "UTV")
+    val seen = HashMap<String, LiveGuide.Channel>()
+    val out = mutableListOf<LiveGuide.Channel>()
+    for (ch in list) {
+        val fam = families.firstOrNull { ch.name.startsWith(it) && !ch.name.contains("+1") }
+        if (fam == null) { out += ch; continue }
+        val existing = seen[fam]
+        if (existing == null) { seen[fam] = ch; out += ch }
+        else if (ch.name.contains("London") && !existing.name.contains("London")) {
+            out[out.indexOf(existing)] = ch.copy(name = fam); seen[fam] = ch
+        }
+    }
+    return out.map { ch -> families.firstOrNull { ch.name.startsWith(it) && !ch.name.contains("+1") }?.let { ch.copy(name = it) } ?: ch }
 }

@@ -32,7 +32,7 @@ class TextMatchTest {
     @Test fun regionsOfOneChannelAreMerged() {
         fun ch(n: String) = LiveGuide.Channel(n, n, null, emptyList())
         assertEquals(listOf("Channel 4", "Channel 4+1 London", "4Seven"),
-            LiveGuide.dedupeRegions(listOf("Channel 4 Midlands", "Channel 4+1 London", "Channel 4 London", "Channel 4 ROI", "4Seven").map(::ch)).map { it.name })
+            dedupeRegions(listOf("Channel 4 Midlands", "Channel 4+1 London", "Channel 4 London", "Channel 4 ROI", "4Seven").map(::ch)).map { it.name })
     }
 
     @Test fun plusOneChannelsAreNotTheMainChannel() {
