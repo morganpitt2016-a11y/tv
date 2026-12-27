@@ -197,7 +197,7 @@ class GlassDialog(private val context: Context) {
             }
         } else buttons
         card.addView(buttonsContainer, LinearLayout.LayoutParams(-1,
-            if (scrolls) minOf(dp(c, if ((message?.length ?: 0) > 280) 230f else if (film != null) 210f else 300f), choices.size * dp(c, HIGH + 8f) + dp(c, 12f)) else -2).apply {
+            if (scrolls) minOf(dp(c, if ((message?.length ?: 0) > 280) 230f else if (film != null) 210f else 300f), choices.size * dp(c, HIGH + 8f) + dp(c, 28f)) else -2).apply {
             topMargin = dp(c, 14f)
             if (scrolls) { marginStart = -dp(c, 10f); marginEnd = -dp(c, 10f) }
         })
