@@ -92,6 +92,13 @@ class LiveSubtitles(
             Thread({ try { if (SubtitleModel.engineOk && SubtitleModel.ready(app)) engine(app) } catch (e: Throwable) {} }, "live-subs-warm").apply { isDaemon = true; start() }
         }
 
+        /** For the TV's log: how long the engine takes to load from nothing, and again straight after. Off the main thread. */
+        @Synchronized fun loadTest(c: Context): String {
+            if (users > 0) return "in use - not tested"
+            fun once(): Long { free(); val t = android.os.SystemClock.uptimeMillis(); engine(c); return android.os.SystemClock.uptimeMillis() - t }
+            return try { "first ${once()} ms, again ${once()} ms ($loaded)" } finally { free() }
+        }
+
         /** The TV's voice control borrows the same engine (see [Ears]): hand it back with [returnEngine]. */
         fun borrowEngine(c: Context): OfflineRecognizer = acquire(c)
         /** Voice is done: let the engine go now (~150 MB) unless subtitles are using it - the player lets it go when it closes. */

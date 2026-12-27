@@ -172,6 +172,9 @@ class PlayerActivity : Activity() {
     private var liveKey: String? = null
     @Volatile private var playheadForSubs = 0L
     private var subsMovedAt = 0L
+    /** Until when to say "getting ready" in place of the first line, and whether that's on screen. */
+    private var subsWaitUntil = 0L
+    private var waitShown = false
     private val ourTick = object : Runnable {
         override fun run() {
             val lines = ourSubs ?: return
@@ -189,9 +192,12 @@ class PlayerActivity : Activity() {
             }
             val pos = p.currentPosition + ourOffset
             val now = lines.firstOrNull { pos in it.start..it.end }
-            if (now !== ourShown) {
-                ourShown = now
-                view.subtitleView?.setCues(if (now == null) emptyList() else listOf(androidx.media3.common.text.Cue.Builder().setText(now.text).build()))
+            // Nothing written yet: say so where the words will be, rather than leave you wondering.
+            val waiting = now == null && lines.isEmpty() && liveSubs != null && android.os.SystemClock.uptimeMillis() < subsWaitUntil
+            if (now !== ourShown || waiting != waitShown) {
+                ourShown = now; waitShown = waiting
+                view.subtitleView?.setCues(if (waiting) listOf(androidx.media3.common.text.Cue.Builder().setText("Subtitles are getting ready…").build())
+                    else if (now == null) emptyList() else listOf(androidx.media3.common.text.Cue.Builder().setText(now.text).build()))
                 if (now != null) {
                     val line = now.text.replace('\n', ' ')
                     if (transcript.lastOrNull()?.endsWith(line) != true) transcript += "[%d:%02d] %s".format(p.currentPosition / 60_000, (p.currentPosition / 1000) % 60, line)
@@ -261,6 +267,8 @@ class PlayerActivity : Activity() {
         ourShown = null; ourSubsOn = true; madeLive = true
         playheadForSubs = p.currentPosition
         val started = android.os.SystemClock.uptimeMillis()
+        subsWaitUntil = started + 30_000
+        Prefs.setString(this, "our_subs_used", System.currentTimeMillis().toString())
         var first = true
         lateinit var me: LiveSubtitles
         val app = applicationContext
@@ -281,6 +289,9 @@ class PlayerActivity : Activity() {
 
     /** The lines on screen are ones made here as you watch (not a finished film's from the library). */
     private var madeLive = false
+
+    /** The subtitles menu is open and this film has none of its own: get the speech engine loading while you choose. */
+    private fun warmForMenu() { if (!live && liveSubs == null && ourSubs.isNullOrEmpty() && SubtitleModel.engineOk) LiveSubtitles.warmUp(this) }
 
     /** Subtitles off: stop making them as well, and give their speech engine's memory back - not just hide them. */
     private fun hideOurSubs() {
@@ -1835,6 +1846,7 @@ class PlayerActivity : Activity() {
         val list = choices(type)
         val d = GlassDialog(this).title(title).scrolling()
         val ours = type == C.TRACK_TYPE_TEXT && list.isEmpty()
+        if (ours) warmForMenu()
         if (list.isEmpty() && !ours) d.message("Only one audio track.")
         if (ours) d.message(when {
             liveSubs != null -> "The file has none, so these are Morgan's Subtitles - made on this TV from the film's own dialogue as you watch."
@@ -2609,6 +2621,7 @@ class PlayerActivity : Activity() {
                 pill("Off", off && !ourSubsOn) { hideOurSubs(); p?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build() }
                     rememberTrack(C.TRACK_TYPE_TEXT, "off"); fillInfo("subs") }
                 val list = choices(C.TRACK_TYPE_TEXT)
+                if (list.isEmpty()) warmForMenu()
                 if (list.isEmpty() && ourSubs != null) pill("Morgan's Subtitles", ourSubsOn) { showOurSubs(); rememberTrack(C.TRACK_TYPE_TEXT, "en"); fillInfo("subs") }
                 // None yet: Morgan's Subtitles can be made on this TV as you watch.
                 else if (list.isEmpty() && SubtitleModel.engineOk) pill("Morgan's Subtitles", false) {
@@ -2996,10 +3009,15 @@ class PlayerActivity : Activity() {
 
         private fun trackKey(name: String) = name.lowercase().replace(Regex("[^a-z0-9]+"), "")
 
-        /** You have subtitles on for this film or show: get the speech engine loading while you choose. Main thread. */
+        /**
+         * You have subtitles on for this film or show, or have used Morgan's Subtitles lately: get the speech engine
+         * loading while you choose. It's let go again if they aren't switched on in the first minute and a half. Main thread.
+         */
         fun warmSubtitles(c: Context, name: String) {
+            if (!Prefs.bool(c, "our_subs", true)) return
             val wanted = Prefs.string(c, ProfileManager.scope(c, "trk_t_${trackKey(name)}"))
-            if (wanted != null && wanted != "off" && Prefs.bool(c, "our_subs", true)) LiveSubtitles.warmUp(c)
+            val used = Prefs.string(c, "our_subs_used")?.toLongOrNull() ?: 0L
+            if ((wanted != null && wanted != "off") || System.currentTimeMillis() - used < 14 * 86_400_000L) LiveSubtitles.warmUp(c)
         }
 
         /** The VPN app on this TV, if there is one: (package, name). */
