@@ -33,7 +33,7 @@ object HeroArt {
     fun make(c: Context, backdrop: String, imdb: String?): Art? {
         kept.get(backdrop)?.let { return it }
         val lite = Device.lite(c)
-        val w = if (lite) 1280 else 1600
+        val w = if (lite) 1280 else 1920          // dot for dot on the screen: never enlarged
         val h = w * 9 / 16
         // The film's official artwork first; a still from it only when there isn't any.
         val source = listOfNotNull(artUrl(imdb), sharp(c, backdrop), backdrop).distinct()

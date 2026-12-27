@@ -156,7 +156,7 @@ object AppTiles {
 
     /** Tile for an app you don't have: its service logo (if known) on its brand colour, else its name. */
     fun forStore(c: Context, app: StoreApp, logo: Bitmap?, w: Int, h: Int): Bitmap {
-        val key = "s|${app.name}|$w|${logo != null}"
+        val key = "s2|${app.name}|$w|${logo != null}"
         cache.get(key)?.let { return it }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -206,12 +206,12 @@ object AppTiles {
     /** A small "GET" pill in the corner of an app you don't have yet, like the App Store's button. */
     private fun getBadge(c: Context, canvas: Canvas, w: Int, h: Int) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = h * 0.095f; letterSpacing = 0.08f
+            color = Color.WHITE; textSize = h * 0.125f; letterSpacing = 0.06f
             typeface = ResourcesCompat.getFont(c, R.font.inter_semibold) ?: Typeface.DEFAULT_BOLD
         }
         val label = "GET"
         val tw = p.measureText(label)
-        val ph = h * 0.16f; val pw = tw + ph * 1.1f
+        val ph = h * 0.21f; val pw = tw + ph * 1.1f
         val r = RectF(w - pw - h * 0.06f, h * 0.06f, w - h * 0.06f, h * 0.06f + ph)
         canvas.drawRoundRect(r, ph / 2, ph / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(120, 0, 0, 0) })
         canvas.drawText(label, r.centerX() - tw / 2, r.centerY() - (p.descent() + p.ascent()) / 2, p)
