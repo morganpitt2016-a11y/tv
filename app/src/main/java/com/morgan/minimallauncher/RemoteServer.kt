@@ -540,10 +540,10 @@ class LauncherApp : Application() {
                 // Draw the home screen's app tiles now, so they're ready before the home screen asks for them.
                 val d = resources.displayMetrics.density
                 fun px(v: Int) = (v * d + 0.5f).toInt()
-                RecentAppsTracker.getRecent(this, apps, limit = 3).forEach { AppTiles.forApp(this, it.app, px(100), px(60)) }
+                RecentAppsTracker.getRecent(this, apps, limit = 3).forEach { AppTiles.forApp(this, it.app, px(HomeRow.CARD_W), px(HomeRow.CARD_H)) }
                 val byPkg = apps.associateBy { it.packageName }
-                ProfileManager.getDockOrder(this).mapNotNull { byPkg[it] }.ifEmpty { apps.take(6) }.take(9)
-                    .forEach { AppTiles.forApp(this, it, px(92), px((92 / AppTiles.RATIO).toInt())) }
+                ProfileManager.getDockOrder(this).mapNotNull { byPkg[it] }.ifEmpty { apps.take(6) }.take(HomeRow.MOST)
+                    .forEach { AppTiles.forApp(this, it, px(HomeRow.TILE_W), px(HomeRow.TILE_H), home = true) }
             } catch (e: Exception) {}
         }.start()
         // Waking the TV from standby asks "Who's watching?" again.

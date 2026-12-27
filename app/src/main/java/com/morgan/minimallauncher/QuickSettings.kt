@@ -42,7 +42,14 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         fun nextWallpaper()
         fun lights(): List<GoveeHelper.Device>
         fun toggleLight(device: GoveeHelper.Device, done: () -> Unit)
+        /** Someone else was picked at the top of the panel. */
+        fun profileChanged() {}
     }
+
+    // Weather, what's next in the calendar, what the other TV is watching, and the music - all moved here from the home screen.
+    private val news = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private val music = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+    private val widgets by lazy { HomeWidgets(activity, news, music) }
 
     private val c: Context = activity
     private lateinit var dialog: Dialog
@@ -83,7 +90,8 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         dialog.show()
         UiSounds.attach(dialog)
         GlassUi.blurBehind(activity, true)
-        dialog.setOnDismissListener { GlassUi.blurBehind(activity, false); onClose?.invoke() }
+        widgets.start()
+        dialog.setOnDismissListener { widgets.stop(); GlassUi.blurBehind(activity, false); onClose?.invoke() }
 
         scroll.translationX = dp(c, 120f).toFloat()
         val ease = DecelerateInterpolator(2.2f)
@@ -98,6 +106,10 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
     private fun build() {
         panel.removeAllViews()
 
+        // ---- Who's watching (more than one person): OK on a name switches to them ----
+        val people = ProfileManager.getProfiles(c)
+        if (people.size > 1) panel.addView(whoRow(people), LinearLayout.LayoutParams(-1, dp(c, 34f)).apply { bottomMargin = dp(c, 14f) })
+        for (v in listOf(news, music)) { (v.parent as? ViewGroup)?.removeView(v); panel.addView(v, LinearLayout.LayoutParams(-1, -2)) }
 
         // ---- tvOS 26 block: big Power Off on the left; Wi-Fi and Do Not Disturb beside it; Audio and Sleep Timer below ----
         val block = LinearLayout(c)
@@ -246,6 +258,34 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
     }
 
     // ---------- Pieces ----------
+
+    private fun whoRow(people: List<String>): View {
+        val active = ProfileManager.getActiveProfile(c)
+        val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
+        val strip = android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) }
+        people.forEachIndexed { i, name ->
+            val p = LinearLayout(c).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = GlassUi.rowBackground(c, 17f, if (name == active) 0x40FFFFFF else 0x14FFFFFF)
+                setPadding(dp(c, 5f), 0, dp(c, 14f), 0)
+                isFocusable = true; isClickable = true
+                contentDescription = if (name == active) "$name, watching now" else "Switch to $name"
+                setOnClickListener {
+                    if (name == ProfileManager.getActiveProfile(c)) return@setOnClickListener
+                    Kids.guardLeave(activity, name) {
+                        ProfileManager.setActiveProfile(c, name)
+                        dialog.dismiss()
+                        host.profileChanged()
+                    }
+                }
+            }
+            p.addView(ImageView(c).apply { setImageBitmap(Avatars.render(c, name, dp(c, 24f))) }, LinearLayout.LayoutParams(dp(c, 24f), dp(c, 24f)))
+            p.addView(GlassUi.rowText(c, name, 12f, R.font.inter_semibold, GlassUi.primaryText()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 8f) })
+            GlassUi.focusLift(p, 1.04f)
+            row.addView(p, LinearLayout.LayoutParams(-2, dp(c, 34f)).apply { if (i > 0) marginStart = dp(c, 8f) })
+        }
+        return strip
+    }
 
     /** The big square tvOS 26 tile (Power Off): round icon on top, name underneath. */
     private fun bigTile(icon: Int, title: String, onClick: () -> Unit): View {

@@ -8,6 +8,12 @@
         <item name="android:windowAnimationStyle">@style/ScreenAnimations</item>
     </style>
 
+    <!-- The home screen: the app you're on casts a deep, soft shadow, like Apple TV. -->
+    <style name="Theme.MinimalLauncher.Home">
+        <item name="android:spotShadowAlpha">0.62</item>
+        <item name="android:ambientShadowAlpha">0.18</item>
+    </style>
+
     <!-- One motion for every screen change, instead of Android's default slide. -->
     <!-- The Control Centre opened over any app (hold Home): see-through, no window animation. -->
     <style name="Theme.MinimalLauncher.Overlay" parent="Theme.AppCompat.NoActionBar">

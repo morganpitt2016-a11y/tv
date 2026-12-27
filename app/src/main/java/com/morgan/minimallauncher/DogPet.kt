@@ -130,6 +130,9 @@ class DogPet(context: Context) : View(context) {
     override fun onAttachedToWindow() { super.onAttachedToWindow(); resume() }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); pause() }
 
+    /** The room her bed, house and patch of grass need to the right of where she walks. */
+    fun homeWidth() = 33f * d + bedBmp.width * k + 6f * d + houseBmp.width * k
+
     /** Where the dock is (all in this view's pixels) and where each app sits along it. */
     fun setWorld(min: Float, dockEnd: Float, walk: Float, ground: Float, appCentres: List<Float>) {
         minX = min; dockRight = dockEnd; walkY = walk; groundY = ground; tiles = appCentres; ready = true
@@ -250,6 +253,7 @@ class DogPet(context: Context) : View(context) {
     }
 
     private fun drawStairs(canvas: Canvas) {
+        if (rise() < 1f) return                 // all on one level
         val w = treadW()
         for (i in 0 until 3) {
             val left = stairsX0() + i * w

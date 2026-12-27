@@ -117,7 +117,6 @@ class SettingsActivity : AppCompatActivity() {
             toggleRow("Weather", Prefs.W_WEATHER)
             toggleRow("Calendar", Prefs.W_CALENDAR)
             toggleRow("Now Playing", Prefs.W_MUSIC)
-            toggleRow("Smart Home", Prefs.W_HOME)
             toggleRow("Continue Watching", Prefs.W_RECENT)
         }
         group {

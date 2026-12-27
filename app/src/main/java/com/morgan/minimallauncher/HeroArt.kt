@@ -1,0 +1,173 @@
+package com.morgan.minimallauncher
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.RadialGradient
+import android.graphics.Rect
+import android.graphics.Shader
+import android.os.Build
+import android.util.LruCache
+
+/**
+ * The home screen's big picture, made ready off the main thread: the film's own artwork with its shading already
+ * painted in (so the TV draws one picture, not three layers), a small blurred copy for the glass, and the film's real
+ * logo trimmed to size.
+ */
+object HeroArt {
+    class Art(val picture: Bitmap, val blur: Bitmap, val logo: Bitmap?)
+
+    /** A picture or two kept ready, so going back to the app you just left is instant. */
+    private val kept by lazy { LruCache<String, Art>(3) }
+    fun ready(backdrop: String): Art? = kept.get(backdrop)
+    /** Another app is on screen: keep only the picture home will come back to. */
+    fun trim(keep: Int) = kept.trimToSize(keep)
+
+    /** Makes the picture (blocking: call off the main thread). Null when it can't be fetched. */
+    fun make(c: Context, backdrop: String, imdb: String?): Art? {
+        kept.get(backdrop)?.let { return it }
+        val lite = Device.lite(c)
+        val file = ImageLoader.file(c, sharp(c, backdrop)) ?: ImageLoader.file(c, backdrop) ?: return null
+        val w = if (lite) 1280 else 1600
+        val h = w * 9 / 16
+        val source = decode(file.path, w) ?: return null
+        val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(picture)
+        val s = maxOf(w / source.width.toFloat(), h / source.height.toFloat())
+        canvas.drawBitmap(source, Matrix().apply {
+            setScale(s, s); postTranslate((w - source.width * s) / 2f, (h - source.height * s) * 0.35f)
+        }, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
+        source.recycle()
+        shade(canvas, w.toFloat(), h.toFloat())
+        val blur = blurred(picture)
+        val logo = try { logo(c, imdb) } catch (e: Throwable) { null }
+        // Handed to the graphics chip here, not in the middle of the fade.
+        val fast = try { picture.copy(Bitmap.Config.HARDWARE, false) } catch (e: Throwable) { null }
+        if (fast != null) picture.recycle()
+        return Art(fast ?: picture, blur, logo).also { kept.put(backdrop, it) }
+    }
+
+    /** The largest copy JustWatch has (1920 wide); small boxes keep the 1440 one. */
+    private fun sharp(c: Context, url: String) = if (Device.lite(c)) url else url.replace("/s1440", "/s1920")
+
+    /** Fetches the files only, so the picture is quick when it's wanted. */
+    fun prefetch(c: Context, backdrop: String, imdb: String?) {
+        ImageLoader.file(c, sharp(c, backdrop))
+        imdb?.let { ImageLoader.file(c, logoUrl(it)) }
+    }
+
+    private fun decode(path: String, want: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= want) sample *= 2
+        return try { BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) } catch (e: OutOfMemoryError) { null }
+    }
+
+    /** Darker towards the bottom (behind the apps) and in the top left corner (behind the film's logo). */
+    fun shade(canvas: Canvas, w: Float, h: Float) {
+        val p = Paint(Paint.DITHER_FLAG)
+        p.shader = LinearGradient(0f, h, 0f, h * 0.66f, 0x8C000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, h * 0.66f, w, h, p)
+        val r = w * 0.625f
+        p.shader = RadialGradient(0f, 0f, r, 0xC7000000.toInt(), 0x00000000, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setScale(1f, 0.517f) })
+        }
+        canvas.drawRect(0f, 0f, r, r * 0.517f, p)
+    }
+
+    // ---------- The blurred copy, for the glass ----------
+
+    const val BLUR_W = 240
+    const val BLUR_H = 135
+
+    fun blurred(source: Bitmap): Bitmap {
+        val small = Bitmap.createScaledBitmap(source, BLUR_W, BLUR_H, true)
+        val px = IntArray(BLUR_W * BLUR_H)
+        small.getPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H)
+        if (small !== source) small.recycle()
+        blur(px, BLUR_W, BLUR_H, 2, 3)
+        return Bitmap.createBitmap(px, BLUR_W, BLUR_H, Bitmap.Config.ARGB_8888)
+    }
+
+    /** Averages each pixel with its neighbours, across then down, [times] over: as smooth as a proper blur and quick. */
+    fun blur(px: IntArray, w: Int, h: Int, radius: Int, times: Int) {
+        val out = IntArray(px.size)
+        fun pass(from: IntArray, to: IntArray, len: Int, lines: Int, step: Int, lineStep: Int) {
+            val n = radius * 2 + 1
+            for (line in 0 until lines) {
+                val base = line * lineStep
+                var r = 0; var g = 0; var b = 0
+                for (i in -radius..radius) {
+                    val p = from[base + i.coerceIn(0, len - 1) * step]
+                    r += p shr 16 and 255; g += p shr 8 and 255; b += p and 255
+                }
+                for (i in 0 until len) {
+                    to[base + i * step] = (255 shl 24) or (r / n shl 16) or (g / n shl 8) or (b / n)
+                    val old = from[base + (i - radius).coerceIn(0, len - 1) * step]
+                    val new = from[base + (i + radius + 1).coerceIn(0, len - 1) * step]
+                    r += (new shr 16 and 255) - (old shr 16 and 255)
+                    g += (new shr 8 and 255) - (old shr 8 and 255)
+                    b += (new and 255) - (old and 255)
+                }
+            }
+        }
+        repeat(times) { pass(px, out, w, h, 1, w); pass(out, px, h, w, w, 1) }
+    }
+
+    // ---------- The film's own logo ----------
+
+    private fun logoUrl(imdb: String) = "https://images.metahub.space/logo/medium/$imdb/img"
+
+    private fun logo(c: Context, imdb: String?): Bitmap? {
+        if (imdb == null || !imdb.startsWith("tt")) return null
+        val file = ImageLoader.file(c, logoUrl(imdb)) ?: return null
+        val raw = decode(file.path, 600) ?: return null
+        val w = raw.width; val h = raw.height
+        val px = IntArray(w * h)
+        raw.getPixels(px, 0, w, 0, 0, w, h)
+        val look = inspect(px, w, h) ?: return null
+        val d = c.resources.displayMetrics.density
+        val (tw, th) = fit(look.right - look.left, look.bottom - look.top, 280f * d, 86f * d)
+        val out = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(raw, Rect(look.left, look.top, look.right, look.bottom), Rect(0, 0, tw, th),
+            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+                // A black or very dark logo wouldn't show on the picture: white instead.
+                if (look.dark) colorFilter = PorterDuffColorFilter(-1, PorterDuff.Mode.SRC_IN)
+            })
+        raw.recycle()
+        return out
+    }
+
+    class Look(val left: Int, val top: Int, val right: Int, val bottom: Int, val dark: Boolean)
+
+    /** Finds the drawn part of a logo and whether it's too dark to see. Null if it's empty or a solid block (not a logo). */
+    fun inspect(px: IntArray, w: Int, h: Int): Look? {
+        var l = w; var t = h; var r = -1; var b = -1
+        var n = 0L; var light = 0L
+        for (y in 0 until h) for (x in 0 until w) {
+            val p = px[y * w + x]
+            if ((p ushr 24) < 40) continue
+            if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y
+            n++
+            light += maxOf(p shr 16 and 255, p shr 8 and 255, p and 255)
+        }
+        if (r - l < 8 || b - t < 4) return null
+        val area = (r - l + 1).toLong() * (b - t + 1)
+        if (n > area * 0.92) return null
+        return Look(l, t, r + 1, b + 1, light / n < 95)
+    }
+
+    /** As large as it can be inside [maxW] x [maxH]. */
+    fun fit(w: Int, h: Int, maxW: Float, maxH: Float): Pair<Int, Int> {
+        val s = minOf(maxW / w, maxH / h)
+        return Math.round(w * s).coerceAtLeast(1) to Math.round(h * s).coerceAtLeast(1)
+    }
+}

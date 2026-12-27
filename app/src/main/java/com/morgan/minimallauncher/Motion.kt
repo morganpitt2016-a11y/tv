@@ -45,6 +45,18 @@ object Motion {
         s.z.animateToFinalPosition(0f)          // no lift shadow: on translucent glass it shows through as a ghost edge
     }
 
+    /**
+     * The home screen's app tiles and cards (solid pictures, so a real shadow is safe under them): the one you're on
+     * grows and floats above its neighbours, with no outline.
+     */
+    fun float(v: View, focused: Boolean, scale: Float, liftDp: Float = 18f) {
+        if (android.os.Build.VERSION.SDK_INT >= 28) { v.outlineSpotShadowColor = 0xFF000000.toInt(); v.outlineAmbientShadowColor = 0xFF000000.toInt() }
+        spring(v, if (focused) scale else 1f)
+        springs[v]?.z?.animateToFinalPosition(if (focused) liftDp * v.resources.displayMetrics.density else 0f)
+        tilt(v, focused)
+        if (focused) gleam(v)
+    }
+
     /** Lift [v] when focused: a small grow and a soft shadow; settle back when not. */
     fun focus(v: View, focused: Boolean, scale: Float = 1.08f, liftDp: Float = 10f) {
         val d = v.resources.displayMetrics.density

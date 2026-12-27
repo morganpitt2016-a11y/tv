@@ -64,21 +64,24 @@ object AppTiles {
     // ---------- Installed apps ----------
 
     /** Wide tile for an installed app: its TV banner, or its icon on a tile of its own colour. */
-    fun forApp(c: Context, app: AppEntry, w: Int, h: Int): Bitmap {
-        val key = "a|${app.packageName}|$w"
+    fun forApp(c: Context, app: AppEntry, w: Int, h: Int, home: Boolean = false): Bitmap {
+        val key = "a|${app.packageName}|$w|$home"
         cache.get(key)?.let { return it }
         // Drawn before (and the app hasn't updated since)? Read it back from disk - far quicker than drawing it again.
         val stamp = try { c.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime } catch (e: Exception) { 0L }
-        val file = java.io.File(java.io.File(c.cacheDir, "tiles").apply { mkdirs() }, "${app.packageName}_${w}x${h}_${stamp}_g2.png")
+        // On the home screen: the app's own logo on its solid colour, where we have it (quick to draw, so not saved).
+        if (home) BrandTiles.draw(c, app.packageName, w, h)?.let { cache.put(key, it); return it }
+        val look = if (home) "h1" else "g2"
+        val file = java.io.File(java.io.File(c.cacheDir, "tiles").apply { mkdirs() }, "${app.packageName}_${w}x${h}_${stamp}_$look.png")
         if (file.exists()) android.graphics.BitmapFactory.decodeFile(file.path)?.let { cache.put(key, it); return it }
-        val bmp = drawApp(c, app, w, h)
+        val bmp = drawApp(c, app, w, h, home)
         cache.put(key, bmp)
         Thread { try { file.parentFile?.listFiles { f -> f.name.startsWith("${app.packageName}_${w}x${h}_") }?.forEach { it.delete() }
             file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (_: Exception) {} }.start()
         return bmp
     }
 
-    private fun drawApp(c: Context, app: AppEntry, w: Int, h: Int): Bitmap {
+    private fun drawApp(c: Context, app: AppEntry, w: Int, h: Int, home: Boolean): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         val banner = banner(c, app)
@@ -97,7 +100,7 @@ object AppTiles {
             canvas.drawBitmap(icon, left, top, p)
             canvas.restore()
         }
-        finish(canvas, w, h)
+        if (home) BrandTiles.rim(canvas, w, h) else finish(canvas, w, h)
         return bmp
     }
 
@@ -186,7 +189,7 @@ object AppTiles {
             canvas.drawText(app.name, w / 2f, y, p)
         }
         getBadge(c, canvas, w, h)
-        finish(canvas, w, h)
+        BrandTiles.rim(canvas, w, h)
         cache.put(key, bmp)
         return bmp
     }

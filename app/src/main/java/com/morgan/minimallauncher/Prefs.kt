@@ -17,7 +17,6 @@ object Prefs {
     const val W_WEATHER = "w_weather"
     const val W_CALENDAR = "w_calendar"
     const val W_MUSIC = "w_music"
-    const val W_HOME = "w_home"
     const val W_RECENT = "w_recent"
     fun widget(c: Context, key: String) = bool(c, key, true)
 

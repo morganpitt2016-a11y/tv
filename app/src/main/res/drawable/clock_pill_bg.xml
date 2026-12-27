@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The dark pill behind the time; white when you're on it. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle"><corners android:radius="16dp" /><solid android:color="#F5FFFFFF" /></shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle"><corners android:radius="16dp" /><solid android:color="#9E141416" /><stroke android:width="0.5dp" android:color="#12FFFFFF" /></shape>
+    </item>
+</selector>

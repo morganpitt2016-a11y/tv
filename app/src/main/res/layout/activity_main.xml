@@ -7,9 +7,13 @@
     Layer order matters: the clock sits BETWEEN the photo and its land
     cut-out, so mountain tops pass in front of the digits.
 
-    "ui" holds the controls and is 1100dp tall: the content rails sit
-    below the visible area and the whole layer glides up when the remote
-    moves down past the dock.
+    On top of that the big picture (HomeHero) fills the screen with a film
+    from the app you're on; the wallpaper and its clock show when an app
+    has none, and when the TV is left alone.
+
+    "ui" holds the apps and is far taller than the screen: the next row
+    peeks up at the bottom and the whole layer glides up when the remote
+    moves down past the dock. Sizes are half of Apple's 1920x1080 ones.
 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
@@ -70,6 +74,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|center_horizontal"
                 android:layout_marginTop="54dp"
+                android:alpha="0"
                 android:includeFontPadding="false"
                 android:letterSpacing="-0.01"
                 android:textColor="#EDFFFFFF"
@@ -77,6 +82,22 @@
                 android:shadowColor="#26000000"
                 android:shadowRadius="12"
                 android:text="8:47" />
+
+            <!-- Date, over the big clock -->
+            <TextView
+                android:id="@+id/dateText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|center_horizontal"
+                android:layout_marginTop="47dp"
+                android:alpha="0"
+                android:fontFamily="@font/inter_medium"
+                android:includeFontPadding="false"
+                android:shadowColor="#40000000"
+                android:shadowRadius="6"
+                android:textColor="#FFFFFFFF"
+                android:textSize="16dp"
+                android:text="Tuesday 27 October" />
 
             <!-- Land cut-outs (sky transparent): in front of the clock -->
             <FrameLayout
@@ -110,6 +131,53 @@
                 android:contentDescription="@null" />
         </FrameLayout>
 
+        <!-- The same shading the film pictures have, for when the wallpaper is showing -->
+        <View
+            android:id="@+id/sceneShade"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <!-- The big picture: a film or show from the app you're on (HomeHero) -->
+        <FrameLayout
+            android:id="@+id/heroLayer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent">
+
+            <ImageView
+                android:id="@+id/heroA"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:visibility="invisible"
+                android:contentDescription="@null" />
+
+            <ImageView
+                android:id="@+id/heroB"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="fitXY"
+                android:visibility="invisible"
+                android:contentDescription="@null" />
+        </FrameLayout>
+
+        <!-- Further down the page the picture turns to a soft dark blur, so the apps stand out -->
+        <ImageView
+            android:id="@+id/pageBlur"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0"
+            android:scaleType="fitXY"
+            android:visibility="invisible"
+            android:contentDescription="@null" />
+
+        <!-- Behind the words when the film has the whole screen -->
+        <View
+            android:id="@+id/fullShade"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0"
+            android:visibility="invisible" />
+
         <!-- Ambient lighting: follows the time of day, breathing very slowly -->
         <View
             android:id="@+id/ambientShade"
@@ -117,20 +185,6 @@
             android:layout_height="match_parent"
             android:alpha="0"
             android:background="#000000" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="300dp"
-            android:layout_gravity="bottom"
-            android:background="@drawable/bottom_scrim" />
-
-        <!-- Gentle shade at the top, so the date, profiles and weather stay readable on bright skies -->
-        <View
-            android:id="@+id/topScrim"
-            android:layout_width="match_parent"
-            android:layout_height="380dp"
-            android:layout_gravity="top"
-            android:background="@drawable/top_scrim" />
 
         <!-- Night mode / cinema mode dimming -->
         <View
@@ -141,14 +195,6 @@
             android:background="#000000"
             android:visibility="gone" />
 
-        <!-- Darkens the scene while the content rails are showing -->
-        <View
-            android:id="@+id/railScrim"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0"
-            android:background="#99000000" />
-
         <FrameLayout
             android:id="@+id/ui"
             android:layout_width="match_parent"
@@ -156,184 +202,81 @@
             android:clipChildren="false"
             android:clipToPadding="false">
 
-            <!-- Profile selector: top-left capsule -->
-            <LinearLayout
-                android:id="@+id/profileSwitch"
+            <!-- The film's own logo; plain letters only when it has none -->
+            <ImageView
+                android:id="@+id/heroLogo"
                 android:layout_width="wrap_content"
-                android:layout_height="25dp"
-                android:layout_marginStart="39dp"
-                android:layout_marginTop="30dp"
-                android:background="@drawable/glass_capsule_bg"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="2dp" />
-
-            <!-- Weather + next calendar event: plain text, no cards -->
-            <LinearLayout
-                android:id="@+id/widgetLeft"
-                android:layout_width="220dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="42dp"
-                android:layout_marginTop="78dp"
-                android:clipChildren="false"
-                android:orientation="vertical" />
+                android:layout_marginStart="45dp"
+                android:layout_marginTop="38dp"
+                android:alpha="0"
+                android:contentDescription="@null" />
 
-            <!-- Date -->
             <TextView
-                android:id="@+id/dateText"
+                android:id="@+id/heroWords"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="45dp"
+                android:layout_marginTop="38dp"
+                android:alpha="0"
+                android:ellipsize="end"
+                android:fontFamily="@font/inter_semibold"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.03"
+                android:maxLines="2"
+                android:maxWidth="400dp"
+                android:textColor="#FFFFFFFF"
+                android:textSize="38dp" />
+
+            <LinearLayout
+                android:id="@+id/pressUp"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|center_horizontal"
-                android:layout_marginTop="47dp"
-                android:fontFamily="@font/inter_medium"
-                android:includeFontPadding="false"
-                android:shadowColor="#40000000"
-                android:shadowRadius="6"
-                android:textColor="#FFFFFFFF"
-                android:textSize="16dp"
-                android:text="Tuesday 27 October" />
+                android:layout_marginTop="354dp"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
 
-            <!-- Top-right: Govee pills, quick settings, cinema, night -->
-            <LinearLayout
-                android:id="@+id/topRight"
-                android:layout_width="wrap_content"
-                android:layout_height="43dp"
-                android:layout_gravity="top|end"
-                android:layout_marginTop="30dp"
-                android:layout_marginEnd="42dp"
-                android:clipChildren="false"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                <ImageView
+                    android:layout_width="27dp"
+                    android:layout_height="8dp"
+                    android:src="@drawable/ic_chevron_wide"
+                    android:contentDescription="@null" />
 
-                <LinearLayout
-                    android:id="@+id/deviceRow"
+                <TextView
+                    android:id="@+id/pressUpText"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:clipChildren="false"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal" />
-
-                <FrameLayout
-                    android:id="@+id/quickSettingsButton"
-                    android:layout_width="43dp"
-                    android:layout_height="43dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/glass_circle_bg"
-                    android:contentDescription="Control Centre"
-                    android:focusable="true"
-                    android:focusableInTouchMode="false">
-
-                    <ImageView
-                        android:layout_width="19dp"
-                        android:layout_height="19dp"
-                        android:layout_gravity="center"
-                        android:duplicateParentState="true"
-                        android:src="@drawable/ic_lucide_toggle"
-                        android:tint="@color/icon_on_glass"
-                        android:contentDescription="@null" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:id="@+id/cinemaButton"
-                    android:layout_width="43dp"
-                    android:layout_height="43dp"
-                    android:layout_marginEnd="10dp"
-                    android:background="@drawable/glass_circle_bg"
-                    android:contentDescription="Cinema mode"
-                    android:focusable="true"
-                    android:focusableInTouchMode="false">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:duplicateParentState="true"
-                        android:src="@drawable/ic_lucide_film"
-                        android:tint="@color/icon_on_glass"
-                        android:contentDescription="@null" />
-                </FrameLayout>
-
-                <FrameLayout
-                    android:id="@+id/nightModeButton"
-                    android:layout_width="43dp"
-                    android:layout_height="43dp"
-                    android:background="@drawable/glass_circle_bg"
-                    android:contentDescription="@string/night_mode"
-                    android:focusable="true"
-                    android:focusableInTouchMode="false">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_gravity="center"
-                        android:duplicateParentState="true"
-                        android:src="@drawable/ic_lucide_moon"
-                        android:tint="@color/icon_on_glass"
-                        android:contentDescription="@null" />
-                </FrameLayout>
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="@font/inter_medium"
+                    android:includeFontPadding="false"
+                    android:shadowColor="#66000000"
+                    android:shadowRadius="6"
+                    android:text="Press up for Control Centre"
+                    android:textColor="#99FFFFFF"
+                    android:textSize="11.5dp" />
             </LinearLayout>
 
-            <!-- Now playing + smart home -->
-            <LinearLayout
-                android:id="@+id/widgetRight"
-                android:layout_width="240dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="top|end"
-                android:layout_marginTop="92dp"
-                android:layout_marginEnd="42dp"
-                android:clipChildren="false"
-                android:gravity="end"
-                android:orientation="vertical" />
-
-            <!-- Continue watching -->
-            <TextView
-                android:id="@+id/keepWatchingLabel"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="42dp"
-                android:layout_marginTop="322dp"
-                android:fontFamily="@font/inter_semibold"
-                android:includeFontPadding="false"
-                android:shadowColor="#40000000"
-                android:shadowRadius="6"
-                android:textColor="#FFFFFFFF"
-                android:textSize="12dp"
-                android:text="@string/keep_watching" />
-
-            <LinearLayout
-                android:id="@+id/keepWatchingRow"
-                android:layout_width="wrap_content"
-                android:layout_height="70dp"
-                android:layout_marginStart="42dp"
-                android:layout_marginTop="345dp"
-                android:clipChildren="false"
-                android:gravity="center_vertical"
-                android:orientation="horizontal" />
-
-            <!-- App dock -->
+            <!-- The glass bar: Watch, your first four apps, Settings -->
             <LinearLayout
                 android:id="@+id/dock"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:minHeight="75dp"
+                android:layout_height="114.5dp"
                 android:layout_gravity="top|center_horizontal"
-                android:layout_marginTop="440dp"
-                android:background="@drawable/glass_dock_bg"
+                android:layout_marginTop="392.5dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:gravity="center"
-                android:orientation="horizontal" />
+                android:orientation="horizontal"
+                android:paddingStart="26dp"
+                android:paddingEnd="26dp" />
 
-            <!-- Name of the focused dock app, under its icon (tvOS) -->
+            <!-- Name of the app you're on -->
             <TextView
                 android:id="@+id/dockLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="520dp"
+                android:layout_marginTop="511dp"
                 android:alpha="0"
                 android:fontFamily="@font/inter_medium"
                 android:includeFontPadding="false"
@@ -343,16 +286,154 @@
                 android:textColor="#F2FFFFFF"
                 android:textSize="11dp" />
 
-            <!-- Content rails, below the fold -->
+            <!-- Everything below: the rest of your apps (peeking up), Continue Watching, more apps, Claude's room -->
             <LinearLayout
                 android:id="@+id/rails"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="560dp"
+                android:layout_marginTop="527dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
-                android:orientation="vertical" />
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/gridBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/keepWatchingLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:fontFamily="@font/inter_semibold"
+                    android:includeFontPadding="false"
+                    android:text="@string/keep_watching"
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="15dp" />
+
+                <LinearLayout
+                    android:id="@+id/keepWatchingRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:clipChildren="false"
+                    android:orientation="horizontal" />
+
+                <LinearLayout
+                    android:id="@+id/storeBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:orientation="vertical" />
+            </LinearLayout>
         </FrameLayout>
+
+        <!-- Press up: the film has the whole screen -->
+        <LinearLayout
+            android:id="@+id/fullPanel"
+            android:layout_width="400dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_marginStart="45dp"
+            android:layout_marginBottom="44dp"
+            android:alpha="0"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:orientation="vertical"
+            android:visibility="invisible">
+
+            <ImageView
+                android:id="@+id/fullLogo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@null" />
+
+            <TextView
+                android:id="@+id/fullWords"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="@font/inter_semibold"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.03"
+                android:maxLines="2"
+                android:textColor="#FFFFFFFF"
+                android:textSize="38dp" />
+
+            <TextView
+                android:id="@+id/fullAbout"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:fontFamily="@font/inter_semibold"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="#FFFFFFFF"
+                android:textSize="12.5dp" />
+
+            <TextView
+                android:id="@+id/fullText"
+                android:layout_width="300dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:ellipsize="end"
+                android:fontFamily="@font/inter_medium"
+                android:includeFontPadding="false"
+                android:lineSpacingMultiplier="1.15"
+                android:maxLines="3"
+                android:textColor="#ADFFFFFF"
+                android:textSize="12dp" />
+
+            <LinearLayout
+                android:id="@+id/fullButtons"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </LinearLayout>
+
+        <!-- The time and whoever's watching. OK opens Control Centre. -->
+        <LinearLayout
+            android:id="@+id/clockPill"
+            android:layout_width="wrap_content"
+            android:layout_height="31dp"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="25dp"
+            android:layout_marginEnd="24dp"
+            android:background="@drawable/clock_pill_bg"
+            android:contentDescription="Control Centre"
+            android:focusable="true"
+            android:focusableInTouchMode="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="11dp"
+            android:paddingEnd="3dp">
+
+            <TextView
+                android:id="@+id/pillTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:duplicateParentState="true"
+                android:fontFamily="@font/inter_semibold"
+                android:includeFontPadding="false"
+                android:textColor="@color/clock_pill_text"
+                android:textSize="14dp" />
+
+            <ImageView
+                android:id="@+id/pillFace"
+                android:layout_width="25dp"
+                android:layout_height="25dp"
+                android:layout_marginStart="7dp"
+                android:contentDescription="@null" />
+        </LinearLayout>
 
         <!-- Idle dimming: fades in slowly when nothing is pressed -->
         <View

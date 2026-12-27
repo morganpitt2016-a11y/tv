@@ -239,11 +239,13 @@ class WatchActivity : AppCompatActivity() {
                 if (!isDestroyed) {
                     heroWhere.text = ""
                     val q = intent.getStringExtra(EXTRA_QUERY)
+                    val asked = opening != null
                     builtFor = ProfileManager.activeKey(this)
                     if (q != null) search(q) else showTab(intent.getStringExtra(EXTRA_TAB) ?: "home", focusContent = true)
+                    openAsked()
                     // Like Netflix: "Who's watching?" when Watch opens, if more than one person uses this TV (at most every 4 hours).
                     val mins = (System.currentTimeMillis() / 60_000L).toInt()
-                    if (WATCH_WHO && q == null && ProfileManager.getProfiles(this).size > 1 && Prefs.bool(this, "watch_who", true) &&
+                    if (WATCH_WHO && q == null && !asked && ProfileManager.getProfiles(this).size > 1 && Prefs.bool(this, "watch_who", true) &&
                         mins - Prefs.int(this, "watch_who_at", 0) > 240) {
                         Prefs.setInt(this, "watch_who_at", mins)
                         startActivity(Intent(this, WhoActivity::class.java))
@@ -258,8 +260,16 @@ class WatchActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_QUERY)?.let { if (providers.isNotEmpty()) { search(it); return } }
+        if (opening != null && providers.isNotEmpty()) { openAsked(); return }
         val wanted = intent.getStringExtra(EXTRA_TAB) ?: return
         if (wanted != tab && providers.isNotEmpty()) showTab(wanted, focusContent = true)
+    }
+
+    /** The home screen's big picture was opened: straight to that film's page, or carry on watching it. */
+    private fun openAsked() {
+        val what = opening ?: return
+        opening = null
+        when (what) { is WatchCatalog.Title -> openDetail(what, null); is ResumeStore.Item -> openResume(what) }
     }
 
     internal var builtFor: String? = null
@@ -683,5 +693,7 @@ class WatchActivity : AppCompatActivity() {
         internal const val WATCH_WHO = false
         const val EXTRA_TAB = "tab"
         const val EXTRA_QUERY = "query"
+        /** What the home screen asked to open: a film (its page) or something half watched (carries on). */
+        internal var opening: Any? = null
     }
 }

@@ -154,17 +154,21 @@ internal fun WatchActivity.bindResume(h: Holder, item: ResumeStore.Item) {
 
 /** The film or show behind a Continue Watching card (for its artwork and story), looked up once. */
 internal val resumeTitles = HashMap<String, WatchCatalog.Title?>()
-internal fun WatchActivity.resumeTitle(name: String, kind: String, done: (WatchCatalog.Title?) -> Unit) {
+internal fun WatchActivity.resumeTitle(name: String, kind: String, done: (WatchCatalog.Title?) -> Unit) =
+    findResumeTitle(this, name, kind) { if (!isDestroyed) done(it) }
+
+/** The same, for the home screen's big picture too. */
+internal fun findResumeTitle(c: android.content.Context, name: String, kind: String, done: (WatchCatalog.Title?) -> Unit) {
     if (resumeTitles.containsKey(name)) return done(resumeTitles[name])
     // "A Christmas Carol (1951)": search the plain name, and prefer that year when there are several.
     val year = Regex("\\b(19|20)\\d{2}\\b").find(name)?.value?.toIntOrNull() ?: 0
     val key = TiviTuner.vodKey(name).replace(Regex(" (19|20)\\d{2}$"), "")
-    WatchCatalog.titles(this, search = key, first = 8, types = listOf(if (kind == "episode") "SHOW" else "MOVIE")) { l ->
+    WatchCatalog.titles(c, search = key, first = 8, types = listOf(if (kind == "episode") "SHOW" else "MOVIE")) { l ->
         val same = l.orEmpty().filter { TiviTuner.vodKey(it.name) == key }
         val t = same.firstOrNull { year > 0 && Math.abs(it.year - year) <= 1 && (it.backdrop ?: it.poster) != null }
             ?: same.firstOrNull { (it.backdrop ?: it.poster) != null } ?: same.firstOrNull()
         if (l != null) resumeTitles[name] = t
-        if (!isDestroyed) done(t)
+        done(t)
     }
 }
 

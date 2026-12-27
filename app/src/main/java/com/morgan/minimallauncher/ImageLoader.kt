@@ -71,13 +71,19 @@ object ImageLoader {
         pool.execute { try { dir.listFiles()?.takeIf { it.size > 800 }?.sortedBy { it.lastModified() }?.take(300)?.forEach { it.delete() } } catch (e: Exception) {} }
     }
 
+    /** The picture's file on this TV, downloaded if it isn't here yet (blocking). */
+    fun file(c: Context, url: String): File? {
+        val dir = File(c.cacheDir, "img").apply { mkdirs() }
+        val file = File(dir, (url.hashCode().toLong() and 0xffffffffL).toString() + ".img")
+        if (file.exists()) return file
+        return try { file.takeIf { Net.download(url, it) } } catch (e: Exception) { null }
+    }
+
     /** Fetches (blocking), scaled down to at most [maxWidth] pixels wide. */
     fun fetch(c: Context, url: String, maxWidth: Int): Bitmap? {
         val key = "$maxWidth|$url"
         memory.get(key)?.let { return it }
-        val dir = File(c.cacheDir, "img").apply { mkdirs() }
-        val file = File(dir, (url.hashCode().toLong() and 0xffffffffL).toString() + ".img")
-        if (!file.exists() && !Net.download(url, file)) return null
+        val file = file(c, url) ?: return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0) { file.delete(); return null }
@@ -99,7 +105,7 @@ object ImageLoader {
         bmp.prepareToDraw()             // hand it to the graphics chip now, not in the middle of a scroll
         memory.put(key, bmp)
         file.setLastModified(System.currentTimeMillis())
-        trimDisk(dir)
+        file.parentFile?.let { trimDisk(it) }
         return bmp
     }
 }

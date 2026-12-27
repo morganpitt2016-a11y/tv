@@ -34,6 +34,7 @@ object WatchCatalog {
         val imdb: Double?,
         val genres: List<String>,
         val offers: List<Offer>,
+        val imdbId: String? = null,
     ) {
         val bestOffer: Offer? get() = offers.firstOrNull { it.provider.installed != null }
     }
@@ -154,7 +155,7 @@ object WatchCatalog {
           popularTitles(country: ${'$'}country, first: ${'$'}first, filter: ${'$'}filter, sortBy: ${'$'}sortBy) {
             edges { node { id objectType
               content(country: ${'$'}country, language: ${'$'}language) {
-                title originalReleaseYear posterUrl shortDescription backdrops { backdropUrl } scoring { imdbScore } genres { shortName }
+                title originalReleaseYear posterUrl shortDescription externalIds { imdbId } backdrops { backdropUrl } scoring { imdbScore } genres { shortName }
               }
               offers(country: ${'$'}country, platform: WEB) { monetizationType standardWebURL package { shortName technicalName clearName } }
             } }
@@ -256,7 +257,7 @@ object WatchCatalog {
             pageInfo { endCursor hasNextPage }
             edges { node { id objectType
               content(country: ${'$'}country, language: ${'$'}language) {
-                title originalReleaseYear posterUrl shortDescription backdrops { backdropUrl } scoring { imdbScore } genres { shortName }
+                title originalReleaseYear posterUrl shortDescription externalIds { imdbId } backdrops { backdropUrl } scoring { imdbScore } genres { shortName }
               }
               offers(country: ${'$'}country, platform: WEB) { monetizationType standardWebURL package { shortName technicalName clearName } }
             } }
@@ -331,6 +332,7 @@ object WatchCatalog {
                 imdb = content.optJSONObject("scoring")?.optDouble("imdbScore")?.takeIf { !it.isNaN() && it > 0 },
                 genres = content.optJSONArray("genres")?.let { g -> (0 until g.length()).map { genreName(g.getJSONObject(it).optString("shortName")) } }.orEmpty(),
                 offers = offers,
+                imdbId = content.optJSONObject("externalIds")?.optString("imdbId")?.takeIf { it.startsWith("tt") },
             )
         }
     }
@@ -445,7 +447,7 @@ object WatchCatalog {
     // ---------- Title details ----------
 
     private const val TITLE_FIELDS = """id objectType
-        content(country: %C, language: "en") { title originalReleaseYear posterUrl shortDescription backdrops { backdropUrl } scoring { imdbScore } genres { shortName } }
+        content(country: %C, language: "en") { title originalReleaseYear posterUrl shortDescription externalIds { imdbId } backdrops { backdropUrl } scoring { imdbScore } genres { shortName } }
         offers(country: %C, platform: WEB) { monetizationType standardWebURL package { shortName technicalName clearName } }"""
 
     /** Cast, seasons, trailer and "More Like This" for one title. Main-thread callback; null on failure. */

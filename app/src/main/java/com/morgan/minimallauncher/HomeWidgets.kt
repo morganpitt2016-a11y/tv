@@ -15,17 +15,13 @@ import androidx.appcompat.app.AppCompatActivity
 import com.morgan.minimallauncher.GlassUi.dp
 
 /**
- * The small home-screen widgets, drawn as plain text on the wallpaper
- * (no cards), in two quiet columns either side of the clock:
- * left - weather and the next calendar event;
- * right - what's playing and the lights.
+ * The small widgets at the top of Control Centre, drawn as plain text (no cards): weather, the next calendar event and
+ * what the other TV is watching in [left]; the music that's playing in [right]. (The lights are Control Centre tiles.)
  */
 class HomeWidgets(
     private val activity: AppCompatActivity,
     private val left: LinearLayout,
     private val right: LinearLayout,
-    private val lights: () -> List<GoveeHelper.Device>,
-    private val openLights: () -> Unit,
 ) {
     private val c = activity
     private val handler = Handler(Looper.getMainLooper())
@@ -46,23 +42,25 @@ class HomeWidgets(
 
     private val weatherBox = column()
     private val calendarBox = column()
-    private val musicBox = column(Gravity.END)
-    private val homeBox = column(Gravity.END)
+    private val musicBox = column()
     private val otherBox = column()
     private val otherPoll = object : Runnable {
         override fun run() { refreshOthers(); handler.postDelayed(this, 60_000L) }
     }
 
     init {
-        left.addView(weatherBox)
-        left.addView(calendarBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 18f) })
-        left.addView(otherBox, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 18f) })
-        right.addView(musicBox)
-        right.addView(homeBox, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 16f) })
+        for ((box, to) in listOf(weatherBox to left, calendarBox to left, otherBox to left, musicBox to right)) {
+            // One with nothing to say takes no room.
+            box.visibility = View.GONE
+            box.setOnHierarchyChangeListener(object : android.view.ViewGroup.OnHierarchyChangeListener {
+                override fun onChildViewAdded(parent: View, child: View) { parent.visibility = View.VISIBLE }
+                override fun onChildViewRemoved(parent: View, child: View) { if ((parent as LinearLayout).childCount == 0) parent.visibility = View.GONE }
+            })
+            to.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(c, 16f) })
+        }
     }
 
     fun start() {
-        refreshLights()
         handler.post(slowPoll)
         handler.post(musicPoll)
         handler.post(otherPoll)
@@ -147,11 +145,10 @@ class HomeWidgets(
         if (info == null) return
 
         val row = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-        text.addView(label(if (info.playing) "NOW PLAYING" else "PAUSED").apply { gravity = Gravity.END })
-        text.addView(GlassUi.text(c, info.title, 13.5f, R.font.inter_semibold).apply { oneLine(); gravity = Gravity.END; shade() }, gap(4f))
-        text.addView(small(listOf(info.artist, info.app).filter { it.isNotBlank() }.joinToString(" · ")).apply { oneLine(); gravity = Gravity.END }, gap(2f))
-        row.addView(text, LinearLayout.LayoutParams(dp(c, 150f), -2))
+        val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        text.addView(label(if (info.playing) "NOW PLAYING" else "PAUSED"))
+        text.addView(GlassUi.text(c, info.title, 13.5f, R.font.inter_semibold).apply { oneLine(); shade() }, gap(4f))
+        text.addView(small(listOf(info.artist, info.app).filter { it.isNotBlank() }.joinToString(" · ")).apply { oneLine() }, gap(2f))
 
         val art = FrameLayout(c).apply {
             background = GradientDrawable().apply { cornerRadius = dp(c, 8f).toFloat(); setColor(0x33FFFFFF) }
@@ -161,7 +158,8 @@ class HomeWidgets(
         if (info.art != null) art.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(info.art) })
         else art.addView(ImageView(c).apply { setImageResource(R.drawable.ic_lucide_music); alpha = 0.8f },
             FrameLayout.LayoutParams(dp(c, 18f), dp(c, 18f), Gravity.CENTER))
-        row.addView(art, LinearLayout.LayoutParams(dp(c, 44f), dp(c, 44f)).apply { marginStart = dp(c, 12f) })
+        row.addView(art, LinearLayout.LayoutParams(dp(c, 44f), dp(c, 44f)))
+        row.addView(text, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 12f) })
 
         // Play/pause: a small round glass button.
         val button = FrameLayout(c).apply {
@@ -178,44 +176,8 @@ class HomeWidgets(
         }
         lift(button)
         row.addView(button, LinearLayout.LayoutParams(dp(c, 34f), dp(c, 34f)).apply { marginStart = dp(c, 10f) })
-        musicBox.addView(row)
+        musicBox.addView(row, LinearLayout.LayoutParams(-1, -2))
         if (hadFocus) button.requestFocus()
-    }
-
-    // ---------- Smart home ----------
-
-    fun refreshLights() {
-        homeBox.removeAllViews()
-        val devices = lights()
-        if (!Prefs.widget(c, Prefs.W_HOME) || devices.isEmpty()) return
-        val on = devices.count { it.isOn }
-        val row = LinearLayout(c).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            isFocusable = true
-            isClickable = true
-            setPadding(dp(c, 10f), dp(c, 6f), dp(c, 10f), dp(c, 6f))
-            background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
-                    cornerRadius = dp(c, 14f).toFloat(); setColor(0x26FFFFFF); setStroke(dp(c, 1f), 0x8CFFFFFF.toInt())
-                })
-            }
-            contentDescription = "Lights, $on on. Open controls."
-            setOnClickListener { openLights() }
-        }
-        val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-        text.addView(label("HOME").apply { gravity = Gravity.END })
-        text.addView(GlassUi.text(c, when (on) {
-            0 -> "All lights off"
-            devices.size -> if (on == 1) "Light on" else "All $on lights on"
-            else -> "$on of ${devices.size} lights on"
-        }, 13.5f, R.font.inter_semibold).apply { shade() }, gap(4f))
-        row.addView(text)
-        row.addView(ImageView(c).apply {
-            setImageResource(R.drawable.ic_lucide_home)
-            imageTintList = android.content.res.ColorStateList.valueOf(if (on > 0) 0xFFFFD27A.toInt() else 0xB3FFFFFF.toInt())
-        }, LinearLayout.LayoutParams(dp(c, 20f), dp(c, 20f)).apply { marginStart = dp(c, 10f) })
-        lift(row)
-        homeBox.addView(row)
     }
 
     // ---------- Bits ----------

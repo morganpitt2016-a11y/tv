@@ -2,12 +2,10 @@ package com.morgan.minimallauncher
 
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -48,30 +46,33 @@ class MainActivity : AppCompatActivity() {
     private val wallLights by lazy { WallpaperLights(applicationContext) }
     private var lastPhoto: android.graphics.Bitmap? = null
     private lateinit var dateText: TextView
-    private lateinit var profileSwitch: LinearLayout
-    private lateinit var deviceRow: LinearLayout
-    private lateinit var nightModeButton: View
-    private lateinit var quickSettingsButton: View
-    private lateinit var cinemaButton: View
     private lateinit var nightOverlay: View
     private lateinit var ambientShade: View
-    private lateinit var railScrim: View
     private lateinit var idleDim: View
     private lateinit var keepWatchingLabel: TextView
     private lateinit var keepWatchingRow: LinearLayout
     private lateinit var dock: LinearLayout
     private lateinit var rails: LinearLayout
     private lateinit var dockLabel: TextView
-    private lateinit var dockBackdrop: ImageView
     private lateinit var claudePet: ClaudePet
     private var lastSelfEnable = 0L
     private lateinit var claudePanel: FrameLayout
     private lateinit var dogPet: DogPet
-    private lateinit var profilePill: View
-    private var pillPlaced = false
     private lateinit var wallpaperFront: View
     private lateinit var rotator: WallpaperRotator
-    private lateinit var widgets: HomeWidgets
+    private lateinit var hero: HomeHero
+    private lateinit var glass: GlassDrawable
+    private lateinit var sceneShade: View
+    private lateinit var heroLayer: View
+    private lateinit var pageBlur: ImageView
+    private lateinit var fullShade: View
+    private lateinit var fullPanel: LinearLayout
+    private lateinit var fullButtons: LinearLayout
+    private lateinit var pressUp: View
+    private lateinit var clockPill: LinearLayout
+    private lateinit var pillTime: TextView
+    private lateinit var gridBox: LinearLayout
+    private lateinit var storeBox: LinearLayout
 
     private val handler = Handler(Looper.getMainLooper())
     private var govDevices: List<GoveeHelper.Device> = emptyList()
@@ -100,20 +101,25 @@ class MainActivity : AppCompatActivity() {
         ui = findViewById(R.id.ui)
         clockText = findViewById(R.id.clockText)
         dateText = findViewById(R.id.dateText)
-        profileSwitch = findViewById(R.id.profileSwitch)
-        deviceRow = findViewById(R.id.deviceRow)
-        nightModeButton = findViewById(R.id.nightModeButton)
-        quickSettingsButton = findViewById(R.id.quickSettingsButton)
-        cinemaButton = findViewById(R.id.cinemaButton)
         nightOverlay = findViewById(R.id.nightOverlay)
         ambientShade = findViewById(R.id.ambientShade)
-        railScrim = findViewById(R.id.railScrim)
         idleDim = findViewById(R.id.idleDim)
         keepWatchingLabel = findViewById(R.id.keepWatchingLabel)
         keepWatchingRow = findViewById(R.id.keepWatchingRow)
         dock = findViewById(R.id.dock)
         rails = findViewById(R.id.rails)
         dockLabel = findViewById(R.id.dockLabel)
+        sceneShade = findViewById(R.id.sceneShade)
+        heroLayer = findViewById(R.id.heroLayer)
+        pageBlur = findViewById(R.id.pageBlur)
+        fullShade = findViewById(R.id.fullShade)
+        fullPanel = findViewById(R.id.fullPanel)
+        fullButtons = findViewById(R.id.fullButtons)
+        pressUp = findViewById(R.id.pressUp)
+        clockPill = findViewById(R.id.clockPill)
+        pillTime = findViewById(R.id.pillTime)
+        gridBox = findViewById(R.id.gridBox)
+        storeBox = findViewById(R.id.storeBox)
         wallpaperFront = findViewById(R.id.wallpaperFront)
 
         setupClockFont()
@@ -126,20 +132,16 @@ class MainActivity : AppCompatActivity() {
         )
         window.setBackgroundDrawable(null)              // the screen paints its own black
         // Plain shades: fade them by blending, not by first copying the whole screen aside (that cost a pass each).
-        listOf(ambientShade, nightOverlay, railScrim, idleDim, findViewById(R.id.topScrim)).forEach { it.forceHasOverlappingRendering(false) }
+        listOf(ambientShade, nightOverlay, idleDim, sceneShade, fullShade, pageBlur, heroLayer, ui).forEach { it.forceHasOverlappingRendering(false) }
         // A light grade on the photos: a little richer colour and contrast, like Apple's wallpapers (not a filter look).
         val grade = android.graphics.ColorMatrix().apply { setSaturation(1.12f) }
         val gk = 1.06f; val gt = 128f * (1 - gk)
         grade.postConcat(android.graphics.ColorMatrix(floatArrayOf(gk, 0f, 0f, 0f, gt, 0f, gk, 0f, 0f, gt, 0f, 0f, gk, 0f, gt, 0f, 0f, 0f, 1f, 0f)))
         listOf(R.id.photoA, R.id.photoB).forEach { findViewById<ImageView>(it).colorFilter = android.graphics.ColorMatrixColorFilter(grade) }
-        setupProfilePill()
-        setupDockGlass()
-        rotator.onNewPhoto = { bmp -> updateDockBackdrop(bmp); fitClockTo(bmp); lastPhoto = bmp; wallLights.show(bmp)
+        setupHero()
+        rotator.onNewPhoto = { bmp -> wallpaperChanged(bmp); fitClockTo(bmp); lastPhoto = bmp
             (clockText as? GlassClockView)?.setBackdrop(bmp, stage.width, stage.height) }
         dateText.letterSpacing = 0.02f
-        widgets = HomeWidgets(this, findViewById(R.id.widgetLeft), findViewById(R.id.widgetRight),
-            lights = { govDevices }, openLights = { openQuickSettings() })
-
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitStage() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -150,16 +152,12 @@ class MainActivity : AppCompatActivity() {
         })
         ui.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             gridFocusMoved(now)
-            val top = findViewById<View>(R.id.topRight)
-            ScoreOverlay.stepAside(now != null && top != null && isInside(now, top))
+            ScoreOverlay.stepAside(now === clockPill)
         }
 
-        for ((button, scale) in listOf(nightModeButton to 1.08f, quickSettingsButton to 1.08f, cinemaButton to 1.08f)) {
-            addFocusScale(button, scale)
-        }
-        nightModeButton.setOnClickListener { setNightMode(!isNightMode()) }
-        quickSettingsButton.setOnClickListener { openQuickSettings() }
-        cinemaButton.setOnClickListener { CinemaMode.toggle(this) }
+        addFocusScale(clockPill, 1.06f)
+        clockPill.setOnClickListener { openQuickSettings() }
+        clockPill.setOnLongClickListener { startActivity(Intent(this, WhoActivity::class.java)); true }
         applyDimming(animate = false)
 
         UiSounds.attach(this)
@@ -177,15 +175,17 @@ class MainActivity : AppCompatActivity() {
     /** Tell her where the dock is: the top of the dock to walk on, the bottoms of the apps for her house and grass. */
     private fun updateDogWorld() {
         if (!::dogPet.isInitialized || dock.childCount == 0 || dock.width == 0) return
-        val first = dock.getChildAt(0)
+        // The bar is as wide as the screen now, so her house and bed are up on top of it too, at the right-hand end.
         val walkY = dock.top + dp(4)
-        val groundY = dock.top + first.top + first.height
-        val stripTop = walkY - dp(44)
-        val stripH = groundY - stripTop + dp(4)
+        val stripTop = walkY - dp(48)
+        val stripH = dp(52)
         val lp = dogPet.layoutParams as FrameLayout.LayoutParams
-        if (lp.topMargin != stripTop || lp.height != stripH) { lp.topMargin = stripTop; lp.height = stripH; dogPet.layoutParams = lp }
+        if (lp.topMargin != stripTop || lp.height != stripH || lp.width != dock.right - dp(30)) {
+            lp.topMargin = stripTop; lp.height = stripH; lp.width = dock.right - dp(30); dogPet.layoutParams = lp
+        }
         val centres = (0 until dock.childCount).map { i -> dock.getChildAt(i).let { dock.left + it.left + it.width / 2f } }
-        dogPet.setWorld(dock.left + dp(20).toFloat(), dock.right.toFloat(), (walkY - stripTop).toFloat(), (groundY - stripTop).toFloat(), centres)
+        val ground = (walkY - stripTop).toFloat()
+        dogPet.setWorld(dock.left + dp(30).toFloat(), dock.right - dp(30) - dogPet.homeWidth(), ground, ground, centres)
     }
 
     /** Claude's bedroom: a picture of the room with pixel Claude living in it. OK on him opens the chat. */
@@ -222,7 +222,10 @@ class MainActivity : AppCompatActivity() {
 
     /** The Home button: back up to the dock from anywhere further down (or the icons along the top). */
     private fun goToTop() {
-        if (::dock.isInitialized && currentFocus?.parent !== dock) dock.getChildAt(0)?.requestFocus()
+        if (!::dock.isInitialized) return
+        if (resting) wake()
+        if (full) closeFull()
+        if (currentFocus?.parent !== dock) dock.getChildAt(0)?.requestFocus()
     }
 
     /** Left and Right stop at the ends of a row, instead of dropping into whatever is nearest below. */
@@ -252,10 +255,10 @@ class MainActivity : AppCompatActivity() {
         if (Perf.now() - lastSelfEnable > 30_000L) { lastSelfEnable = Perf.now(); SelfEnable.enableAll(this); SelfEnable.rebindIfStale(this) }
         handler.post(clockTick)
         rotator.start()
-        lastPhoto?.let { wallLights.show(it) }
-        WallpaperLights.onHome = { lastPhoto?.let { wallLights.show(it) } }
-        widgets.start()
+        lightRoom.run()
+        WallpaperLights.onHome = { lightRoom.run() }
         refreshAll(onlyIfChanged = true)
+        hero.start(ProfileManager.activeKey(this))
         if (!Accounts.needsSetup(this)) Coach.firstRun(this)
         Coach.resume(this, "home") { coachTarget(it) }
         Updater.maybeUpdate(this)                      // new builds arrive by themselves (rate limited)
@@ -287,16 +290,19 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(startIdleScreen)
         rotator.stop()
         WallpaperLights.onHome = null
+        handler.removeCallbacks(lightRoom)
+        handler.removeCallbacks(startRest)
         wallLights.leave()
-        widgets.stop()
+        hero.stop()
         if (::claudePet.isInitialized) claudePet.pause()
         if (::dogPet.isInitialized) dogPet.pause()
     }
 
     private fun coachTarget(name: String): View? = when (name) {
         "dock" -> dock
-        "firstTile" -> dock.getChildAt(0)
-        "watchTile" -> dock.getChildAt((dock.childCount - 2).coerceAtLeast(0))
+        "firstTile" -> dock.getChildAt(1) ?: dock
+        "watchTile" -> dock.getChildAt(0)
+        "clock" -> clockPill
         "settingsTile" -> dock.getChildAt((dock.childCount - 1).coerceAtLeast(0))
         "rails" -> rails.takeIf { it.childCount > 0 } ?: dock
         else -> null
@@ -306,10 +312,11 @@ class MainActivity : AppCompatActivity() {
         if (VoiceActivity.isVoiceKey(event)) { if (event.action == KeyEvent.ACTION_UP) VoiceActivity.open(this); return true }
         if (Coach.onKey(this, event) { coachTarget(it) }) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
-            val wasDim = idleDim.visibility == View.VISIBLE && idleDim.alpha > 0.08f
+            val wasDim = resting || (idleDim.visibility == View.VISIBLE && idleDim.alpha > 0.08f)
             wake()
             // The first press only wakes a dimmed screen (like tvOS).
             if (wasDim) return true
+            if (homeKey(event.keyCode)) return true
         }
         return super.dispatchKeyEvent(event)
     }
@@ -322,7 +329,7 @@ class MainActivity : AppCompatActivity() {
     private var lastRefreshAt = 0L
     private var lastRefreshSig = 0
 
-    private fun refreshAll(focusActiveProfile: Boolean = false, onlyIfChanged: Boolean = false) {
+    private fun refreshAll(onlyIfChanged: Boolean = false) {
         val perfStart = Perf.now()
         val allApps = AppListHelper.loadLaunchableTvApps(this)
         // Coming straight back (from a dialog or an app that closed quickly): nothing changed, so don't rebuild.
@@ -331,38 +338,30 @@ class MainActivity : AppCompatActivity() {
         lastRefreshAt = perfStart; lastRefreshSig = sig
         // Each row is only built again when what it shows has changed (rebuilding every tile froze the screen for up to
         // 0.6 s on each return home). Anything edited here on the home screen always rebuilds.
-        if (!onlyIfChanged) { profilesKey = null; dockKey = null; recentKey = null }
+        if (!onlyIfChanged) { dockKey = null; recentKey = null; gridKey = null }
         val saved = savedFocus()
         applyProfileStyle()
         var t = Perf.now()
         fun lap(name: String) { val n = Perf.now(); Perf.note("  home $name", t); t = n }
-        buildProfileSwitch(); lap("profiles")
         buildDock(allApps); lap("dock")
         buildKeepWatching(allApps); lap("keep watching")
         buildAppGrid(allApps); lap("app grid")
-        buildDeviceRow(); lap("devices")
         fetchDevicesIfNeeded()
-        if (focusActiveProfile) {
-            val i = ProfileManager.getProfiles(this).indexOf(ProfileManager.getActiveProfile(this))
-            profileSwitch.getChildAt(i.coerceAtLeast(0))?.requestFocus()
-        } else {
-            restoreFocus(saved)
-        }
+        restoreFocus(saved)
         Perf.note("Home: refresh", perfStart)
     }
 
     /** What each row was last built from (null = build it again). */
-    private var profilesKey: Any? = null
     private var dockKey: Any? = null
     private var recentKey: Any? = null
 
-    private fun settle(v: View, focused: Boolean, scale: Float, lift: Float) {
-        if (kotlin.math.abs(v.scaleX - (if (focused) scale else 1f)) > 0.01f) Motion.focus(v, focused, scale, lift)
+    private fun settle(v: View, focused: Boolean, scale: Float) {
+        if (kotlin.math.abs(v.scaleX - (if (focused) scale else 1f)) > 0.01f) Motion.float(v, focused, scale)
     }
 
     private fun savedFocus(): Pair<ViewGroup, Int>? {
         val focused = currentFocus ?: return null
-        val row = listOf(profileSwitch, dock, keepWatchingRow, deviceRow).firstOrNull { focused.parent === it } ?: return null
+        val row = listOf(dock, keepWatchingRow).firstOrNull { focused.parent === it } ?: return null
         return row to row.indexOfChild(focused)
     }
 
@@ -393,8 +392,10 @@ class MainActivity : AppCompatActivity() {
     /** This person's colours: top icons and clock. (Tiles pick theirs up as they're focused.) */
     private fun applyProfileStyle() {
         val st = ProfileStyle.of(this)
-        val tint = if (st.iconAccent && st.accent != 0) ColorStateList.valueOf(st.accent) else ContextCompat.getColorStateList(this, R.color.icon_on_glass)
-        for (b in listOf(quickSettingsButton, cinemaButton, nightModeButton)) ((b as? ViewGroup)?.getChildAt(0) as? ImageView)?.imageTintList = tint
+        pillTime.setTextColor(if (st.iconAccent && st.accent != 0) ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(GlassUi.INK, st.accent))
+            else ContextCompat.getColorStateList(this, R.color.clock_pill_text))
+        findViewById<ImageView>(R.id.pillFace).setImageBitmap(Avatars.render(this, ProfileManager.getActiveProfile(this), dp(25)))
+        clockPill.contentDescription = "Control Centre, ${ProfileManager.getActiveProfile(this)}"
         if (::dogPet.isInitialized) {
             // Not on Fire TV: the stick redraws the whole screen for each of her steps and the home screen crawls.
             val dog = st.dog && !Device.isFireTv(this)
@@ -419,7 +420,6 @@ class MainActivity : AppCompatActivity() {
             }
             (sum / n).toFloat()
         } catch (e: Exception) { 0.5f }
-        findViewById<View>(R.id.topScrim)?.animate()?.alpha(((lum - 0.2f) / 0.5f).coerceIn(0.3f, 1f))?.setDuration(1200)?.start()
         val shade = (50 + lum * 120).toInt().coerceIn(40, 170)
         (clockText as? GlassClockView)?.setShadowStrength(shade * 2 / 3)
         dateText.setShadowLayer(dp(8).toFloat(), 0f, dp(1).toFloat(), android.graphics.Color.argb(shade, 0, 0, 0))
@@ -442,13 +442,14 @@ class MainActivity : AppCompatActivity() {
         val now = Calendar.getInstance()
         val pattern = if (DateFormat.is24HourFormat(this)) "H:mm" else "h:mm"
         val time = DateFormat.format(pattern, now).toString()
+        if (pillTime.text.toString() != time) pillTime.text = time
         if (clockText.text.toString() != time) {
-            if (clockText.text.isNullOrEmpty() || clockText.text.toString() == "8:47") clockText.text = time
+            if (!resting) clockText.text = time
             else {
                 // A soft dissolve as the minute turns over, rather than a hard jump.
                 clockText.animate().alpha(0.15f).setDuration(260).setInterpolator(Motion.standard).withEndAction {
                     clockText.text = time
-                    clockText.animate().alpha(if (inGrid) 0f else 1f).setDuration(420).setInterpolator(Motion.standard).start()
+                    clockText.animate().alpha(if (resting) 1f else 0f).setDuration(420).setInterpolator(Motion.standard).start()
                 }.start()
             }
         }
@@ -481,8 +482,6 @@ class MainActivity : AppCompatActivity() {
     /** Night mode and cinema mode both darken the scene, fading in and out. */
     fun applyDimming(animate: Boolean) {
         val cinema = Prefs.cinemaOn(this)
-        nightModeButton.isActivated = isNightMode()
-        cinemaButton.isActivated = cinema
         // Cinema mode: a thin, warm, cinema-style clock.
         clockText.setFontVariationSettings(if (cinema) "'wdth' 60, 'wght' 170, 'opsz' 144, 'YTFI' 788" else CLOCK_AXES)
         (clockText as? GlassClockView)?.plain = cinema
@@ -547,6 +546,9 @@ class MainActivity : AppCompatActivity() {
     /** Any remote press: undim and restart the idle timers. */
     private fun wake() {
         PetClock.resting = false
+        if (resting) rest(false)
+        handler.removeCallbacks(startRest)
+        handler.postDelayed(startRest, REST_MS)
         handler.removeCallbacks(startDimming)
         handler.removeCallbacks(startIdleScreen)
         if (idleDim.visibility == View.VISIBLE) {
@@ -566,256 +568,300 @@ class MainActivity : AppCompatActivity() {
             override fun nextWallpaper() = rotator.next()
             override fun lights() = govDevices
             override fun toggleLight(device: GoveeHelper.Device, done: () -> Unit) = toggleDevice(device, done)
+            override fun profileChanged() {
+                rotator.reload()
+                refreshAll()
+                hero.start(ProfileManager.activeKey(this@MainActivity))
+                // The new person's apps and films settle in.
+                for (v in listOf<View>(dock, rails)) { v.alpha = 0f; v.animate().alpha(1f).setDuration(Motion.PANEL).setInterpolator(Motion.standard).start() }
+            }
         }).show()
     }
 
-    // ---------- Profile selector ----------
+    // ---------- The big picture, the glass and what's showing ----------
 
-    private fun buildProfileSwitch() {
-        val active = ProfileManager.getActiveProfile(this)
-        val people = ProfileManager.getProfiles(this)
-        val key = listOf(active, people.toList())
-        if (key == profilesKey && profileSwitch.childCount > 0) return
-        profilesKey = key
-        profileSwitch.removeAllViews()
-        for (name in people) {
-            val isActive = name == active
-            val seg = TextView(this).apply {
-                text = name
-                typeface = font(R.font.inter_semibold)
-                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f)
-                includeFontPadding = false
-                gravity = Gravity.CENTER
-                setPadding(dp(13), 0, dp(13), 0)
-                setTextColor(if (isActive) 0xFF141414.toInt() else 0xBFFFFFFF.toInt())
-                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.segment_bg)
-                tag = if (isActive) "active" else null
-                isFocusable = true
-                isClickable = true
-                contentDescription = if (isActive) "$name, selected profile" else "Switch to $name"
-                setOnClickListener {
-                    if (name == ProfileManager.getActiveProfile(this@MainActivity)) return@setOnClickListener
-                    if (Kids.isOn(this@MainActivity)) { Kids.guardLeave(this@MainActivity, name) { ProfileManager.setActiveProfile(this@MainActivity, name); rotator.reload(); refreshAll(focusActiveProfile = true) }; return@setOnClickListener }
-                    ProfileManager.setActiveProfile(this@MainActivity, name)
-                    rotator.reload()
-                    refreshAll(focusActiveProfile = true)
-                    // The new person's dock and Continue Watching settle in.
-                    for (v in listOf<View>(dock, keepWatchingRow, keepWatchingLabel)) {
-                        v.alpha = 0f
-                        v.animate().alpha(1f).setDuration(Motion.PANEL).setInterpolator(Motion.standard).start()
-                    }
-                }
+    private var full = false
+    private var resting = false
+    /** The film's picture hides the wallpaper completely, so the wallpaper needn't be drawn. */
+    private var covered = false
+    private var wallBlur: android.graphics.Bitmap? = null
+    private var filmBlur: android.graphics.Bitmap? = null
+
+    private fun setupHero() {
+        glass = GlassDrawable(32f * resources.displayMetrics.density, 0x57161618, resources.displayMetrics.density)
+        dock.background = glass
+        dock.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            glass.setPlace(dock.left.toFloat(), dock.top.toFloat(), stage.width.toFloat(), stage.height.toFloat())
+        }
+        sceneShade.background = shadePicture { c, w, h -> HeroArt.shade(c, w, h) }
+        fullShade.background = shadePicture { c, w, h ->
+            val p = android.graphics.Paint(android.graphics.Paint.DITHER_FLAG)
+            p.shader = android.graphics.LinearGradient(0f, 0f, w * 0.52f, 0f, 0xA8000000.toInt(), 0, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, p)
+            p.shader = android.graphics.LinearGradient(0f, h, 0f, h * 0.6f, 0x99000000.toInt(), 0, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, p)
+        }
+        // Dark enough for the apps and their names to stand out on any film.
+        pageBlur.colorFilter = android.graphics.PorterDuffColorFilter(0x8C000000.toInt(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+        hero = HomeHero(this, findViewById(R.id.heroA), findViewById(R.id.heroB), findViewById(R.id.heroLogo), findViewById(R.id.heroWords), object : HomeHero.Host {
+            override fun covered(yes: Boolean) { covered = yes; hideUnseen() }
+            override fun picture(blur: android.graphics.Bitmap?) {
+                filmBlur = blur
+                behindGlass(520)
+                lightRoomSoon()
             }
-            addFocusScale(seg, 1.04f)
-            profileSwitch.addView(seg, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(21)))
-        }
-        profileSwitch.post { movePill(animate = pillPlaced) }
-    }
-
-    /** The profile selector: a glass capsule with one white pill that slides to the active person. */
-    private fun setupProfilePill() {
-        val parent = profileSwitch.parent as ViewGroup
-        val index = parent.indexOfChild(profileSwitch)
-        val lp = profileSwitch.layoutParams
-        parent.removeView(profileSwitch)
-        val box = FrameLayout(this).apply {
-            background = profileSwitch.background
-            setPadding(dp(2), dp(2), dp(2), dp(2))
-        }
-        profileSwitch.background = null
-        profileSwitch.setPadding(0, 0, 0, 0)
-        profilePill = View(this).apply {
-            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.segment_active_bg)
-            alpha = 0f
-        }
-        box.addView(profilePill, FrameLayout.LayoutParams(0, dp(21)))
-        box.addView(profileSwitch, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(21)))
-        parent.addView(box, index, lp)
-    }
-
-    private fun movePill(animate: Boolean) {
-        val seg = (0 until profileSwitch.childCount).map { profileSwitch.getChildAt(it) }.firstOrNull { it.tag == "active" } ?: return
-        if (seg.width == 0) return
-        val toX = seg.left.toFloat()
-        val toW = seg.width
-        if (!animate) {
-            profilePill.translationX = toX
-            profilePill.layoutParams = profilePill.layoutParams.apply { width = toW }
-            profilePill.alpha = 1f
-            pillPlaced = true
-            return
-        }
-        val fromX = profilePill.translationX
-        val fromW = profilePill.width
-        android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = Motion.PANEL
-            interpolator = Motion.focusEase
-            addUpdateListener {
-                val f = it.animatedValue as Float
-                profilePill.translationX = fromX + (toX - fromX) * f
-                profilePill.layoutParams = profilePill.layoutParams.apply { width = (fromW + (toW - fromW) * f).toInt() }
+            override fun item(item: HomeHero.Item?) {
+                findViewById<TextView>(R.id.pressUpText).text = if (item != null) "Press up for full screen" else "Press up for Control Centre"
+                if (full) { if (item != null) fillFull(item) else closeFull() }
             }
-            start()
+        })
+        buildFullButtons()
+    }
+
+    private fun shadePicture(paint: (android.graphics.Canvas, Float, Float) -> Unit): Drawable {
+        val b = android.graphics.Bitmap.createBitmap(480, 270, android.graphics.Bitmap.Config.ARGB_8888)
+        paint(android.graphics.Canvas(b), 480f, 270f)
+        return android.graphics.drawable.BitmapDrawable(resources, b).apply { isFilterBitmap = true }
+    }
+
+    private fun wallpaperChanged(bmp: android.graphics.Bitmap) {
+        Bg.run {
+            val b = HeroArt.blurred(bmp)
+            handler.post { wallBlur = b; if (filmBlur == null) { behindGlass(1200); lightRoomSoon() } }
         }
     }
 
-    // ---------- Dock glass ----------
+    private fun behindGlass(ms: Long) {
+        val b = filmBlur ?: wallBlur ?: return
+        glass.show(b, ms)
+        pageBlur.setImageBitmap(b)
+    }
 
-    /** A real blur of the wallpaper behind the dock (Android 12+), under its light glass tint. */
-    private fun setupDockGlass() {
-        val lp = FrameLayout.LayoutParams(dock.layoutParams as FrameLayout.LayoutParams)
-        dockBackdrop = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.MATRIX
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) {
-                    o.setRoundRect(0, 0, v.width, v.height, dp(24).toFloat())
-                }
+    /** The room's lights follow the picture that's up (once it has settled, not every app you pass). */
+    private val lightRoom = Runnable { (if (resting) lastPhoto else filmBlur ?: lastPhoto)?.let { wallLights.show(it) } }
+    private fun lightRoomSoon() { handler.removeCallbacks(lightRoom); handler.postDelayed(lightRoom, 1_500) }
+
+    private fun fade(v: View, to: Float, ms: Long, hide: Boolean = false) {
+        if (to > 0f) v.visibility = View.VISIBLE
+        val a = v.animate().alpha(to).setDuration(ms).setInterpolator(Motion.standard)
+        if (hide) a.withEndAction { if (to == 0f) v.visibility = View.INVISIBLE; hideUnseen() }
+        a.start()
+    }
+
+    /** Puts everything where it belongs: the apps, the page further down, a film full screen, or the clock when left alone. */
+    private fun settleScene(ms: Long = 420L) {
+        // Whatever is about to be uncovered is drawn again first.
+        if (!covered || resting) { scenery.visibility = View.VISIBLE; sceneShade.visibility = View.VISIBLE }
+        if (!resting) heroLayer.visibility = View.VISIBLE
+        fade(ui, if (resting || full) 0f else 1f, ms)
+        fade(clockPill, if (resting) 0f else 1f, ms)
+        fade(heroLayer, if (resting) 0f else 1f, ms, hide = true)
+        fade(pageBlur, if (inGrid && !resting) 1f else 0f, ms, hide = true)
+        fade(fullShade, if (full && !resting) 1f else 0f, ms, hide = true)
+        fade(fullPanel, if (full && !resting) 1f else 0f, ms, hide = true)
+        fade(sceneShade, if (resting) 0.5f else 1f, ms)
+        fade(clockText, if (resting) 1f else 0f, ms)
+        fade(dateText, if (resting) 1f else 0f, ms)
+        hero.hold = resting || full || inGrid
+    }
+
+    /** The TV doesn't draw pictures that are completely behind another one. */
+    private fun hideUnseen() {
+        val blurOnTop = pageBlur.visibility == View.VISIBLE && pageBlur.alpha >= 0.999f && inGrid && !resting
+        val filmOnTop = covered && !resting && heroLayer.alpha >= 0.999f
+        val behind = if (blurOnTop || filmOnTop) View.INVISIBLE else View.VISIBLE
+        scenery.visibility = behind; sceneShade.visibility = behind
+        heroLayer.visibility = if (blurOnTop || (resting && heroLayer.alpha <= 0.001f)) View.INVISIBLE else View.VISIBLE
+    }
+
+    /** Left alone for a minute: the apps slip away and your wallpaper shows with the big glass clock. Any button brings them back. */
+    private val startRest = object : Runnable {
+        override fun run() {
+            // Not while Control Centre or a menu is open, or during the tour: look again later.
+            if (Coach.isOn(this@MainActivity) || !hasWindowFocus()) handler.postDelayed(this, REST_MS) else rest(true)
+        }
+    }
+
+    private fun rest(on: Boolean) {
+        if (on == resting) return
+        if (on && full) closeFull()
+        resting = on
+        if (::dogPet.isInitialized) { if (on) dogPet.pause() else if (dogPet.visibility == View.VISIBLE) dogPet.resume() }
+        settleScene(if (on) 1_100L else 380L)
+        lightRoomSoon()
+    }
+
+    // ---------- A film full screen (press up) ----------
+
+    private fun homeKey(code: Int): Boolean {
+        val f = currentFocus ?: return false
+        val inBar = f.parent === dock
+        val inFull = f.parent === fullButtons
+        return when (code) {
+            KeyEvent.KEYCODE_DPAD_UP -> when {
+                inBar -> { if (hero.showing != null) openFull() else clockPill.requestFocus(); true }
+                inFull -> { clockPill.requestFocus(); true }
+                f === clockPill -> true
+                else -> false
             }
-            clipToOutline = true
-            alpha = 0f
-            if (Build.VERSION.SDK_INT >= 31) {
-                setRenderEffect(RenderEffect.createBlurEffect(dp(16).toFloat(), dp(16).toFloat(), Shader.TileMode.CLAMP))
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BACK -> when {
+                f === clockPill -> { if (full) fullButtons.getChildAt(0).requestFocus() else backToBar(); true }
+                full -> { closeFull(); true }
+                else -> false
             }
-        }
-        ui.addView(dockBackdrop, ui.indexOfChild(dock), lp)
-        dock.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> dockBackdrop.post { alignDockBackdrop() } }
-    }
-
-    private var backdropBitmap: android.graphics.Bitmap? = null
-
-    private fun updateDockBackdrop(full: android.graphics.Bitmap) {
-        if (Build.VERSION.SDK_INT < 31) return
-        val w = 480
-        backdropBitmap = android.graphics.Bitmap.createScaledBitmap(full, w, (w.toFloat() * full.height / full.width).toInt().coerceAtLeast(1), true)
-        dockBackdrop.post {
-            alignDockBackdrop()
-            dockBackdrop.animate().alpha(1f).setDuration(1200).setInterpolator(Motion.standard).start()
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> f === clockPill
+            else -> false
         }
     }
 
-    /** Keep the blurred glass the same size as the dock and lined up with the wallpaper behind it. */
-    private fun alignDockBackdrop() {
-        val lp = dockBackdrop.layoutParams as FrameLayout.LayoutParams
-        if (dock.width > 0 && (lp.width != dock.width || lp.height != dock.height)) {
-            lp.width = dock.width; lp.height = dock.height
-            dockBackdrop.layoutParams = lp
-            dockBackdrop.post { alignDockBackdrop() }
-            return
+    /** The app you were last on in the bar. */
+    private var lastTile: View? = null
+    private fun backToBar() { (lastTile?.takeIf { it.parent === dock } ?: dock.getChildAt(0))?.requestFocus() }
+
+    private fun openFull() {
+        val item = hero.showing ?: return
+        full = true
+        fillFull(item)
+        fullPanel.translationY = dp(18).toFloat()
+        fullPanel.animate().translationY(0f)
+        ui.animate().translationY(dp(46).toFloat())
+        settleScene()
+        fullButtons.getChildAt(0).requestFocus()
+    }
+
+    private fun closeFull() {
+        full = false
+        ui.animate().translationY(0f)
+        settleScene()
+        backToBar()
+    }
+
+    private fun fillFull(item: HomeHero.Item) {
+        val logo = findViewById<ImageView>(R.id.fullLogo); val words = findViewById<TextView>(R.id.fullWords)
+        logo.setImageBitmap(item.logo); logo.visibility = if (item.logo != null) View.VISIBLE else View.GONE
+        words.text = item.name; words.visibility = if (item.logo == null) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.fullAbout).text = item.about
+        findViewById<TextView>(R.id.fullText).apply { text = item.title?.description.orEmpty(); visibility = if (text.isBlank()) View.GONE else View.VISIBLE }
+        val offer = offerFor(item)
+        ((fullButtons.getChildAt(0) as ViewGroup).getChildAt(1) as TextView).text = when {
+            item.resume != null -> "Resume"
+            offer != null -> "Play on ${offer.provider.displayName}"
+            else -> "Where to Watch"
         }
-        val small = backdropBitmap ?: return
-        val sw = stage.width.toFloat(); val sh = stage.height.toFloat()
-        if (sw == 0f) return
-        val s = maxOf(sw / small.width, sh / small.height)
-        val m = android.graphics.Matrix()
-        m.setScale(s, s)
-        m.postTranslate((sw - small.width * s) / 2f - dock.left, (sh - small.height * s) / 2f - dock.top)
-        dockBackdrop.imageMatrix = m
-        if (dockBackdrop.drawable == null || (dockBackdrop.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap !== small) dockBackdrop.setImageBitmap(small)
+        fullButtons.getChildAt(1).visibility = if (item.title != null) View.VISIBLE else View.GONE
+        fullButtons.getChildAt(2).visibility = if (hero.count() > 1) View.VISIBLE else View.GONE
+        stopAtEnds(fullButtons)
+    }
+
+    /** Where to play it: the app you were on, else the best one you have. */
+    private fun offerFor(item: HomeHero.Item): WatchCatalog.Offer? {
+        val t = item.title ?: return null
+        return t.offers.firstOrNull { it.provider.installed != null && it.provider.installed == hero.app } ?: t.bestOffer
+    }
+
+    private fun openInWatch(what: Any?, from: View) {
+        WatchActivity.opening = what
+        LaunchTransition.open(this, from) { o -> startActivity(Intent(this, WatchActivity::class.java), o) }
+    }
+
+    private fun buildFullButtons() {
+        fun button(icon: Int, name: String, word: Boolean, click: (View) -> Unit) = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = ContextCompat.getDrawable(this@MainActivity, R.drawable.full_button_bg)
+            isFocusable = true; isClickable = true
+            contentDescription = name
+            val ink = GlassUi.primaryText(GlassUi.INK, 0xFFFFFFFF.toInt())
+            addView(ImageView(this@MainActivity).apply { setImageResource(icon); imageTintList = ink; isDuplicateParentStateEnabled = true }, LinearLayout.LayoutParams(dp(14), dp(14)))
+            if (word) {
+                addView(GlassUi.rowText(this@MainActivity, name, 14.5f, R.font.inter_semibold, ink), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(7) })
+                setPadding(dp(20), 0, dp(23), 0)
+            }
+            addFocusScale(this, 1.06f)
+            setOnClickListener(click)
+        }
+        fullButtons.addView(button(R.drawable.ic_lucide_play, "Play", true) { v ->
+            val item = hero.showing ?: return@button
+            val offer = offerFor(item)
+            if (item.resume != null) openInWatch(item.resume, v)
+            else if (offer != null) WatchCatalog.open(this, item.title!!, offer)
+            else openInWatch(item.title, v)
+        }, LinearLayout.LayoutParams(-2, dp(36)))
+        fullButtons.addView(button(R.drawable.ic_lucide_info, "More about this", false) { v -> hero.showing?.title?.let { openInWatch(it, v) } },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(12) })
+        fullButtons.addView(button(R.drawable.ic_lucide_chevron_right, "Next", false) { hero.next() },
+            LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginStart = dp(12) })
     }
 
     // ---------- App dock ----------
 
-    /**
-     * The active profile's apps as wide tvOS-style tiles, then Watch and
-     * Settings. The dock is only as wide as its tiles, so a few apps make
-     * a small dock.
-     */
+    /** Watch, the person's first four apps and Settings. The rest of their apps lead the row just below. */
     private fun buildDock(allApps: List<AppEntry>) {
-        val order = ProfileManager.getDockOrder(this)
         val byPkg = allApps.associateBy { it.packageName }
-        val apps = (if (order.isEmpty()) allApps.take(6) else order.mapNotNull { byPkg[it] }).take(9)
-        dockPackages = apps.map { it.packageName }
+        val mine = ProfileManager.getDockOrder(this)
+        val apps = HomeRow.split(mine, allApps.map { it.packageName }, GRID_HIDDEN).first.mapNotNull { byPkg[it] }
+        dockPackages = mine.filter { it in byPkg }.take(HomeRow.MOST).ifEmpty { apps.map { it.packageName } }
         // The app list is made afresh whenever an app is added, removed or updated, so the same list = the same tiles.
         val key = listOf(System.identityHashCode(allApps), dockPackages, ProfileManager.getActiveProfile(this), ProfileStyle.of(this))
         if (key == dockKey && dock.childCount > 0) {
             // A tile left mid-bounce by opening an app goes back to its proper size.
-            for (i in 0 until dock.childCount) dock.getChildAt(i).let { settle(it, it.isFocused, 1.12f, 12f) }
+            for (i in 0 until dock.childCount) dock.getChildAt(i).let { settle(it, it.isFocused, BAR_GROW) }
             return
         }
         dockKey = key
+        lastTile = null
         dock.removeAllViews()
+        val w = dp(HomeRow.TILE_W); val h = dp(HomeRow.TILE_H)
 
-        // Tiles shrink only when there are too many to fit the screen.
-        val count = apps.size + 2
-        // With the pet on, the dock leaves room at the right for her steps, house and grass.
-        val maxWidth = (if (ProfileStyle.of(this).dog) 740 else 900) - 28 - DOCK_GAP * (count - 1)
-        dockTileW = minOf(92, maxWidth / count)
-        dockTileH = (dockTileW / AppTiles.RATIO).toInt()
-        val w = dp(dockTileW); val h = dp(dockTileH)
-
+        addDockTile(BrandTiles.watch(this, w, h), "Watch: films and shows on all your apps", HomeHero.WATCH) { v ->
+            LaunchTransition.open(this, v) { o -> startActivity(Intent(this, WatchActivity::class.java), o) }
+        }
         for (app in apps) {
-            val image = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_XY
-                setImageBitmap(AppTiles.forApp(this@MainActivity, app, w, h))
-            }
-            val tile = addDockTile(image, 0, "Open ${app.label}") { v -> AppActions.launch(this, app, v) }
+            val tile = addDockTile(AppTiles.forApp(this, app, w, h, home = true), "Open ${app.label}", app.packageName) { v -> AppActions.launch(this, app, v) }
             tile.isLongClickable = true
             tile.setOnLongClickListener {
                 AppActions.menu(this, app, tile, dockPackages) { refreshAll() }
                 true
             }
         }
-        addDockTile(systemTile(R.drawable.ic_lucide_play, "Watch"), 0xFF000000.toInt(), "Watch: films and shows on all your apps", onFocus = { showTopShelf(it) }) { v ->
-            LaunchTransition.open(this, v) { o -> startActivity(Intent(this, WatchActivity::class.java), o) }
-        }
-        addDockTile(glyph(R.drawable.ic_lucide_settings, (dockTileH * 0.42f).toInt()), 0, getString(R.string.settings), SETTINGS_GRADIENT) { v ->
+        addDockTile(BrandTiles.settings(this, w, h), getString(R.string.settings), "settings") { v ->
             LaunchTransition.open(this, v) { o -> startActivity(Intent(this, SettingsActivity::class.java), o) }
         }
         stopAtEnds(dock)
+        hero.warm(listOf(HomeHero.WATCH) + apps.map { it.packageName })
     }
 
-    private var dockTileW = 92
-    private var dockTileH = 55
+    private fun picture(bmp: android.graphics.Bitmap?) = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_XY; setImageBitmap(bmp) }
 
-    private fun glyph(res: Int, sizeDp: Int) = ImageView(this).apply {
-        setImageResource(res)
-        imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        val padV = (dp(dockTileH) - dp(sizeDp)) / 2
-        val padH = (dp(dockTileW) - dp(sizeDp)) / 2
-        setPadding(padH, padV, padH, padV)
-    }
-
-    /** Glyph and name, like the Apple TV app's own tile. */
-    private fun systemTile(res: Int, name: String) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER
-        val size = (dockTileH * 0.3f).toInt()
-        addView(ImageView(this@MainActivity).apply {
-            setImageResource(res)
-            imageTintList = ColorStateList.valueOf(0xFFFFFFFF.toInt())
-        }, LinearLayout.LayoutParams(dp(size), dp(size)))
-        addView(label(name, R.font.inter_semibold, dockTileH * 0.25f, 0xFFFFFFFF.toInt()).apply { setShadowLayer(0f, 0f, 0f, 0) },
-            LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
-    }
-
-    private fun addDockTile(content: View, background: Int, label: String, gradient: IntArray? = null, onFocus: ((Boolean) -> Unit)? = null, onClick: (View) -> Unit): View {
-        val ring = ProfileStyle.Ring(this, 10f)
-        val tile = FrameLayout(this).apply {
-            this.background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                if (gradient != null) { colors = gradient; orientation = GradientDrawable.Orientation.TOP_BOTTOM } else setColor(background)
-            }
+    /** One app tile, for the bar and the rows below: a solid picture with rounded corners that floats up when you're on it. */
+    private fun appTile(content: ImageView, label: String, onFocus: (View, Boolean) -> Unit): FrameLayout {
+        val round = HomeRow.TILE_H * BrandTiles.ROUND
+        val ring = ProfileStyle.Ring(this, round)          // only for someone who has chosen a highlight colour
+        return FrameLayout(this).apply {
+            background = GradientDrawable().apply { cornerRadius = round * resources.displayMetrics.density; setColor(0xFF1C1C1E.toInt()) }
             clipToOutline = true
             outlineProvider = ViewOutlineProvider.BACKGROUND
             foreground = ring.drawable
             isFocusable = true
             isClickable = true
             contentDescription = label
-            setOnClickListener { onClick(it) }
-            addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(content, FrameLayout.LayoutParams(-1, -1))
+            setOnFocusChangeListener { v, has -> ring.focus(v, has); onFocus(v, has) }
         }
+    }
+
+    private fun addDockTile(art: android.graphics.Bitmap, label: String, heroName: String, onClick: (View) -> Unit): View {
         val name = label.removePrefix("Open ").substringBefore(":")
-        tile.setOnFocusChangeListener { v, has ->
-            Motion.focus(v, has, 1.12f, 12f)
-            ring.focus(v, has)
-            if (has && ::dogPet.isInitialized) dogPet.attend(dock.left + v.left + v.width / 2f)
+        val tile = appTile(picture(art), label) { v, has ->
+            Motion.float(v, has, BAR_GROW)
+            if (has) {
+                lastTile = v
+                hero.focus(heroName)
+                if (::dogPet.isInitialized) dogPet.attend(dock.left + v.left + v.width / 2f)
+            }
             showDockLabel(if (has) v else null, name)
-            if (onFocus != null) onFocus(has) else if (has) showTopShelf(false)
         }
-        val lp = LinearLayout.LayoutParams(dp(dockTileW), dp(dockTileH))
-        if (dock.childCount > 0) lp.marginStart = dp(DOCK_GAP)
-        dock.addView(tile, lp)
+        tile.setOnClickListener { onClick(it) }
+        dock.addView(tile, LinearLayout.LayoutParams(dp(HomeRow.TILE_W), dp(HomeRow.TILE_H)).apply { if (dock.childCount > 0) marginStart = px(HomeRow.GAP) })
         return tile
     }
 
@@ -836,134 +882,77 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- Top shelf (tvOS): resting on Watch fills the screen with what you're watching ----------
-
-    private var shelf: FrameLayout? = null
-    private var shelfImage: ImageView? = null
-    private var shelfTitle: TextView? = null
-    private var shelfSub: TextView? = null
-
-    private fun showTopShelf(show: Boolean) {
-        if (!show) { shelf?.animate()?.alpha(0f)?.setDuration(Motion.PANEL)?.start(); return }
-        val item = ResumeStore.all(this).firstOrNull { it.kind != "live" } ?: return
-        val name = item.series ?: item.title
-        val art = Prefs.string(this, "rart_$name") ?: item.image ?: return
-        val box = shelf ?: FrameLayout(this).apply {
-            alpha = 0f
-            forceHasOverlappingRendering(false)        // fades by blending, without copying the whole screen aside
-            val img = ImageView(this@MainActivity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-            addView(img, FrameLayout.LayoutParams(-1, -1))
-            // Fades into the wallpaper towards the dock, and darkens behind the words.
-            addView(View(this@MainActivity).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x33000000, 0x00000000, 0x66000000, 0xE6000000.toInt())) }, FrameLayout.LayoutParams(-1, -1))
-            addView(View(this@MainActivity).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0x99000000.toInt(), 0x00000000)) }, FrameLayout.LayoutParams(dp(520), -1))
-            val col = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-            val eyebrow = label("CONTINUE WATCHING", R.font.inter_semibold, 11f, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.12f }
-            val t = label("", R.font.inter_semibold, 34f, 0xFFFFFFFF.toInt())
-            val sub = label("", R.font.inter_medium, 14f, 0xE6FFFFFF.toInt())
-            col.addView(eyebrow); col.addView(t, marginTop(4)); col.addView(sub, marginTop(6))
-            addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(56), 0, 0, dp(250)) })
-            shelfImage = img; shelfTitle = t; shelfSub = sub
-            stage.addView(this, stage.indexOfChild(ambientShade), FrameLayout.LayoutParams(-1, -1))
-            shelf = this
-        }
-        shelfTitle?.text = name
-        val left = if (item.durSec > 0) ((item.durSec - item.posSec) / 60).coerceAtLeast(1) else 0
-        shelfSub?.text = listOfNotNull(if (item.kind == "episode") "S${item.season} E${item.episode}" else null, if (left > 0) "$left min left" else null)
-            .joinToString("  ·  ") + "   ·   Press OK to open Watch"
-        shelfImage?.let { ImageLoader.load(it, art, ImageLoader.HERO) }
-        box.animate().alpha(1f).setDuration(Motion.HERO).setInterpolator(Motion.standard).start()
-    }
-
     /** Installed in the last 3 days: a blue dot by its name, like tvOS. */
     private fun isNewApp(pkg: String): Boolean = try {
         pkg != packageName && System.currentTimeMillis() - packageManager.getPackageInfo(pkg, 0).firstInstallTime < 3 * 86_400_000L
     } catch (e: Exception) { false }
 
-    // ---------- App grid (below the dock, like tvOS) ----------
+    // ---------- Below the dock: the rest of your apps, Continue Watching, apps to get, Claude's room ----------
 
     private val gridExec = java.util.concurrent.Executors.newSingleThreadExecutor()
-    private var gridKey = ""
+    private var gridKey: Any? = null
     private var inGrid = false
     private var storeLogos: Map<String, String>? = null
 
-    /** Every installed app, then the popular TV apps you don't have yet (choosing one offers the download). */
     private fun buildAppGrid(allApps: List<AppEntry>) {
-        val installed = allApps.map { it.packageName }.toSet()
-        val missing = AppTiles.STORE.filter { AppTiles.installedPackage(installed, it) == null }
-        val key = allApps.joinToString(",") { it.packageName }
-        if (key == gridKey && rails.childCount > 0) return
+        val installed = allApps.map { it.packageName }
+        val key = listOf(System.identityHashCode(allApps), dockPackages, ProfileStyle.of(this))
+        if (key == gridKey && gridBox.childCount > 0) return
+        val appsChanged = gridKey != null && (gridKey as? List<*>)?.firstOrNull() != key.first()
         gridKey = key
-        rails.removeAllViews()
-        val w = dp(GRID_W); val h = dp(GRID_H)
-        val side = dp((960 - GRID_COLS * GRID_W - (GRID_COLS - 1) * GRID_GAP) / 2)
+        if (appsChanged) hero.appsChanged()
+        val byPkg = allApps.associateBy { it.packageName }
+        val below = HomeRow.split(ProfileManager.getDockOrder(this), installed, GRID_HIDDEN).second.mapNotNull { byPkg[it] }
+        val missing = AppTiles.STORE.filter { AppTiles.installedPackage(installed.toSet(), it) == null }
+        val side = px((960 - HomeRow.COLS * HomeRow.TILE_W - (HomeRow.COLS - 1) * HomeRow.GAP) / 2)
         rails.setPadding(side, 0, side, dp(60))
-        fun addRows(items: List<Any>) {
-            var row: LinearLayout? = null
-            items.forEachIndexed { i, item ->
-                if (i % GRID_COLS == 0) {
-                    row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
-                    rails.addView(row, LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = dp(4) })
-                }
-                row?.addView(gridCell(item, w, h), LinearLayout.LayoutParams(w, -2).apply { if (i % GRID_COLS > 0) marginStart = dp(GRID_GAP) })
+        fun fill(box: LinearLayout, items: List<Any>) {
+            for (some in items.chunked(HomeRow.COLS)) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false }
+                some.forEachIndexed { i, item -> row.addView(gridCell(item), LinearLayout.LayoutParams(dp(HomeRow.TILE_W), -2).apply { if (i > 0) marginStart = px(HomeRow.GAP) }) }
+                box.addView(row, LinearLayout.LayoutParams(-1, dp(115)))
+                // Left/Right stop at the ends of each row instead of wrapping to another row.
+                val first = (row.getChildAt(0) as ViewGroup).getChildAt(0)
+                val last = (row.getChildAt(row.childCount - 1) as ViewGroup).getChildAt(0)
+                first.id = View.generateViewId(); if (last !== first) last.id = View.generateViewId()
+                first.nextFocusLeftId = first.id; last.nextFocusRightId = last.id
             }
         }
-        // Your apps, as on Apple TV; the ones you could get sit apart under their own heading, so the grid isn't
-        // mostly placeholders. Google's Play Games and Play Movies shells (that came with the TV) are left off the
-        // home grid - they're still in All Apps.
-        addRows(allApps.filterNot { it.packageName in GRID_HIDDEN })
+        gridBox.removeAllViews()
+        fill(gridBox, below)
+        storeBox.removeAllViews()
         if (missing.isNotEmpty()) {
-            rails.addView(label("Get More Apps", R.font.inter_semibold, 15f, 0xD9FFFFFF.toInt()),
-                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(34); bottomMargin = dp(2); marginStart = dp(2) })
-            addRows(missing)
-        }
-        // Left/Right stop at the ends of each grid row instead of wrapping to another row.
-        for (r in 0 until rails.childCount) {
-            val rowView = rails.getChildAt(r) as? LinearLayout ?: continue
-            val first = (rowView.getChildAt(0) as? ViewGroup)?.getChildAt(0)
-            val last = (rowView.getChildAt(rowView.childCount - 1) as? ViewGroup)?.getChildAt(0)
-            first?.let { it.id = View.generateViewId(); it.nextFocusLeftId = it.id }
-            last?.let { it.id = View.generateViewId(); it.nextFocusRightId = it.id }
+            storeBox.addView(label("Get More Apps", R.font.inter_semibold, 15f, 0xB8FFFFFF.toInt()),
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(30); bottomMargin = dp(14) })
+            fill(storeBox, missing)
         }
         // Claude's room, at the end of the page.
         (claudePanel.parent as? ViewGroup)?.removeView(claudePanel)
         rails.addView(claudePanel, LinearLayout.LayoutParams(dp(800), dp(436)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(26) })
     }
 
-    private fun gridCell(item: Any, w: Int, h: Int): View {
+    private fun gridCell(item: Any): View {
+        val w = dp(HomeRow.TILE_W); val h = dp(HomeRow.TILE_H)
         val name = when (item) { is AppEntry -> item.label; is AppTiles.StoreApp -> item.name; else -> "" }
-        val image = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_XY }
-        val ring = ProfileStyle.Ring(this, 10f)
-        val tile = FrameLayout(this).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(0xFF1C1C1E.toInt()) }
-            clipToOutline = true
-            outlineProvider = ViewOutlineProvider.BACKGROUND
-            foreground = ring.drawable
-            isFocusable = true
-            isClickable = true
-            contentDescription = if (item is AppTiles.StoreApp) "Get $name" else "Open $name"
-            addView(image, FrameLayout.LayoutParams(-1, -1))
-        }
+        val image = picture(null)
         val fresh = item is AppEntry && isNewApp(item.packageName)
-        val caption = label(if (fresh) "● $name" else name, R.font.inter_medium, 11f, 0xF2FFFFFF.toInt()).apply {
+        val caption = label(name, R.font.inter_medium, 11f, 0xF2FFFFFF.toInt()).apply {
             gravity = Gravity.CENTER
             alpha = if (fresh) 1f else 0f
             if (fresh) text = android.text.SpannableString("●  $name").apply {
                 setSpan(android.text.style.ForegroundColorSpan(0xFF0A84FF.toInt()), 0, 1, 0)
             }
         }
+        val tile = appTile(image, if (item is AppTiles.StoreApp) "Get $name" else "Open $name") { v, has ->
+            Motion.float(v, has, ROW_GROW)
+            caption.animate().alpha(if (has || fresh) 1f else 0f).setDuration(Motion.FADE).setInterpolator(Motion.standard).start()
+        }
         val cell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             clipChildren = false
             addView(tile, LinearLayout.LayoutParams(w, h))
-            addView(caption, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
-        }
-        tile.setOnFocusChangeListener { v, has ->
-            Motion.focus(v, has, 1.1f, 12f)
-            ring.focus(v, has)
-            caption.animate().alpha(if (has || fresh) 1f else 0f).setDuration(Motion.FADE).setInterpolator(Motion.standard).start()
+            addView(caption, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(13) })
         }
         when (item) {
             is AppEntry -> {
@@ -981,7 +970,7 @@ class MainActivity : AppCompatActivity() {
         gridExec.execute(Runnable {
             val bmp = try {
                 when (item) {
-                    is AppEntry -> AppTiles.forApp(app, item, w, h)
+                    is AppEntry -> AppTiles.forApp(app, item, w, h, home = true)
                     is AppTiles.StoreApp -> AppTiles.forStore(app, item, storeLogo(item), w, h)
                     else -> null
                 }
@@ -1001,35 +990,29 @@ class MainActivity : AppCompatActivity() {
         return try { ImageLoader.fetch(applicationContext, url, ImageLoader.ICON) } catch (e: Exception) { null }
     }
 
-    /** Moving into the grid glides the home screen up; moving back to the dock brings it down again. */
+    /** Moving down glides the home screen up and softens the picture; moving back to the dock brings it all down again. */
     private fun gridFocusMoved(now: View?) {
-        var v: View? = now
-        var gridRow: View? = null
-        while (v != null && v !== ui) {
-            val parent = v.parent as? View
-            if (parent === rails) { gridRow = v; break }
-            v = parent
-        }
-        val nowInGrid = gridRow != null
-        if (nowInGrid) {
-            val index = rails.indexOfChild(gridRow)
-            val rowTop = rails.top + gridRow!!.top
-            val target = if (gridRow === claudePanel) -(rowTop - dp(48)).toFloat()
-                else -(rowTop - dp(if (index == 0) 165 else 200)).toFloat()
+        if (now == null) return
+        val below = isInside(now, rails)
+        if (below) {
+            val at = android.graphics.Rect(0, 0, now.width, now.height)
+            ui.offsetDescendantRectToMyCoords(now, at)
+            val target = -(at.top - dp(if (isInside(now, claudePanel)) 48 else 205)).toFloat()
             ui.animate().translationY(target).setDuration(450).setInterpolator(Motion.standard).start()
         }
-        if (nowInGrid == inGrid) return
-        inGrid = nowInGrid
-        if (!nowInGrid) ui.animate().translationY(0f).setDuration(450).setInterpolator(Motion.standard).start()
-        val fade = if (nowInGrid) 0f else 1f
-        clockText.animate().alpha(fade).setDuration(Motion.PANEL).setInterpolator(Motion.standard).start()
-        railScrim.animate().alpha(1f - fade).setDuration(Motion.PANEL).setInterpolator(Motion.standard).start()
+        if (below == inGrid) return
+        inGrid = below
+        if (!below && !full) ui.animate().translationY(0f).setDuration(450).setInterpolator(Motion.standard).start()
+        // The clock goes with the page rather than sitting over the apps.
+        clockPill.animate().translationY(if (below) -dp(70).toFloat() else 0f)
+        fade(pressUp, if (below) 0f else 1f, Motion.PANEL)
+        settleScene(450)
     }
 
-    // ---------- Continue watching (artwork + text, no cards) ----------
+    // ---------- Continue Watching ----------
 
     private fun buildKeepWatching(allApps: List<AppEntry>) {
-        val recents = if (Prefs.widget(this, Prefs.W_RECENT)) RecentAppsTracker.getRecent(this, allApps, limit = 3) else emptyList()
+        val recents = if (Prefs.widget(this, Prefs.W_RECENT)) RecentAppsTracker.getRecent(this, allApps, limit = 5) else emptyList()
         // What we legitimately know: the title you opened from Watch in this app, and
         // what the app itself reports playing (title + real progress), if it shares that.
         val known = recents.map { r ->
@@ -1041,7 +1024,7 @@ class MainActivity : AppCompatActivity() {
                 p?.takeIf { it.duration > 0 }?.let { (it.progress * 100).toInt() }, if (p == null) relativeTime(r.openedAt) else null)
         })
         if (key == recentKey && keepWatchingRow.childCount == recents.size) {
-            for (i in 0 until keepWatchingRow.childCount) (keepWatchingRow.getChildAt(i) as? ViewGroup)?.let { settle(it.getChildAt(0), it.isFocused, 1.1f, 10f) }
+            for (i in 0 until keepWatchingRow.childCount) (keepWatchingRow.getChildAt(i) as? ViewGroup)?.let { settle(it.getChildAt(0), it.isFocused, ROW_GROW) }
             return
         }
         recentKey = key
@@ -1062,8 +1045,7 @@ class MainActivity : AppCompatActivity() {
             ).joinToString(" · ")
 
             val item = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.VERTICAL
                 isFocusable = true
                 isClickable = true
                 isLongClickable = true
@@ -1071,7 +1053,7 @@ class MainActivity : AppCompatActivity() {
                 contentDescription = "$title, ${app.label}"
             }
             val frame = FrameLayout(this).apply {
-                background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0xFF2C2B30.toInt()) }
+                background = GradientDrawable().apply { cornerRadius = dp(11).toFloat(); setColor(0xFF2C2B30.toInt()) }
                 clipToOutline = true
                 outlineProvider = ViewOutlineProvider.BACKGROUND
             }
@@ -1080,100 +1062,49 @@ class MainActivity : AppCompatActivity() {
             when {
                 opened?.backdrop != null -> ImageLoader.load(thumb, opened.backdrop, ImageLoader.CARD)
                 playing?.art != null -> thumb.setImageBitmap(playing.art)
-                else -> { val ctx = applicationContext; val tw = dp(100); val th = dp(60)
+                else -> { val ctx = applicationContext; val tw = dp(HomeRow.CARD_W); val th = dp(HomeRow.CARD_H)
                     gridExec.execute { val b = try { AppTiles.forApp(ctx, app, tw, th) } catch (e: Throwable) { null }; if (b != null) handler.post { thumb.setImageBitmap(b) } } }
             }
             // Which service it's on: the app's icon in the corner of the artwork.
             if (opened != null || playing != null) {
                 frame.addView(ImageView(this).apply {
-                    setImageBitmap(TileRenderer.forApp(app, dp(16)))
+                    setImageBitmap(TileRenderer.forApp(app, dp(18)))
                     background = GradientDrawable().apply { cornerRadius = dp(4).toFloat(); setColor(0) }
                     clipToOutline = true
                     outlineProvider = ViewOutlineProvider.BACKGROUND
-                }, FrameLayout.LayoutParams(dp(16), dp(16), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(5), 0, 0, dp(6)) })
+                }, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(8), 0, 0) })
             }
             // Real progress only, when the app reports position and length.
             if (playing != null && playing.duration > 0) {
-                frame.addView(View(this).apply { setBackgroundColor(0x40FFFFFF) }, FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM))
-                frame.addView(View(this).apply { setBackgroundColor(0xF2FFFFFF.toInt()) },
-                    FrameLayout.LayoutParams((dp(100) * playing.progress).toInt(), dp(3), Gravity.BOTTOM))
+                fun line(colour: Int) = View(this).apply { background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(colour) } }
+                val whole = dp(HomeRow.CARD_W - 18)
+                frame.addView(line(0x52FFFFFF), FrameLayout.LayoutParams(whole, dp(3), Gravity.BOTTOM).apply { setMargins(dp(9), 0, 0, dp(8)) })
+                frame.addView(line(0xFFFFFFFF.toInt()), FrameLayout.LayoutParams((whole * playing.progress).toInt(), dp(3), Gravity.BOTTOM).apply { setMargins(dp(9), 0, 0, dp(8)) })
             }
-            item.addView(frame, LinearLayout.LayoutParams(dp(100), dp(56)))
+            item.addView(frame, LinearLayout.LayoutParams(dp(HomeRow.CARD_W), dp(HomeRow.CARD_H)))
             item.setOnClickListener { AppActions.launch(this, app, frame) }
             item.setOnLongClickListener { AppActions.menu(this, app, frame, dockPackages) { refreshAll() }; true }
 
             val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            text.addView(label(title, R.font.inter_semibold, 14f, 0xFFFFFFFF.toInt()))
-            text.addView(label(subtitle, R.font.inter_medium, 11f, 0xB3FFFFFF.toInt()), marginTop(3))
-            item.addView(text, LinearLayout.LayoutParams(dp(130), LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(12) })
-
-            // A clear outline (your highlight colour, or white): growing a little was too easy to miss.
-            val outline = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0) }
-            // With a dark line just inside it, so it also shows on white pictures (YouTube, Netflix).
-            val inner = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(0) }
-            frame.foreground = LayerDrawable(arrayOf(inner, outline)).apply { setLayerInset(0, dp(3), dp(3), dp(3), dp(3)) }
-            fun mark(has: Boolean) {
-                val accent = ProfileStyle.accent(this)
-                outline.setStroke(if (has) dp(3) else 0, if (!has) 0 else if (accent != 0) accent else 0xFFFFFFFF.toInt())
-                inner.setStroke(if (has) dp(2) else 0, if (has) 0xE6000000.toInt() else 0)
+            val name = label(title, R.font.inter_semibold, 12f, 0xB8FFFFFF.toInt())
+            text.addView(name)
+            text.addView(label(subtitle, R.font.inter_medium, 10.5f, 0x99FFFFFF.toInt()), marginTop(3))
+            item.addView(text, LinearLayout.LayoutParams(dp(HomeRow.CARD_W), -2).apply { topMargin = dp(12) })
+            item.setOnFocusChangeListener { _, has ->
+                Motion.float(frame, has, ROW_GROW)
+                text.animate().translationY(if (has) dp(4).toFloat() else 0f).setDuration(Motion.FADE).start()
+                name.setTextColor(if (has) 0xFFFFFFFF.toInt() else 0xB8FFFFFF.toInt())
             }
-            mark(false)
-            item.setOnFocusChangeListener { _, has -> Motion.focus(frame, has, 1.1f, 10f); mark(has) }
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(64))
-            if (index > 0) lp.marginStart = dp(18)
-            keepWatchingRow.addView(item, lp)
+            keepWatchingRow.addView(item, LinearLayout.LayoutParams(dp(HomeRow.CARD_W), -2).apply { if (index > 0) marginStart = px(HomeRow.CARD_GAP) })
         }
         stopAtEnds(keepWatchingRow)
-    }
-
-    /** TV apps ship a 16:9 banner, which fits the thumbnail slot exactly. */
-    private fun bannerFor(app: AppEntry): Drawable? = try {
-        packageManager.getApplicationBanner(app.packageName)
-            ?: app.launchIntent?.let { packageManager.getActivityBanner(it) }
-    } catch (e: Exception) {
-        null
     }
 
     private fun relativeTime(millis: Long): String =
         if (millis <= 0L) "Recently"
         else DateUtils.getRelativeTimeSpanString(millis, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 
-    // ---------- Govee device pills (top-right, only when set up) ----------
-
-    private fun buildDeviceRow() {
-        val focusedIndex = currentFocus?.takeIf { it.parent === deviceRow }?.let { deviceRow.indexOfChild(it) }
-        deviceRow.removeAllViews()
-        for (device in govDevices) {
-            val pill = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.glass_capsule_bg)
-                foreground = ContextCompat.getDrawable(this@MainActivity, R.drawable.focus_ring_capsule)
-                setPadding(dp(12), 0, dp(14), 0)
-                isFocusable = true
-                isClickable = true
-                contentDescription = "${device.name}, ${if (device.isOn) "on" else "off"}. Toggle."
-                setOnClickListener { toggleDevice(device) }
-            }
-            val bulb = ImageView(this).apply {
-                setImageResource(R.drawable.ic_lucide_bulb)
-                imageTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                    intArrayOf(if (device.isOn) 0xFFE0A100.toInt() else GlassUi.INK, if (device.isOn) 0xFFFFD27A.toInt() else 0xB3FFFFFF.toInt()))
-                isDuplicateParentStateEnabled = true
-            }
-            pill.addView(bulb, LinearLayout.LayoutParams(dp(15), dp(15)))
-            pill.addView(label(device.name, R.font.inter_medium, 11f, 0xFFFFFFFF.toInt()).apply {
-                setTextColor(GlassUi.primaryText(GlassUi.INK, 0xFFFFFFFF.toInt()))
-                isDuplicateParentStateEnabled = true
-                setShadowLayer(0f, 0f, 0f, 0)
-            },
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
-            addFocusScale(pill, 1.04f)
-            deviceRow.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)).apply { marginEnd = dp(10) })
-        }
-        focusedIndex?.let { deviceRow.getChildAt(it.coerceAtMost(deviceRow.childCount - 1))?.requestFocus() }
-        widgets.refreshLights()
-    }
+    // ---------- Govee lights (switched from Control Centre) ----------
 
     private fun fetchDevicesIfNeeded() {
         val key = GoveeHelper.getApiKey(this) ?: return
@@ -1182,7 +1113,6 @@ class MainActivity : AppCompatActivity() {
             if (devices != null) {
                 govDevices = devices
                 lastFetchedApiKey = key
-                buildDeviceRow()
             }
         }
     }
@@ -1194,7 +1124,6 @@ class MainActivity : AppCompatActivity() {
         GoveeHelper.setPower(this, device, newState) { success, error ->
             if (success) {
                 device.isOn = newState
-                buildDeviceRow()
                 done()
             } else {
                 GlassUi.toast(this, error ?: "Couldn’t reach Govee")
@@ -1226,19 +1155,20 @@ class MainActivity : AppCompatActivity() {
         view.setOnFocusChangeListener { v, hasFocus -> Motion.focus(v, hasFocus, scale, if (spotlight) 12f else 8f) }
     }
 
+    private fun px(dp: Float): Int = (dp * resources.displayMetrics.density + 0.5f).toInt()
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     companion object {
         /** The clock's Roboto Flex axes: heavier, wider, tall figures - solid enough for the glass to show through. */
         const val CLOCK_AXES = "'wdth' 86, 'wght' 620, 'opsz' 144, 'YTFI' 788"
 
-        private const val DOCK_GAP = 12
-        private const val GRID_COLS = 6
+        /** How much the app you're on grows. */
+        private const val BAR_GROW = 1.215f
+        private const val ROW_GROW = 1.16f
         private val GRID_HIDDEN = setOf("com.google.android.play.games", "com.google.android.videos")
-        private const val GRID_W = 124
-        private const val GRID_H = 74
-        private const val GRID_GAP = 20
-        private val SETTINGS_GRADIENT = intArrayOf(0xFF9A9AA0.toInt(), 0xFF6E6E73.toInt())
+        /** Left alone this long, the apps give way to the wallpaper and the big clock. */
+        private const val REST_MS = 60_000L
         private const val NIGHT_FADE_MS = 900L
         private const val AMBIENT_STEP_MS = 2_000L
     }

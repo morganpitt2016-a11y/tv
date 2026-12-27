@@ -1,0 +1,29 @@
+package com.morgan.minimallauncher
+
+/** The sizes of the home screen's rows (half of Apple's 1920 x 1080 ones, in dp) and which apps go where. */
+object HomeRow {
+    const val TILE_W = 125
+    const val TILE_H = 75
+    const val GAP = 23.75f
+    const val COLS = 6
+    /** Continue Watching cards: five across, the same width as the apps above them. */
+    const val CARD_W = 158
+    const val CARD_H = 89
+    const val CARD_GAP = 19.7f
+
+    /** The bar holds six: Watch, your first four apps and Settings. The rest of yours lead the row below. */
+    const val IN_BAR = 4
+    /** The most apps someone can keep as their own. */
+    const val MOST = 9
+
+    /**
+     * [mine]: the person's own apps in their order (empty = they haven't chosen: the first few apps there are).
+     * [all]: every app on the TV. Gives the apps in the bar, then everything below it (theirs first).
+     */
+    fun split(mine: List<String>, all: List<String>, hidden: Set<String> = emptySet()): Pair<List<String>, List<String>> {
+        val here = all.toSet()
+        val own = mine.filter { it in here }.distinct().ifEmpty { all.filter { it !in hidden }.take(IN_BAR) }.take(MOST)
+        val bar = own.take(IN_BAR)
+        return bar to (own.drop(IN_BAR) + all.filter { it !in own && it !in hidden })
+    }
+}
