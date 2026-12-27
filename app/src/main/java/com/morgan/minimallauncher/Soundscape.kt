@@ -41,7 +41,7 @@ object Soundscape {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(fs).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
             .setBufferSizeInBytes(max(min, fs)).setTransferMode(AudioTrack.MODE_STREAM).build()
-        val link = lights?.let { PhilipsLights.Link(it).also { l -> l.begin() } }
+        val link = lights?.let { PhilipsLights.Link(it, follows = true).also { l -> l.begin() } }
         track.play()
         val rnd = java.util.Random()
         val frames = 1024

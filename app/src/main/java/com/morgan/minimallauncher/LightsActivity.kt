@@ -170,6 +170,7 @@ class LightsActivity : Activity() {
         val now = when (LightsMode.mode(this)) {
             LightsMode.TV -> "TV mode: the lights follow the picture during films, and the wallpaper on the home screen"
             LightsMode.COLOUR -> "Colour: ${LightsMode.colourName(this)} at ${LightsMode.brightness(this)}% - films leave it as it is"
+            LightsMode.ROOM -> "Set in My Room - films leave them as they are"
             else -> "Off - films leave them off"
         }
         val off = LightsMode.offAt(this) ?: return now

@@ -24,7 +24,7 @@ class CinemaRoom(private val app: Context, lights: PhilipsLights.Room) {
         private val HOUSE = intArrayOf(255, 170, 95)      // warm white, as the LEDs show it
     }
 
-    val link = PhilipsLights.Link(lights) { Diag.send(app, "lights", it) }
+    val link = PhilipsLights.Link(lights, follows = true) { Diag.send(app, "lights", it) }
     private val thread = HandlerThread("cinema-room").apply { start() }
     private val bg = Handler(thread.looper)
     private var cur = floatArrayOf(0f, 0f, 0f)
