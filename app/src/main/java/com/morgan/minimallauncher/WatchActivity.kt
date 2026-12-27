@@ -367,8 +367,11 @@ class WatchActivity : AppCompatActivity() {
             // Up and Down stop at the ends of the list.
             val f = currentFocus
             if (f == null || !f.isIn(it)) { if (event.action == KeyEvent.ACTION_DOWN) holdInMenu(it); return true }
-            if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) &&
-                android.view.FocusFinder.getInstance().findNextFocus(it, f, if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN) == null) return true
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (event.action == KeyEvent.ACTION_DOWN) android.view.FocusFinder.getInstance()
+                    .findNextFocus(it, f, if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN)?.requestFocus()
+                return true
+            }
         }
         if (stageKey(event)) return true
         // Up/Down between rows: land on the first card showing in the new row (like Apple TV), never a card half off screen.

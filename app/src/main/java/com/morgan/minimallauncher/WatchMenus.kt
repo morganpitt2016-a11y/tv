@@ -64,9 +64,12 @@ internal fun WatchActivity.popMenuKey(event: KeyEvent): Boolean? {
     if (currentFocus?.isIn(m) != true) { if (event.action == KeyEvent.ACTION_DOWN) holdInMenu(m); return true }
     // Up and Down stop at the ends instead of slipping out to the page behind.
     if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-        val f = currentFocus ?: return null
+        // (Moved here, not by Android: it would also weigh up the cards hidden behind the menu.)
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        val f = currentFocus ?: return true
         val next = android.view.FocusFinder.getInstance().findNextFocus(m, f, if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP) View.FOCUS_UP else View.FOCUS_DOWN)
-        if (next == null) return true
+        next?.requestFocus()
+        return true
     }
     return null
 }
