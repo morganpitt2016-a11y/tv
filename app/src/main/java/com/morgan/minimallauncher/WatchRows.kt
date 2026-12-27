@@ -101,6 +101,7 @@ internal fun WatchActivity.titleRow(
             else -> {
                 r.list.adapter = adapter
                 adapter.update(titles)
+                if (key != "soon") offerTabHero(host, titles)
                 // A collection page puts the highlight on its first title as soon as it arrives.
                 if (focusFirstLoaded) { focusFirstLoaded = false; r.list.post { r.list.getChildAt(0)?.requestFocus() } }
             }

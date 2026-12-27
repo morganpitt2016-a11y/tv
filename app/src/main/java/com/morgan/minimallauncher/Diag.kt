@@ -237,7 +237,7 @@ object Diag {
             }
             cmd.startsWith("espn:") -> thread(isDaemon = true) {
                 val path = cmd.removePrefix("espn:").trim()
-                val body = try { Net.get("https://site.api.espn.com/apis/$path", timeoutMs = 15_000) } catch (e: Exception) { "ERROR ${e.message}" }
+                val body = try { EspnFeed.get(path, timeoutMs = 15_000) } catch (e: Exception) { "ERROR ${e.message}" }
                 send(app, "espn", "$path\n" + body.take(60_000))
             }
             cmd == "livecats" -> thread(isDaemon = true) {

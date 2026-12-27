@@ -50,7 +50,7 @@ internal fun WatchActivity.buildHome(token: Int) {
     titleRow(token, "top10", "Top 10 on Your Apps", ranked = true,
         more = { openCollection("Trending on Your Apps", catalogue(shorts(), sort = "TRENDING")) }) { done ->
         WatchCatalog.titles(this, sort = "TRENDING", packages = shorts(), first = 10) { list ->
-            if (list != null && featured.isEmpty()) { featured = list.take(6); if (rowOf(currentFocus ?: nav) == null) showTitleHero(featured[0], now = true) }
+            if (list != null && featured.isEmpty()) { featured = list.take(6); if (list.isNotEmpty() && tab == "home" && detail == null && collectionFrom == null && rowOf(currentFocus ?: nav) == null) showTitleHero(featured[0], now = true) }
             done(list)
         }
     }
