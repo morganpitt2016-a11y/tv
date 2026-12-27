@@ -21,4 +21,6 @@ jobs:
           wait
           ls sherpa-onnx-*; ls ESC-50-master/audio | wc -l; python -c "import sherpa_onnx as s; print(s.__version__, [m for m in dir(s.OfflineRecognizer) if m.startswith('from_')])"
       - name: Measure
-        run: for m in moonshine parakeet moonshine parakeet; do python tools/subs-test/mem.py $m; done
+        run: |
+          for v in "moonshine 12" "parakeet 12" "parakeet 8" "parakeet 6" "parakeet 5" "parakeet 12 fixed" "parakeet 8 fixed"; do python tools/subs-test/mem.py $v; done
+          python tools/subs-test/run.py

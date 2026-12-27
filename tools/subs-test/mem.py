@@ -9,8 +9,10 @@ a, b = rss(), anon(); t = time.time(); rec = run.model(sys.argv[1], 3); load = t
 f = glob.glob("*/test_wavs/*.wav") + glob.glob("*/test_wavs/en.wav"); x, sr = sf.read(f[0], dtype="float32")
 x = soxr.resample(x if x.ndim == 1 else x.mean(1), sr, 16000); x = np.tile(x, 20)
 work = heard = 0
-for i in range(30):
-    n = 16000 * (2 + i % 11); s = i * 9000 % (len(x) - n); c = x[s:s + n]
+top = float(sys.argv[2]) if len(sys.argv) > 2 else 12; fixed = len(sys.argv) > 3 and sys.argv[3] == "fixed"
+for i in range(40):
+    n = int(16000 * (1.5 + (top - 1.5) * ((i * 7) % 11) / 10)); s = i * 9000 % (len(x) - n); c = x[s:s + n]
+    if fixed: c = np.concatenate([c, np.zeros(int(16000 * top) - n, 'float32')])
     t = time.time(); st = rec.create_stream(); st.accept_waveform(16000, c); rec.decode_stream(st); work += time.time() - t; heard += n / 16000
 peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
-print(f"MEM {sys.argv[1]}: loaded in {load:.2f}s, +{l-a} MB after loading (+{la-b} own), +{rss()-a} MB in use (+{anon()-b} own), +{peak-a} MB at most, {100*work/heard:.1f}% of real time")
+print(f"MEM {' '.join(sys.argv[1:])}: loaded in {load:.2f}s, +{l-a} MB after loading (+{la-b} own), +{rss()-a} MB in use (+{anon()-b} own), +{peak-a} MB at most, {100*work/heard:.1f}% of real time")

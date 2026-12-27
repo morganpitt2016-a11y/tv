@@ -48,7 +48,7 @@ def model(name, threads=1):
     return so.OfflineRecognizer.from_nemo_ctc(model=f"{d}/model.int8.onnx", tokens=f"{d}/tokens.txt", num_threads=threads)
 
 PHANTOM = {"you","so","right","um","uh","hmm","thank you","thanks","oh","ah","okay","the","i"}
-def run(x48, rec, aa=False, nolap=False, norm=False, smart=False, maxsp=8.0, thr=.5, limit=5.5):
+def run(x48, rec, aa=False, nolap=False, norm=False, smart=False, maxsp=8.0, thr=.5, limit=5.5, cap=12):
     x = soxr.resample(x48, 48000, RATE) if aa else x48[::3].copy()      # today: every third sample, nothing filtered out first
     x = highpass(x.astype("float32"))
     c = so.VadModelConfig(); c.silero_vad.model = "silero_vad.onnx"; c.silero_vad.threshold = thr
@@ -62,7 +62,7 @@ def run(x48, rec, aa=False, nolap=False, norm=False, smart=False, maxsp=8.0, thr
     while not vad.empty(): segs.append((vad.front.start, vad.front.start + len(vad.front.samples))); vad.pop()
     groups = []
     for s, e in segs:
-        if groups and s - groups[-1][1] < RATE * 7 // 10 and (smart or e - groups[-1][0] < RATE * 12): groups[-1][1] = e
+        if groups and s - groups[-1][1] < RATE * 7 // 10 and (smart or e - groups[-1][0] < RATE * cap): groups[-1][1] = e
         else: groups.append([s, e])
     if smart:                                   # too long: cut at the quietest moment, not wherever the clock runs out
         cut = []
@@ -98,19 +98,14 @@ def wer(ref, hyp):
         d = n
     return d[-1], len(r)
 
+B = dict(aa=True, nolap=True, limit=8)
 V = {
  "now":              ("moonshine", {}),
- "+filter":          ("moonshine", dict(aa=True)),
- "+filter,joins":    ("moonshine", dict(aa=True, nolap=True)),
- "+filter,joins,level": ("moonshine", dict(aa=True, nolap=True, norm=True)),
- "+filter,joins,quietcut": ("moonshine", dict(aa=True, nolap=True, smart=True, maxsp=20.0)),
- "+filter,joins,quietcut,level,fast": ("moonshine", dict(aa=True, nolap=True, smart=True, maxsp=20.0, norm=True, limit=8)),
- "+filter,joins,fast": ("moonshine", dict(aa=True, nolap=True, limit=8)),
- "parakeet now":     ("parakeet", {}),
- "parakeet +filter,joins": ("parakeet", dict(aa=True, nolap=True)),
- "parakeet +filter,joins,fast": ("parakeet", dict(aa=True, nolap=True, limit=8)),
- "parakeet +filter,joins,quietcut,fast": ("parakeet", dict(aa=True, nolap=True, smart=True, maxsp=20.0, limit=8)),
- "parakeet +all": ("parakeet", dict(aa=True, nolap=True, smart=True, maxsp=20.0, norm=True, limit=8)),
+ "moonshine fixes":  ("moonshine", B),
+ "parakeet 12s":     ("parakeet", B),
+ "parakeet 8s":      ("parakeet", dict(B, cap=8)),
+ "parakeet 6s":      ("parakeet", dict(B, cap=6, maxsp=6.0)),
+ "parakeet 5s":      ("parakeet", dict(B, cap=5, maxsp=5.0)),
 }
 def job(a):
     name, scenes = a; m, o = V[name]; rec = model(m); res = {}
@@ -135,4 +130,4 @@ if __name__ == "__main__":
     lines = ["| way | " + " | ".join(f"{c} wrong" for c in scenes) + " | time per second of sound |", "|---" * (len(scenes) + 2) + "|"]
     for n in V: lines.append(f"| {n} | " + " | ".join(f"{out[n][c][0]:.1f}%" for c in scenes) + f" | {np.mean([out[n][c][1] for c in scenes]):.3f} |")
     print("RESULT\n" + "\n".join(lines))
-    for n in ("now", "parakeet +filter,joins,fast"): print("SAMPLE", n, "::", out[n]["10dB"][2])
+    for n in ("now", "parakeet 6s"): print("SAMPLE", n, "::", out[n]["10dB"][2])
