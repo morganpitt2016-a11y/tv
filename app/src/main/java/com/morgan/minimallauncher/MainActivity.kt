@@ -7,6 +7,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -1108,10 +1109,13 @@ class MainActivity : AppCompatActivity() {
 
             // A clear outline (your highlight colour, or white): growing a little was too easy to miss.
             val outline = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0) }
-            frame.foreground = outline
+            // With a dark line just inside it, so it also shows on white pictures (YouTube, Netflix).
+            val inner = GradientDrawable().apply { cornerRadius = dp(5).toFloat(); setColor(0) }
+            frame.foreground = LayerDrawable(arrayOf(inner, outline)).apply { setLayerInset(0, dp(3), dp(3), dp(3), dp(3)) }
             fun mark(has: Boolean) {
                 val accent = ProfileStyle.accent(this)
                 outline.setStroke(if (has) dp(3) else 0, if (!has) 0 else if (accent != 0) accent else 0xFFFFFFFF.toInt())
+                inner.setStroke(if (has) dp(2) else 0, if (has) 0xE6000000.toInt() else 0)
             }
             mark(false)
             item.setOnFocusChangeListener { _, has -> Motion.focus(frame, has, 1.1f, 10f); mark(has) }

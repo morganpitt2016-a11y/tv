@@ -158,6 +158,11 @@ class WatchActivity : AppCompatActivity() {
         heroText = GlassUi.text(c, "", 13.5f, R.font.inter_regular, 0xD9FFFFFF.toInt()).apply {
             maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.25f)
         }
+        // A title on two lines takes one from the description, or "On Netflix" ends up printed over the first row's name.
+        heroTitle.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val lines = if (heroTitle.lineCount > 1) 2 else 3
+            if (heroText.maxLines != lines) heroText.post { heroText.maxLines = lines }
+        }
         heroWhere = GlassUi.text(c, "", 12.5f, R.font.inter_semibold)
         info.addView(eyebrow)
         info.addView(heroTitle, lp(4f))
