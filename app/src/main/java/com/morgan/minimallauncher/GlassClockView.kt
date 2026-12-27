@@ -97,7 +97,7 @@ class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? 
     }
 
     /**
-     * How far to move the numerals so they look centred under the date: by weight, not by their outer edges. (A thin "1"
+     * How far to move the numerals so they look centred under the date: half way between centring their outer edges and centring their weight. (A thin "1"
      * at the start of 17:15 left the heavy part to the right of the middle, and the date looked off centre.)
      */
     private fun balance(text: String): Float {
@@ -111,7 +111,7 @@ class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? 
         var sum = 0L; var at = 0L
         for (i in px.indices) { val a = px[i] ushr 24; sum += a; at += a.toLong() * (i % bw) }
         if (sum == 0L) return 0f
-        return (w / 2f - (at.toFloat() / sum + 0.5f) / k).coerceIn(-w * 0.06f, w * 0.06f)
+        return (0.5f * (w / 2f - (at.toFloat() / sum + 0.5f) / k)).coerceIn(-w * 0.06f, w * 0.06f)
     }
 
     private fun paintClock(canvas: Canvas) {

@@ -140,6 +140,7 @@ class MainActivity : AppCompatActivity() {
         rotator.onNewPhoto = { bmp -> wallpaperChanged(bmp); fitClockTo(bmp); lastPhoto = bmp
             (clockText as? GlassClockView)?.setBackdrop(bmp, stage.width, stage.height) }
         dateText.letterSpacing = 0.02f
+        dateText.setLayerType(View.LAYER_TYPE_SOFTWARE, null)       // the TV's own text shadow showed as a faint grey box
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitStage() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

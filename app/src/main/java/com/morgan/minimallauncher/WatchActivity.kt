@@ -221,6 +221,7 @@ class WatchActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    detail != null && pageFromHome -> finish()          // back where you came from
                     detail != null -> closeDetail()
                     collectionFrom != null -> closeCollection()
                     rowOf(currentFocus ?: nav) != null -> { scroll.smoothScrollTo(0, 0); (nav.getChildAt(tabIndex()) ?: nav).requestFocus() }
@@ -266,9 +267,13 @@ class WatchActivity : AppCompatActivity() {
     }
 
     /** The home screen's big picture was opened: straight to that film's page, or carry on watching it. */
+    /** The page that's open was opened from the home screen's big picture. */
+    private var pageFromHome = false
+
     private fun openAsked() {
         val what = opening ?: return
         opening = null
+        pageFromHome = what is WatchCatalog.Title
         when (what) { is WatchCatalog.Title -> openDetail(what, null); is ResumeStore.Item -> openResume(what) }
     }
 
