@@ -101,7 +101,8 @@ internal fun WatchActivity.bindVod(h: Holder, v: Xtream.Vod) {
     if (h is TileHolder) dressLibrary(h, name, v.icon, "film") else ImageLoader.load(h.image, v.icon)
     h.root.setOnClickListener { openLibraryFilm(v) }
     h.root.setOnLongClickListener {
-        GlassDialog(this).title(name)
+        val t = resumeTitles[name]
+        GlassDialog(this).title(name).picture(Film(name, t?.backdrop, v.icon ?: t?.poster, t?.imdbId))
             .button("Watch", GlassDialog.Style.BOLD) { openLibraryFilm(v) }
             .button("Download for Later") { GlassUi.toast(this, Downloads.start(this, Xtream.vodUrl(applicationContext, v), name, image = v.icon)) }
             .button("Cancel").show()

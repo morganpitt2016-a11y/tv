@@ -31,9 +31,7 @@ private fun WatchActivity.menuItem(label: String, icon: Int?, onClick: () -> Uni
     return row
 }
 
-private fun WatchActivity.glassBox(radius: Float) = LayerDrawable(arrayOf(
-    GradientDrawable().apply { cornerRadius = dp(this@glassBox, radius).toFloat(); setColor(0xCC1C1C1E.toInt()) },
-    GlassUi.panel(this, radius, 0x1C)))
+private fun WatchActivity.glassBox(radius: Float) = GlassUi.sheet(this, radius)
 
 /** Closes whichever glass pop-up is open. */
 internal fun WatchActivity.closePopMenu(): Boolean {

@@ -224,19 +224,19 @@ internal fun WatchActivity.watchOnDodgyBox(t: WatchCatalog.Title) {
         val last = if (show) WatchHistory.last(this, t.name) else null
         if (!show && WatchHistory.playedFilm(this, t.name)) {
             // Seen (some of) it before: TiviMate remembers how far, so the choice is just continue or restart.
-            GlassDialog(this).title(t.name).message("You've watched part of this before.")
+            GlassDialog(this).title(t.name).picture(Film(t)).message("You've watched part of this before.")
                 .button("Continue", GlassDialog.Style.BOLD) { TiviTuner.playVod(this, t.name, t.year, show) }
-                .button("Start from the beginning") { TiviTuner.playVod(this, t.name, t.year, show, fromStart = true) }
+                .button("Start from Beginning") { TiviTuner.playVod(this, t.name, t.year, show, fromStart = true) }
                 .button("Cancel").show()
             return
         }
         if (last == null) { TiviTuner.playVod(this, t.name, t.year, show); return }
         // Watched before: pick up where you were, move on, or start again - TiviMate alone starts at episode one.
         fun go(s: Int, e: Int) { TiviTuner.playVod(this, t.name, t.year, show, episode = s to e) }
-        GlassDialog(this).title(t.name).message("You last watched S${last.season} E${last.episode}.")
+        GlassDialog(this).title(t.name).picture(Film(t)).message("You last watched S${last.season} E${last.episode}.")
             .button("Continue S${last.season} E${last.episode}", GlassDialog.Style.BOLD) { go(last.season, last.episode) }
             .button("Next episode · S${last.season} E${last.episode + 1}") { go(last.season, last.episode + 1) }
-            .button("Start from the beginning") { go(1, 1) }
+            .button("Start from Beginning") { go(1, 1) }
             .button("Choose in TiviMate") { TiviTuner.playVod(this, t.name, t.year, show) }
             .button("Cancel").show()
         return
@@ -291,10 +291,12 @@ internal fun WatchActivity.playFilm(t: WatchCatalog.Title, url: String) {
     Xtream.preResolve(url)            // the stream's connection gets ready while you choose
     PlayerActivity.warmSubtitles(this, t.name)
     if (at <= 30) return go(false)
-    GlassDialog(this).title(t.name).message("You stopped at ${WatchHistory.clock(at)}.")
-        .button("Continue from ${WatchHistory.clock(at)}", GlassDialog.Style.BOLD) { go(false) }
-        .button("Start from the beginning") { go(true) }
-        .button("Cancel").show()
+    // Apple TV style: the film's picture, how far in you are, and the two choices (Back closes it).
+    val whole = ResumeStore.all(this).firstOrNull { it.url == url }?.durSec ?: 0
+    GlassDialog(this).title(t.name).picture(Film(t), if (whole > at) at / whole.toFloat() else -1f).message(GlassDialog.soFar(at, whole))
+        .button("Resume", GlassDialog.Style.BOLD) { go(false) }
+        .button("Start from Beginning") { go(true) }
+        .show()
 }
 
 internal fun WatchActivity.playEpisode(t: WatchCatalog.Title, e: Xtream.Episode, fromStart: Boolean = false) =
@@ -371,8 +373,8 @@ internal fun WatchActivity.metaLine(t: WatchCatalog.Title, d: WatchCatalog.Detai
 
 /** Every other way to watch: each service that has it (included, rent, buy or not installed), then Google TV. */
 internal fun WatchActivity.moreWays(t: WatchCatalog.Title, note: String? = null) {
-    val d = GlassDialog(this).title("Ways to Watch")
-    d.message((note?.let { "$it\n\n" } ?: "") + if (t.offers.isEmpty()) "No streaming service has ${t.name} in the UK right now." else "Pick where to watch ${t.name}.")
+    val d = GlassDialog(this).title(t.name).picture(Film(t))
+    d.message((note?.let { "$it\n\n" } ?: "") + if (t.offers.isEmpty()) "No streaming service has ${t.name} in the UK right now." else "Ways to Watch")
     // What you can watch now comes first: on an app you have and included, then free, then rent or buy, then apps to get.
     val order = listOf("FLATRATE", "FREE", "ADS", "RENT", "BUY")
     val best = t.offers.sortedBy { (if (it.provider.installed == null) 10 else 0) + (order.indexOf(it.kind).takeIf { i -> i >= 0 } ?: 5) }

@@ -200,7 +200,14 @@ internal fun WatchActivity.showResumeHero(item: ResumeStore.Item, line: String) 
 internal fun WatchActivity.resumeOptions(item: ResumeStore.Item) {
     val rowName = if (item.kind == "live") "Recently Watched" else "Continue Watching"
     val d = GlassDialog(this).title(item.title)
-    if (item.kind != "live" && item.posSec > 0) d.button("Start from the beginning", GlassDialog.Style.BOLD) {
+    if (item.kind != "live") {
+        val name = item.series ?: item.title
+        val t = resumeTitles[name]
+        d.picture(Film(name, t?.backdrop ?: Prefs.string(this, "rart_$name"), item.image ?: t?.poster, t?.imdbId ?: Prefs.string(this, "rid_$name")),
+            if (item.durSec > 0 && item.posSec > 0) item.posSec / item.durSec.toFloat() else -1f)
+        d.message((if (item.kind == "episode") "Season ${item.season}, Episode ${item.episode}  ·  " else "") + GlassDialog.soFar(item.posSec, item.durSec))
+    }
+    if (item.kind != "live" && item.posSec > 0) d.button("Start from Beginning", GlassDialog.Style.BOLD) {
         Prefs.setInt(this, WatchHistory.posKey(this, item.url), 0)
         openResume(item.copy(posSec = 0))
     }
