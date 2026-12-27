@@ -137,6 +137,14 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <!-- Ambient lighting: follows the time of day, breathing very slowly -->
+        <View
+            android:id="@+id/ambientShade"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0"
+            android:background="#000000" />
+
         <!-- The big picture: a film or show from the app you're on (HomeHero) -->
         <FrameLayout
             android:id="@+id/heroLayer"
@@ -177,14 +185,6 @@
             android:layout_height="match_parent"
             android:alpha="0"
             android:visibility="invisible" />
-
-        <!-- Ambient lighting: follows the time of day, breathing very slowly -->
-        <View
-            android:id="@+id/ambientShade"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:alpha="0"
-            android:background="#000000" />
 
         <!-- Night mode / cinema mode dimming -->
         <View

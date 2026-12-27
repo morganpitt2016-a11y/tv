@@ -508,7 +508,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Ambient lighting: the wallpaper is a touch darker late in the
+     * Ambient lighting: the wallpaper (not the films) is a touch darker late in the
      * evening and at night, and very slowly "breathes" so the scene feels
      * alive without being noticeable.
      */
@@ -565,7 +565,10 @@ class MainActivity : AppCompatActivity() {
         QuickSettings(this, object : QuickSettings.Host {
             override fun isNightMode() = this@MainActivity.isNightMode()
             override fun setNightMode(on: Boolean) = this@MainActivity.setNightMode(on)
-            override fun nextWallpaper() = rotator.next()
+            override fun nextWallpaper() {
+                rotator.next()
+                handler.postDelayed({ if (hasWindowFocus()) rest(true) }, 700)       // step aside so you can see it
+            }
             override fun lights() = govDevices
             override fun toggleLight(device: GoveeHelper.Device, done: () -> Unit) = toggleDevice(device, done)
             override fun profileChanged() {
@@ -651,7 +654,7 @@ class MainActivity : AppCompatActivity() {
     /** Puts everything where it belongs: the apps, the page further down, a film full screen, or the clock when left alone. */
     private fun settleScene(ms: Long = 420L) {
         // Whatever is about to be uncovered is drawn again first.
-        if (!covered || resting) { scenery.visibility = View.VISIBLE; sceneShade.visibility = View.VISIBLE }
+        if (!covered || resting) for (v in listOf(scenery, sceneShade, ambientShade)) v.visibility = View.VISIBLE
         if (!resting) heroLayer.visibility = View.VISIBLE
         fade(ui, if (resting || full) 0f else 1f, ms)
         fade(clockPill, if (resting) 0f else 1f, ms)
@@ -670,7 +673,7 @@ class MainActivity : AppCompatActivity() {
         val blurOnTop = pageBlur.visibility == View.VISIBLE && pageBlur.alpha >= 0.999f && inGrid && !resting
         val filmOnTop = covered && !resting && heroLayer.alpha >= 0.999f
         val behind = if (blurOnTop || filmOnTop) View.INVISIBLE else View.VISIBLE
-        scenery.visibility = behind; sceneShade.visibility = behind
+        for (v in listOf(scenery, sceneShade, ambientShade)) v.visibility = behind
         heroLayer.visibility = if (blurOnTop || (resting && heroLayer.alpha <= 0.001f)) View.INVISIBLE else View.VISIBLE
     }
 
