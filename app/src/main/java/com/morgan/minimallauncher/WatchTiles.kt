@@ -58,8 +58,47 @@ internal object TileArt {
     /** Another app is on screen: hand the memory back (tiles are painted again from the saved files). */
     fun trim() = cache.evictAll()
 
-    fun load(v: TileView, film: Film, raised: Boolean = false) {
-        val key = "${film.key}|$raised"
+    fun load(v: TileView, film: Film, raised: Boolean = false) = fetch(v, "${film.key}|$raised", { paint(it, film, raised) }) { c ->
+        // Its picture wouldn't load: its name instead of an empty card (not kept, so the picture is tried again next time).
+        nameOnly(c, film.name, c.resources.displayMetrics.density * GROW)
+    }
+
+    /** Someone's photo, round, or their initials when there isn't one. [size]: how wide it's drawn. */
+    fun face(v: TileView, p: WatchCatalog.Person, size: Float) = fetch(v, "face|${p.photo ?: p.name}",
+        { c -> if (p.photo == null) initials(c, p.name, size) else photo(c, p.photo, size) }) { c -> initials(c, p.name, size) }
+
+    private fun disc(c: Context, size: Float, draw: (Canvas, Int) -> Unit): Bitmap {
+        val d = c.resources.displayMetrics.density * 1.12f
+        val w = Math.round(size * d)
+        val out = Bitmap.createBitmap(w, w, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawCircle(w / 2f, w / 2f, w / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2A2B31.toInt() })
+        // Cut to the circle by painting, not clipping: a clipped edge is jagged.
+        val layer = canvas.saveLayer(0f, 0f, w.toFloat(), w.toFloat(), Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP) })
+        draw(canvas, w)
+        canvas.restoreToCount(layer)
+        rim(canvas, w, w, w / 2f, d)
+        return fast(out)
+    }
+
+    private fun photo(c: Context, url: String, size: Float): Bitmap? {
+        val source = open(c, url, 150) ?: return null
+        return disc(c, size) { canvas, w -> fill(canvas, source, w, w, 0.2f) }.also { source.recycle() }
+    }
+
+    private fun initials(c: Context, name: String, size: Float) = disc(c, size) { canvas, w ->
+        canvas.drawPaint(Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, 0f, w.toFloat(), 0xFF4A4C57.toInt(), 0xFF24252B.toInt(), Shader.TileMode.CLAMP) })
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); textSize = w * 0.34f; typeface = GlassUi.font(c, R.font.inter_semibold); textAlign = Paint.Align.CENTER }
+        canvas.drawText(initialsOf(name), w / 2f, w / 2f - (p.ascent() + p.descent()) / 2f, p)
+    }
+
+    /** "James Badge Dale" is JD. */
+    internal fun initialsOf(name: String): String {
+        val words = name.split(' ').filter { it.isNotBlank() }
+        return (words.firstOrNull()?.take(1).orEmpty() + if (words.size > 1) words.last().take(1) else "").uppercase()
+    }
+
+    private fun fetch(v: TileView, key: String, make: (Context) -> Bitmap?, spare: (Context) -> Bitmap?) {
         if (v.want == key && v.picture != null) return
         v.want = key
         cache.get(key)?.let { v.show(it, false); return }
@@ -67,10 +106,9 @@ internal object TileArt {
         val c = v.context.applicationContext
         pool.execute {
             if (v.want != key) return@execute                       // scrolled away before its turn
-            val bmp = cache.get(key) ?: try { paint(c, film, raised) } catch (e: Throwable) { null }
+            val bmp = cache.get(key) ?: try { make(c) } catch (e: Throwable) { null }
             if (bmp != null) cache.put(key, bmp)
-            // Its picture wouldn't load: its name instead of an empty card (not kept, so the picture is tried again next time).
-            val show = bmp ?: try { nameOnly(c, film.name, c.resources.displayMetrics.density * GROW) } catch (e: Throwable) { null }
+            val show = bmp ?: try { spare(c) } catch (e: Throwable) { null }
             main.post { if (v.want == key) v.show(show, true) }
         }
     }
@@ -267,7 +305,9 @@ internal const val RANK_ROW = 172f
 /** The page's side margin (81 of 1920). */
 internal const val SIDE = 40.5f
 
-internal fun WatchActivity.filmTile(parent: ViewGroup, ranked: Boolean = false, always: Boolean = ranked): TileHolder {
+internal fun WatchActivity.filmTile(parent: ViewGroup, ranked: Boolean = false, always: Boolean = ranked): TileHolder = newTile(parent, ranked, always)
+
+internal fun newTile(parent: ViewGroup, ranked: Boolean = false, always: Boolean = ranked): TileHolder {
     val c = parent.context
     val root = FrameLayout(c).apply {
         layoutParams = RecyclerView.LayoutParams(dp(c, TileArt.W), dp(c, TileArt.H + 38f)).apply { marginEnd = dp(c, 20f) }
@@ -290,11 +330,11 @@ internal fun WatchActivity.filmTile(parent: ViewGroup, ranked: Boolean = false, 
 }
 
 /** The highlight on a tile: the picture lifts, its words come up. */
-internal fun WatchActivity.tileFocus(h: TileHolder, onFocus: () -> Unit) {
+internal fun tileFocus(h: TileHolder, onFocus: () -> Unit) {
     h.root.setOnFocusChangeListener { _, has ->
         h.tile.lift(has, TileArt.GROW)
         if (!h.always) for (v in listOf(h.label, h.about)) v.animate().alpha(if (has) 1f else 0f).setDuration(160).start()
-        for (v in listOf(h.label, h.about)) v.animate().translationY(if (has) dp(this, 3f).toFloat() else 0f)
+        for (v in listOf(h.label, h.about)) v.animate().translationY(if (has) dp(v.context, 3f).toFloat() else 0f)
         if (has) onFocus()
     }
 }

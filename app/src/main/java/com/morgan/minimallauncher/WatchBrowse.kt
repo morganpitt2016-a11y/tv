@@ -167,17 +167,36 @@ internal fun WatchActivity.catalogue(packages: List<String>, types: List<String>
 
 /** Into a page of its own (an app's library, See More): Back returns to where you were. */
 internal fun WatchActivity.enterCollection() {
+    personFrom = null
     if (collectionFrom == null) { collectionFrom = tab; collectionReturn = currentFocus }
     tab = "collection"
 }
 
-internal fun WatchActivity.openCollection(title: String, sections: List<Triple<String, String, TitleLoader>>) {
+/** Everything someone is in: opened from their face on a film's page, and Back returns to that film. */
+internal fun WatchActivity.openPerson(p: WatchCatalog.Person) {
+    val film = detailFilm ?: return
+    if (Kids.isOn(this)) return                      // their other films may not be for children
+    val trail = detailTrail.toList()
+    closeDetail()
+    showPerson(p)
+    personFrom = film to trail
+}
+
+internal fun WatchActivity.showPerson(p: WatchCatalog.Person) {
+    fun list(type: String): TitleLoader = { d ->
+        if (p.id != null) WatchCatalog.titles(this, types = listOf(type), person = p.id, first = 60, done = d)
+        else WatchCatalog.titles(this, types = listOf(type), search = p.name, first = 30, done = d)
+    }
+    openCollection(p.name, listOf(Triple("p_films", "Films", list("MOVIE")), Triple("p_shows", "Series", list("SHOW"))), top = "", text = "")
+}
+
+internal fun WatchActivity.openCollection(title: String, sections: List<Triple<String, String, TitleLoader>>, top: String = "SEE ALL", text: String = "Everything, by category.") {
     enterCollection()
     freshRows()
     scroll.scrollTo(0, 0)
     val token = newBuild()
     pill.requestFocus()                      // until the first films arrive
-    showPlainHero("SEE ALL", title, "Everything, by category.")
+    showPlainHero(top, title, text)
     focusFirstLoaded = true
     Diag.send(this, "watch", "See More opened \"$title\" with ${sections.size} sections, apps=${shorts().joinToString(",")}")
     for ((key, name, load) in sections) titleRow(token, key, name, quietFail = true) { done ->
@@ -189,7 +208,10 @@ internal fun WatchActivity.closeCollection() {
     val back = collectionFrom ?: return
     val card = collectionReturn
     collectionFrom = null; collectionReturn = null
+    val film = personFrom; personFrom = null
+    val home = pageFromHome
     showTab(back, focusContent = true)
+    if (film != null) { pageFromHome = home; openDetail(film.first, card); detailTrail.addAll(film.second); return }
     // Back on the very card you opened it from.
     if (card != null) rows.post { if (card.isAttachedToWindow && card.isIn(rows) && detail == null && popMenu == null) { landing = false; card.requestFocus() } }
 }

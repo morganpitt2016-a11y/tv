@@ -56,7 +56,17 @@ object WatchCatalog {
         val runtime: Int, val age: String, val seasons: Int,
         val cast: List<String>, val directors: List<String>,
         val trailer: String?, val similar: List<Title>,
+        /** The cast with their photos and parts, then who directed it. */
+        val people: List<Person> = emptyList(),
     )
+
+    /** Someone in a film: the part they play, their photo, and their number in the guide (it finds everything else they're in). */
+    data class Person(val name: String, val part: String, val photo: String? = null, val id: String? = null)
+
+    /** Role, name, part, photo and number, as the guide lists them: the first dozen or so of the cast, then the directors. Nobody twice. */
+    internal fun castOf(all: List<Pair<String, Person>>): List<Person> =
+        (all.filter { it.first == "ACTOR" }.map { it.second }.distinctBy { it.name }.take(14) +
+            all.filter { it.first == "DIRECTOR" }.map { it.second.copy(part = "Director") }.distinctBy { it.name }.take(2)).filter { it.name.isNotBlank() }
 
     private const val API = "https://apis.justwatch.com/graphql"
     private const val IMG = "https://images.justwatch.com"
@@ -176,7 +186,7 @@ object WatchCatalog {
 
     fun titles(
         c: Context, sort: String = "POPULAR", packages: List<String> = emptyList(), types: List<String> = emptyList(),
-        search: String? = null, first: Int = 30, genres: List<String> = emptyList(), done: (List<Title>?) -> Unit,
+        search: String? = null, first: Int = 30, genres: List<String> = emptyList(), person: String? = null, done: (List<Title>?) -> Unit,
     ) {
         val app = c.applicationContext
         val filter = JSONObject()
@@ -184,6 +194,7 @@ object WatchCatalog {
         if (types.isNotEmpty()) filter.put("objectTypes", JSONArray(types))
         if (!search.isNullOrBlank()) filter.put("searchQuery", search)
         if (genres.isNotEmpty()) filter.put("genres", JSONArray(genres))
+        if (person != null) filter.put("personId", person)
         val vars = JSONObject().put("country", country()).put("language", "en").put("first", first)
             .put("filter", filter).put("sortBy", sort)
         val key = "t2_" + (vars.toString().hashCode().toLong() and 0xffffffffL)
@@ -461,17 +472,18 @@ object WatchCatalog {
             val result = try {
                 val cc = country()
                 val fields = TITLE_FIELDS.replace("%C", cc)
-                val extra = """content(country: $cc, language: "en") { runtime ageCertification credits { name role } clips { externalId provider } }
+                val extra = """content(country: $cc, language: "en") { runtime ageCertification credits { name role characterName portraitUrl(profile: S332) person { id } } clips { externalId provider } }
                     similarTitlesV2(country: $cc, first: 16) { edges { node { ... on Movie { $fields } ... on Show { $fields } } } }"""
                 val q = """query { node(id: ${JSONObject.quote(t.id)}) {
                     ... on Movie { $extra }
                     ... on Show { totalSeasonCount $extra }
                 } }"""
-                val json = cached(app, "d_" + t.id, 24 * 3600_000L) { post(q, JSONObject()) }
+                val json = cached(app, "d2_" + t.id, 24 * 3600_000L) { post(q, JSONObject()) }
                 val node = json.optJSONObject("data")?.optJSONObject("node") ?: throw java.io.IOException("no node")
                 val content = node.optJSONObject("content") ?: JSONObject()
                 val credits = content.optJSONArray("credits") ?: JSONArray()
                 val people = (0 until credits.length()).map { credits.getJSONObject(it) }
+                fun JSONObject.str(k: String) = optString(k).takeIf { it.isNotBlank() && it != "null" }
                 val clips = content.optJSONArray("clips") ?: JSONArray()
                 val trailer = (0 until clips.length()).map { clips.getJSONObject(it) }
                     .firstOrNull { it.optString("provider").equals("YOUTUBE", true) }?.optString("externalId")
@@ -485,6 +497,8 @@ object WatchCatalog {
                     directors = people.filter { it.optString("role") == "DIRECTOR" }.map { it.optString("name") }.distinct().take(2),
                     trailer = trailer?.takeIf { it.isNotBlank() },
                     similar = (0 until sim.length()).mapNotNull { sim.getJSONObject(it).optJSONObject("node")?.let { n -> parseNode(n, byShort) } },
+                    people = castOf(people.map { p -> p.optString("role") to Person(p.str("name").orEmpty(), p.str("characterName").orEmpty(),
+                        p.str("portraitUrl")?.replace(".avif", ".jpg"), p.optJSONObject("person")?.str("id")) }),
                 )
             } catch (e: Exception) { null }
             main.post { done(result) }

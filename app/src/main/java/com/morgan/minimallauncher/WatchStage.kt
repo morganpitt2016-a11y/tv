@@ -98,10 +98,7 @@ internal fun WatchActivity.buildStage(): Stage {
     return s
 }
 
-internal fun showInList(s: Stage, on: Boolean) {
-    s.add.setImageResource(if (on) R.drawable.ic_lucide_check else R.drawable.ic_lucide_plus)
-    s.add.contentDescription = if (on) "Remove from My List" else "Add to My List"
-}
+internal fun showInList(s: Stage, on: Boolean) = s.add.inList(on)
 
 /** Play: through Dodgy Box, or in the app that has it. The same as Play on the film's own page. */
 internal fun WatchActivity.playTitle(t: WatchCatalog.Title) {
@@ -206,7 +203,7 @@ internal fun WatchActivity.turnStage(byHand: Boolean) {
 private val dusks = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Bitmap, Bitmap>())
 
 /** The blurred picture turned down to dusk, for behind the rows (made once per picture). */
-private fun dusk(blur: Bitmap): Bitmap = dusks[blur] ?: makeDusk(blur).also { dusks[blur] = it }
+internal fun dusk(blur: Bitmap): Bitmap = dusks[blur] ?: makeDusk(blur).also { dusks[blur] = it }
 
 private fun makeDusk(blur: Bitmap): Bitmap {
     val px = IntArray(blur.width * blur.height)
@@ -240,6 +237,39 @@ private fun WatchActivity.setPicture(b: Bitmap) {
         .withEndAction { if (heroUrl == STAGE_PICTURE && stagePicture === b) { outgoing.alpha = 0f; outgoing.setImageDrawable(null) } }.start()
 }
 
+private val filmLoader = Executors.newSingleThreadExecutor { r -> Thread(r, "film").apply { priority = Thread.NORM_PRIORITY; isDaemon = true } }
+
+/**
+ * A film's own page: its picture behind everything, already shaded for the words, and a dark soft copy for further down.
+ * [done] gets the logo that came with it (or null).
+ */
+internal fun WatchActivity.showFilmPicture(t: WatchCatalog.Title, done: (Bitmap?) -> Unit) {
+    detailArt = null; detailDusk = null; detailPlain = false
+    fun put(art: HeroArt.Art, soft: Bitmap?) {
+        detailArt = art; detailDusk = soft ?: dusk(art.blur)
+        setPicture(art.picture)
+        layoutPage(420)
+        done(art.logo)
+    }
+    stage.art?.takeIf { onStage && stage.film?.id == t.id }?.let { return put(it, null) }
+    val back = t.backdrop ?: HeroArt.artUrl(t.imdbId)
+    back?.let { HeroArt.ready(it, watch = true) }?.let { return put(it, null) }
+    val app = applicationContext
+    filmLoader.execute {
+        if (detailFilm !== t) return@execute
+        val art = try { back?.let { HeroArt.make(app, it, t.imdbId, watch = true) } ?: t.poster?.let { HeroArt.fromPoster(app, it) } } catch (e: Throwable) { null }
+        val soft = art?.let { dusk(it.blur) }
+        runOnUiThread {
+            if (isDestroyed || detailFilm !== t) return@runOnUiThread
+            if (art != null) { put(art, soft); return@runOnUiThread }
+            detailPlain = true
+            setHeroImage(t.backdrop ?: t.poster, fallback = t.poster)
+            layoutPage(240)
+            done(null)
+        }
+    }
+}
+
 private fun WatchActivity.clearPicture() {
     heroUrl = null; stagePicture = null
     for (v in listOf(heroA, heroB)) v.animate().alpha(0f).setDuration(300).start()
@@ -250,7 +280,7 @@ internal const val STAGE_PICTURE = "stage"
 /** Back from a film's own page: the stage's picture again. */
 internal fun WatchActivity.restorePicture() {
     if (!onStage) return
-    stage.art?.let { setPicture(it.picture) } ?: clearPicture()
+    stage.art?.let { deep.setImageBitmap(dusk(it.blur)); setPicture(it.picture) } ?: clearPicture()
 }
 
 // ---------- One place that says where everything on the page is ----------
@@ -276,7 +306,10 @@ internal fun WatchActivity.layoutPage(ms: Long = 380) {
     searchBar?.let { put(it, page && !low && searching, x, 0f, ms) }
     put(scroll, page, x, rest, ms)
     // Behind it all: the picture, its dark soft copy (or a plain dimming on the other pages) and the shading for words.
-    val soft = page && low && onStage && stage.film != null
+    // On a film's page: further down it, or (coming from the rows) until its own picture is ready.
+    if (!page && detailLow) detailDusk?.let { deep.setImageBitmap(it); detailDusk = null }
+    val soft = if (page) low && onStage && stage.film != null
+        else !detailPlain && (if (detailArt != null) detailLow else low && onStage && stage.film != null)
     heroLayer.visibility = View.VISIBLE
     deep.visibility = View.VISIBLE
     deep.animate().alpha(if (soft) 1f else 0f).setDuration(ms).withEndAction {
@@ -284,7 +317,7 @@ internal fun WatchActivity.layoutPage(ms: Long = 380) {
         if (deep.alpha >= 1f) heroLayer.visibility = View.INVISIBLE else if (deep.alpha <= 0f) deep.visibility = View.INVISIBLE
     }.start()
     heroDim.animate().alpha(if (page && low && !soft) 0.9f else if (page && menu && onStage && !low) 0.35f else 0f).setDuration(ms).start()
-    val shading = !page || !onStage
+    val shading = if (page) !onStage else detailArt == null && !soft
     if (shading) shade.visibility = View.VISIBLE
     shade.animate().alpha(if (shading) 1f else 0f).setDuration(ms).withEndAction { if (shade.alpha <= 0f) shade.visibility = View.INVISIBLE }.start()
 }

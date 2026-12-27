@@ -58,6 +58,33 @@ object HeroArt {
         return Art(fast ?: picture, blur, logo).also { kept.put(name(backdrop, watch), it) }
     }
 
+    /** Only a poster to be had: it stands on the right, sharp, over a soft dark copy of itself. */
+    fun fromPoster(c: Context, url: String): Art? {
+        ready(url, watch = true)?.let { return it }
+        val lite = Device.lite(c)
+        val w = if (lite) 1280 else 1920; val h = w * 9 / 16
+        val source = ImageLoader.file(c, url)?.let { decode(it.path, 600) } ?: return null
+        val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(picture)
+        val small = Bitmap.createBitmap(BLUR_W, BLUR_H, Bitmap.Config.ARGB_8888)
+        TileArt.fill(Canvas(small), source, BLUR_W, BLUR_H, 0.3f)
+        val soft = blurred(small); small.recycle()
+        TileArt.fill(canvas, soft, w, h, 0.5f)
+        canvas.drawColor(0x66000000)
+        shadeWatch(canvas, w.toFloat(), h.toFloat(), 0.25f)
+        val ph = h * 0.62f; val pw = ph * source.width / source.height
+        val at = android.graphics.RectF(w * 0.93f - pw, h * 0.1f, w * 0.93f, h * 0.1f + ph)
+        val r = h * 0.02f
+        canvas.drawRoundRect(at, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF16171A.toInt(); setShadowLayer(h * 0.05f, 0f, h * 0.02f, 0xB3000000.toInt()) })
+        canvas.drawRoundRect(at, r, r, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            shader = android.graphics.BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(Matrix().apply { setScale(pw / source.width, ph / source.height); postTranslate(at.left, at.top) })
+            }
+        })
+        val blur = blurred(picture)
+        return Art(picture, blur, null).also { kept.put(name(url, true), it) }
+    }
+
     /** The largest copy JustWatch has (1920 wide); small boxes keep the 1440 one. */
     private fun sharp(c: Context, url: String) = if (Device.lite(c)) url else url.replace("/s1440", "/s1920")
 

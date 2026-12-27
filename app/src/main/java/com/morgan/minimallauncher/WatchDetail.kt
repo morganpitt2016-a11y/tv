@@ -37,7 +37,11 @@ import java.util.Date
 
 // Part of the Watch screen (WatchActivity), kept in its own file to keep each piece small.
 
-internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
+/**
+ * A film's or show's own page, Apple TV style: its picture filling the screen, the real logo, the story and the buttons at
+ * the bottom left, then the cast's faces and more like it. [back]: returning to it from a film you opened on it.
+ */
+internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?, back: Boolean = false) {
     // Subtitles on for this title: their speech engine loads while you read about it, once the page has settled.
     handler.postDelayed({ if (!isDestroyed && detail != null) PlayerActivity.warmSubtitles(this, t.name) }, 1_200)
     // A Dodgy Box title not loaded yet (e.g. from "More Like This"): fetch its details first.
@@ -45,119 +49,145 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?) {
     // The film's genres, for the lights' pace when it plays.
     if (t.genres.isNotEmpty()) Prefs.setString(this, ResumeStore.keyOf("genres", t.name), t.genres.joinToString(","))
     val c = this
-    if (Xtream.isSetUp(this) && t.type == "SHOW") Xtream.prefetchSeries(applicationContext, t.name, t.year)   // so the episode list is ready when you press Watch
-    if (detail == null) detailReturn = from
+    val show = t.type == "SHOW"
+    if (Xtream.isSetUp(this) && show) Xtream.prefetchSeries(applicationContext, t.name, t.year)   // so the episode list is ready when you press Watch
+    val before = detailFilm
+    if (detail == null) { detailReturn = from; detailTrail.clear() } else if (!back && before != null) detailTrail.add(before)
     detail?.let { root.removeView(it) }
-    val page = FrameLayout(c).apply { isClickable = true; alpha = 0f }
-    page.addView(View(c).apply {
-        background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF7000000.toInt(), 0xD9000000.toInt(), 0x66000000, 0x1A000000))
-    }, FrameLayout.LayoutParams(-1, -1))
-    page.addView(View(c).apply {
-        background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xFF000000.toInt(), 0xB3000000.toInt(), 0x00000000))
-    }, FrameLayout.LayoutParams(-1, dp(c, 300f), Gravity.BOTTOM))
-    detail = page
-    root.addView(page, FrameLayout.LayoutParams(-1, -1))
-    page.animate().alpha(1f).setDuration(280).start()
-    heroUrl = null
-    setHeroImage(t.backdrop ?: t.poster, fallback = t.poster)
-    // The browse screen fades away underneath, so nothing shows through.
-    layoutPage(240)
+    stopTrailer()
+    detailFilm = t
+    detailLow = false
+    detailRows.clear()
 
-    // One column that glides down to "More Like This".
-    val col = LinearLayout(c).apply {
-        orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
-        setPadding(0, dp(c, 46f), 0, dp(c, 60f))
-    }
+    val page = FrameLayout(c).apply { isClickable = true; alpha = 0f; clipChildren = false }
+    val head = FilmHead(c, root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels)
+    val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(0, 0, 0, dp(c, 60f)) }
+    col.addView(head.view, LinearLayout.LayoutParams(-1, -2))
     val sv = RowScroll(c).apply {
         isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
         clipChildren = false; clipToPadding = false
         addView(col)
     }
-    detailScroll = sv
     page.addView(sv, FrameLayout.LayoutParams(-1, -1))
-    fun inset(v: View, top: Float, w: Int = -2) = col.addView(v, LinearLayout.LayoutParams(w, -2).apply {
-        marginStart = dp(c, SIDE); marginEnd = dp(c, 40f); topMargin = dp(c, top)
-    })
+    detail = page
+    detailScroll = sv
+    root.addView(page, FrameLayout.LayoutParams(-1, -1))
+    page.animate().alpha(1f).setDuration(280).start()
+    heroUrl = null
 
-    val main = t.bestOffer ?: t.offers.firstOrNull()
-    inset(GlassUi.text(c, listOfNotNull(main?.provider?.displayName?.uppercase(), if (t.type == "SHOW") "SERIES" else "FILM").joinToString("  ·  "),
-        10.5f, R.font.inter_semibold, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.12f }, 0f)
     // The year is on the line below: "Union County (2026)" doesn't need it twice.
-    val heading = if (t.year > 0) t.name.replace(Regex("\\s*[(\\[](19|20)\\d\\d[)\\]]\\s*$"), "").ifBlank { t.name } else t.name
-    inset(GlassUi.text(c, heading, 38f, R.font.inter_semibold).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, 4f, dp(c, 620f))
-    val meta = GlassUi.text(c, metaLine(t, null), 12.5f, R.font.inter_medium, 0xCCFFFFFF.toInt())
-    inset(meta, 8f)
-    inset(GlassUi.text(c, t.description, 13.5f, R.font.inter_regular, 0xE6FFFFFF.toInt()).apply {
-        maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.25f)
-    }, 12f, dp(c, 540f))
-    val people = GlassUi.text(c, "", 11.5f, R.font.inter_medium, 0x99FFFFFF.toInt()).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
-    inset(people, 8f, dp(c, 540f))
+    head.title(if (t.year > 0) t.name.replace(Regex("\\s*[(\\[](19|20)\\d\\d[)\\]]\\s*$"), "").ifBlank { t.name } else t.name)
+    head.story(t.description)
+    val main = t.bestOffer ?: t.offers.firstOrNull()
+    var known: WatchCatalog.Detail? = null
+    fun facts() {
+        val line = android.text.SpannableStringBuilder(main?.provider?.takeIf { it.installed != null }?.displayName?.plus("  ·  ").orEmpty()).append(metaLine(t, known))
+        head.facts.text = AvBadges.withBadges(this, line, t.name)
+    }
+    facts()
+    // Its real logo comes with its picture; if that's slow, its name shows meanwhile.
+    var dressed = false
+    showFilmPicture(t) { logo -> dressed = true; if (detail === page) head.logo(logo) }
+    handler.postDelayed({ if (!dressed && detail === page) head.logo(null) }, 1_500)
+    // The browse screen fades away underneath, so nothing shows through.
+    layoutPage(240)
 
-    // Buttons: one Play (through Dodgy Box), and every other way to watch behind "More Ways to Watch".
-    val buttons = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
-    val dodgy = Xtream.isSetUp(c) && !Xtream.isExpired(c)
-    val play = pillButton(if (plays(t)) "▶  Play" else "Ways to Watch", primary = true) { playTitle(t) }
-    buttons.addView(play, LinearLayout.LayoutParams(-2, dp(c, 40f)).apply { marginEnd = dp(c, 10f) })
-    if (dodgy || (main != null && main.provider.installed != null)) {
-        buttons.addView(pillButton("More Ways to Watch") { moreWays(t) }, LinearLayout.LayoutParams(-2, dp(c, 40f)).apply { marginEnd = dp(c, 10f) })
+    // Play (through Dodgy Box, or the app that has it), the trailer, every other way to watch, My List.
+    fun started() = !show && ResumeStore.all(this).any { it.kind == "film" && it.posSec > 30 && ResumeStore.keyOf("film", it.title) == ResumeStore.keyOf("film", t.name) }
+    fun playLabel() = when {
+        !plays(t) -> "Ways to Watch"
+        show && Xtream.isSetUp(this) && !Xtream.isExpired(this) -> "Episodes"
+        started() -> "Resume"
+        else -> "Play"
     }
-    val trailerButton = pillButton("Trailer") {}
-    trailerButton.visibility = View.GONE
-    buttons.addView(trailerButton, LinearLayout.LayoutParams(-2, dp(c, 40f)).apply { marginEnd = dp(c, 10f) })
-    val listButton = pillButton(if (WatchCatalog.inMyList(c, t)) "✓  In My List" else "+  My List") {}
-    listButton.setOnClickListener {
-        val added = WatchCatalog.toggleMyList(c, t)
-        (listButton as TextView).text = if (added) "✓  In My List" else "+  My List"
+    val play = head.pill(playLabel(), R.drawable.ic_lucide_play, main = true) { playTitle(t) }
+    val trailer = head.pill("Trailer") {}
+    trailer.view.visibility = View.GONE
+    if (plays(t)) head.pill("Ways to Watch") { moreWays(t) }
+    lateinit var list: ImageView
+    list = head.round(R.drawable.ic_lucide_plus, "Add to My List") {
+        val on = WatchCatalog.toggleMyList(c, t)
+        list.inList(on)
+        GlassUi.toast(this, if (on) "Added to My List" else "Removed from My List")
     }
-    buttons.addView(listButton, LinearLayout.LayoutParams(-2, dp(c, 40f)))
+    list.inList(WatchCatalog.inMyList(c, t))
     if (Xtream.isSetUp(c)) {
         val app = applicationContext
         Bg.run {
             val there = DodgyAlerts.available(app, t.name, t.year, t.type)
             runOnUiThread {
-                if (there || isDestroyed || detail == null) return@runOnUiThread
-                val remind = pillButton(if (DodgyAlerts.has(c, t)) "🔔  Reminder Set" else "🔔  Remind Me") {}
-                remind.setOnClickListener {
-                    val on = DodgyAlerts.toggle(c, t)
-                    (remind as TextView).text = if (on) "🔔  Reminder Set" else "🔔  Remind Me"
+                if (there || isDestroyed || detail !== page) return@runOnUiThread
+                lateinit var remind: FilmHead.Pill
+                remind = head.pill(if (DodgyAlerts.has(c, t)) "Reminder Set" else "Remind Me", R.drawable.ic_lucide_clock) {
+                    remind.label = if (DodgyAlerts.toggle(c, t)) "Reminder Set" else "Remind Me"
                 }
-                buttons.addView(remind, LinearLayout.LayoutParams(-2, dp(c, 40f)).apply { marginStart = dp(c, 10f) })
             }
         }
     }
-    inset(buttons, 20f)
+    detailPlay = play.view
+    detailFresh = { if (detail === page) { play.label = playLabel(); list.inList(WatchCatalog.inMyList(c, t)) } }
 
-    // More Like This (filled in when the details arrive).
-    val more = row("more", "More Like This", height = 196f)
-    more.view.visibility = View.GONE
-    col.addView(more.view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 18f) })
-    detailMore = more.view
+    // The cast, then more like it (each appears when it's known).
+    fun addRow(key: String, title: String, height: Float, adapter: RecyclerView.Adapter<*>, first: Boolean) {
+        if (detail !== page) return
+        val (box, line) = tileRow(c, key, title, height)
+        line.adapter = adapter
+        col.addView(box, if (first) 1 else col.childCount, LinearLayout.LayoutParams(-1, -2))
+        detailRows.add(if (first) 0 else detailRows.size, WatchActivity.Row(box, line))
+        box.alpha = 0f; box.animate().alpha(1f).setDuration(300).start()
+    }
+    fun cast(people: List<WatchCatalog.Person>) {
+        if (people.isNotEmpty()) addRow("cast", "Cast & Crew", CAST_ROW, CastAdapter(people) { openPerson(it) }, first = true)
+    }
+    fun alike(l: List<WatchCatalog.Title>) {
+        if (l.isNotEmpty()) addRow("more", "More Like This", TILE_ROW, CardAdapter(l, { p -> filmTile(p) }) { h, x -> bindFilm(h as TileHolder, x) }, first = false)
+    }
 
-    play.requestFocus()
-    meta.text = AvBadges.withBadges(this, metaLine(t, null), t.name)
+    play.view.requestFocus()
     // 4K / Dolby / 5.1 from the server, if we don't know them yet.
-    var detailNow: WatchCatalog.Detail? = null
-    AvBadges.fetch(this, t.name, t.year, t.type == "SHOW") { if (detail === page) meta.text = AvBadges.withBadges(this, metaLine(t, detailNow), t.name) }
+    AvBadges.fetch(this, t.name, t.year, show) { if (detail === page) facts() }
+    fun trailerFor(d: WatchCatalog.Detail, of: WatchCatalog.Title) = WatchCatalog.trailer(this, of, d) { id ->
+        if (id == null || detail !== page) return@trailer
+        trailer.view.visibility = View.VISIBLE
+        trailer.view.setOnClickListener { WatchCatalog.playTrailer(this, id) }
+    }
     val pick = LibraryPick.of(t.id)
-    val load: ((WatchCatalog.Detail?) -> Unit) -> Unit = if (pick != null) { cb -> cb(pick.detail) } else { cb -> WatchCatalog.detail(this, t, cb) }
-    load { d ->
-        detailNow = d
-        if (detail !== page || d == null) return@load
-        meta.text = AvBadges.withBadges(this, metaLine(t, d), t.name)
-        people.text = listOfNotNull(
-            d.cast.takeIf { it.isNotEmpty() }?.let { "Starring " + it.joinToString(", ") },
-            d.directors.takeIf { it.isNotEmpty() }?.let { "Directed by " + it.joinToString(", ") },
-        ).joinToString("\n")      // each on its own line (joined with a dot, a wrap left a stray "·" at a line start)
-        WatchCatalog.trailer(this, t, d) { id ->
-            if (id == null || detail !== page) return@trailer
-            trailerButton.visibility = View.VISIBLE
-            trailerButton.setOnClickListener { WatchCatalog.playTrailer(this, id) }
-        }
-        if (d.similar.isNotEmpty()) {
-            more.list.adapter = CardAdapter(d.similar, { p -> posterCard(p) }) { h, s -> bindTitle(h, s) }
-            more.view.visibility = View.VISIBLE
+    if (pick == null) WatchCatalog.detail(this, t) { d ->
+        if (detail !== page || d == null) return@detail
+        known = d; facts()
+        trailerFor(d, t)
+        cast(d.people)
+        alike(d.similar)
+    } else {
+        // From the Dodgy Box library: its own details, with the official picture, logo and cast photos when the guide knows it.
+        val d = pick.detail
+        if (d != null) {
+            known = d; facts()
+            alike(d.similar)
+            val names = d.cast.map { WatchCatalog.Person(it, "") } + d.directors.map { WatchCatalog.Person(it, "Director") }
+            resumeTitle(t.name, if (show) "episode" else "film") { m ->
+                if (detail !== page) return@resumeTitle
+                trailerFor(d, m ?: t)
+                if (m == null || t.year > 0 && m.year > 0 && Math.abs(m.year - t.year) > 1) return@resumeTitle cast(names)
+                showFilmPicture(t.copy(backdrop = m.backdrop ?: t.backdrop, imdbId = m.imdbId).also { detailFilm = it }) { logo -> if (detail === page && logo != null) head.logo(logo) }
+                if (t.description.isBlank()) head.story(m.description)
+                WatchCatalog.detail(this, m) { o -> if (detail === page) cast(o?.people?.ifEmpty { null } ?: names) }
+            }
         }
     }
+}
+
+/** The remote's arrows on a film's page: down to the first face or film on screen, back up to the button you'd press. True = dealt with. */
+internal fun WatchActivity.detailKey(event: KeyEvent): Boolean {
+    if (detail == null || popMenu != null || event.action != KeyEvent.ACTION_DOWN) return false
+    val step = when (event.keyCode) { KeyEvent.KEYCODE_DPAD_DOWN -> 1; KeyEvent.KEYCODE_DPAD_UP -> -1; else -> return false }
+    val f = currentFocus ?: return false
+    val at = detailRows.indexOfFirst { f.isIn(it.view) }
+    if (at < 0 && step < 0) return true                  // already at the top
+    val next = at + step
+    if (next < 0) { detailPlay?.requestFocus(); return true }
+    detailRows.getOrNull(next)?.let { r -> firstTile(r.list)?.requestFocus() }
+    return true
 }
 
 /**
@@ -326,21 +356,21 @@ internal fun WatchActivity.episodeList(t: WatchCatalog.Title, episodes: List<Xtr
         .putExtra(EpisodesActivity.EXTRA_NAME, t.name).putExtra(EpisodesActivity.EXTRA_IMAGE, t.backdrop ?: t.poster))
 }
 
-/** Inside the detail page: glide down to More Like This, or back up to the buttons. */
+/** Inside a film's page: glide down to the row you're on, or back up to the buttons. */
 internal fun WatchActivity.detailFocusMoved(v: View) {
     val sv = detailScroll ?: return
-    val more = detailMore ?: return
-    var p: Any? = v.parent
-    var inMore = false
-    while (p is View) { if (p === more) { inMore = true; break }; p = p.parent }
-    sv.smoothScrollTo(0, if (inMore) (more.top - dp(this, 24f)).coerceAtLeast(0) else 0)
+    val row = detailRows.firstOrNull { v.isIn(it.view) }
+    if ((row != null) != detailLow) { detailLow = row != null; layoutPage() }
+    sv.smoothScrollTo(0, if (row != null) (row.view.top - dp(this, ROWS_TOP)).coerceAtLeast(0) else 0)
 }
 
 internal fun WatchActivity.closeDetail() {
     val page = detail ?: return
     detail = null
     detailScroll = null
-    detailMore = null
+    detailFilm = null; detailPlay = null; detailFresh = null
+    detailArt = null; detailDusk = null; detailPlain = false; detailLow = false
+    detailRows.clear(); detailTrail.clear()
     page.animate().alpha(0f).setDuration(200).withEndAction { root.removeView(page) }.start()
     heroUrl = null
     restorePicture()

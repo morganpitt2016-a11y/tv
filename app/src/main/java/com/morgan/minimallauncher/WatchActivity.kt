@@ -248,8 +248,10 @@ class WatchActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    detail != null && pageFromHome -> finish()          // back where you came from
+                    detail != null && detailTrail.isNotEmpty() -> openDetail(detailTrail.removeAt(detailTrail.size - 1), null, back = true)
+                    detail != null && pageFromHome && collectionFrom == null -> finish()          // back where you came from
                     detail != null -> closeDetail()
+                    collectionFrom != null && pageFromHome && personFrom == null -> finish()
                     collectionFrom != null -> closeCollection()
                     rowOf(currentFocus ?: nav) != null -> topFocus()
                     else -> finish()
@@ -295,13 +297,13 @@ class WatchActivity : AppCompatActivity() {
 
     /** The home screen's big picture was opened: straight to that film's page, or carry on watching it. */
     /** The page that's open was opened from the home screen's big picture. */
-    private var pageFromHome = false
+    internal var pageFromHome = false
 
     private fun openAsked() {
         val what = opening ?: return
         opening = null
-        pageFromHome = what is WatchCatalog.Title
-        when (what) { is WatchCatalog.Title -> openDetail(what, null); is ResumeStore.Item -> openResume(what) }
+        pageFromHome = what is WatchCatalog.Title || what is WatchCatalog.Person
+        when (what) { is WatchCatalog.Title -> openDetail(what, null); is ResumeStore.Item -> openResume(what); is WatchCatalog.Person -> showPerson(what) }
     }
 
     internal var builtFor: String? = null
@@ -323,6 +325,7 @@ class WatchActivity : AppCompatActivity() {
         handler.postDelayed(rotateFeatured, FEATURE_MS)
         armSaver()
         Coach.resume(this, "watch") { coachTarget(it) }
+        detailFresh?.invoke()
         if (tab == "home" && rows.childCount > 0 && detail == null) { refreshPersonalRows(); refreshResumeRow() }
         else if (rows.childCount > 0 && detail == null) refreshResumeRow()
         // The player may still be saving where you got to: look again a moment later.
@@ -373,7 +376,7 @@ class WatchActivity : AppCompatActivity() {
                 return true
             }
         }
-        if (stageKey(event)) return true
+        if (stageKey(event) || detailKey(event)) return true
         // Up/Down between rows: land on the first card showing in the new row (like Apple TV), never a card half off screen.
         if (event.action == KeyEvent.ACTION_DOWN && rail == null && detail == null && (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN || event.keyCode == KeyEvent.KEYCODE_DPAD_UP)) {
             val f = currentFocus
@@ -477,6 +480,7 @@ class WatchActivity : AppCompatActivity() {
         if (focusContent && detail == null) { landing = true; nav.visibility = View.VISIBLE; pill.requestFocus() }
         setHeroCollapsed(false)
         stopTrailer()
+        pageFromHome = false
         tab = id
         showTabHero(id)
         collectionFrom = null
@@ -558,7 +562,21 @@ class WatchActivity : AppCompatActivity() {
     // ---------- Detail page ----------
 
     internal var detailScroll: ScrollView? = null
-    internal var detailMore: View? = null
+    /** The film whose page is open, and the ones you came through to get to it (Back goes through them again). */
+    internal var detailFilm: WatchCatalog.Title? = null
+    internal val detailTrail = ArrayList<WatchCatalog.Title>()
+    /** Its first button, and the rows under it (cast, more like it) in order. */
+    internal var detailPlay: View? = null
+    internal val detailRows = ArrayList<Row>()
+    internal var detailLow = false
+    internal var detailArt: HeroArt.Art? = null
+    internal var detailDusk: android.graphics.Bitmap? = null
+    /** Its picture wouldn't load: plain black behind the words. */
+    internal var detailPlain = false
+    /** Brings the page's buttons up to date (you've been watching, or changed My List). */
+    internal var detailFresh: (() -> Unit)? = null
+    /** An actor's page was opened from this film: Back returns to it. */
+    internal var personFrom: Pair<WatchCatalog.Title, List<WatchCatalog.Title>>? = null
 
     internal var lastEpisodes: List<Xtream.Episode> = emptyList()
 

@@ -13,26 +13,34 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.morgan.minimallauncher.GlassUi.dp
 
 /**
- * A show's page, laid out like Apple TV's: the show's artwork filling the screen, its name and story, one big
- * Play / Resume button, seasons as tabs, episodes as a row of picture cards, then cast and "You Might Also Like".
+ * A show's page, the same as a film's: its picture filling the screen, the real logo, the story and one Play / Resume
+ * button at the bottom left, then seasons as tabs, episodes as a row of pictures, the cast and more like it.
  * Hold OK on an episode to download it.
  */
 class EpisodesActivity : Activity() {
 
     private lateinit var seasonList: LinearLayout
     private lateinit var list: RecyclerView
-    private lateinit var heading: TextView
-    private lateinit var playBtn: TextView
-    private lateinit var listBtn: TextView
-    private lateinit var about: TextView
+    private lateinit var head: FilmHead
+    private lateinit var playBtn: FilmHead.Pill
+    private lateinit var listBtn: ImageView
     private lateinit var extras: LinearLayout
-    private lateinit var scroll: android.widget.ScrollView
+    private lateinit var scroll: ScrollView
+    private lateinit var picture: ImageView
+    /** Its dark soft copy, over the picture once you're down in the episodes. */
+    private lateinit var deep: ImageView
+    /** The parts under the buttons, in order: seasons with their episodes, cast, more like it. */
+    private lateinit var episodesBox: LinearLayout
+    private val rows = ArrayList<Pair<View, RecyclerView>>()
+    private var low = false
+    private var dressed = false
     private var name = ""
     private var image: String? = null
     private var title: WatchCatalog.Title? = null
@@ -42,7 +50,7 @@ class EpisodesActivity : Activity() {
     private var epsText = "Loading episodes…"
     private var facts = ""
     // With the picture and sound badges (HD / 4K, Dolby, 5.1) like the Watch pages, once they're known.
-    private fun setHeading() { heading.text = AvBadges.withBadges(this, listOf(epsText, facts).filter { it.isNotBlank() }.joinToString("  ·  "), name) }
+    private fun setHeading() { head.facts.text = AvBadges.withBadges(this, listOf(epsText, facts).filter { it.isNotBlank() }.joinToString("  ·  "), name) }
     private val seasonViews = LinkedHashMap<Int, TextView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,91 +60,107 @@ class EpisodesActivity : Activity() {
         val c = this
         // Subtitles on for this show: their engine loads while you pick an episode (once this page has drawn).
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (!isDestroyed) PlayerActivity.warmSubtitles(this, name) }, 1_200)
-        val root = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()) }
-        // The show's artwork, full screen, fading into black at the bottom and left.
-        val backdrop = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0.9f }
-        image?.let { ImageLoader.load(backdrop, it, ImageLoader.CARD) }
-        root.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
-        root.addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xF2000000.toInt(), 0x99000000.toInt(), 0x1A000000)) }, FrameLayout.LayoutParams(-1, -1))
-        root.addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xFF000000.toInt(), 0xE6000000.toInt(), 0x00000000)) },
-            FrameLayout.LayoutParams(-1, dp(c, 380f), Gravity.BOTTOM))
+        val root = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()); clipChildren = false }
+        picture = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
+        deep = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; alpha = 0f }
+        root.addView(picture, FrameLayout.LayoutParams(-1, -1))
+        root.addView(deep, FrameLayout.LayoutParams(-1, -1))
 
-        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(0, dp(c, 120f), 0, dp(c, 60f)) }
-        scroll = android.widget.ScrollView(c).apply { isVerticalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(col) }
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(0, 0, 0, dp(c, 60f)) }
+        scroll = object : ScrollView(c) {
+            override fun computeScrollDeltaToGetChildRectOnScreen(rect: android.graphics.Rect?) = 0      // it glides a whole row at a time instead
+        }.apply { isVerticalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; addView(col) }
         root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
-        fun inset(v: View, top: Float = 0f, w: Int = -2) = col.addView(v, LinearLayout.LayoutParams(w, -2).apply { marginStart = dp(c, 56f); topMargin = dp(c, top) })
-
-        inset(GlassUi.text(c, name, 40f, R.font.inter_semibold).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setShadowLayer(12f, 0f, 2f, 0x99000000.toInt()) },
-            w = dp(c, 640f))
-        heading = GlassUi.text(c, "Loading episodes…", 13.5f, R.font.inter_medium, 0xCCFFFFFF.toInt())
-        inset(heading, 6f)
-        about = GlassUi.text(c, "", 14f, R.font.inter_regular, 0xD9FFFFFF.toInt()).apply { maxLines = 3; setLineSpacing(0f, 1.2f); visibility = View.GONE }
-        inset(about, 10f, dp(c, 560f))
-
+        head = FilmHead(c, resources.displayMetrics.heightPixels)
+        col.addView(head.view, LinearLayout.LayoutParams(-1, -2))
+        head.title(name); head.story("")
+        setHeading()
         // Play / Resume, then My List.
-        val buttons = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false }
-        playBtn = bigButton("▶  Play", primary = true) { playFromButton() }
-        buttons.addView(playBtn, LinearLayout.LayoutParams(-2, dp(c, 48f)))
-        listBtn = bigButton("+  My List", primary = false) { toggleList() }
+        playBtn = head.pill("Play", R.drawable.ic_lucide_play, main = true) { playFromButton() }
+        listBtn = head.round(R.drawable.ic_lucide_plus, "Add to My List") { toggleList() }
         listBtn.visibility = View.GONE
-        buttons.addView(listBtn, LinearLayout.LayoutParams(-2, dp(c, 48f)).apply { marginStart = dp(c, 14f) })
-        inset(buttons, 20f)
 
-        // Seasons as tabs along a line.
+        // Seasons as tabs along a line, and the episodes under them.
+        episodesBox = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         seasonList = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
-        col.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false
-            setPadding(dp(c, 48f), 0, dp(c, 48f), 0); addView(seasonList) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 30f) })
-
-        // Episodes: a row of picture cards.
+        episodesBox.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false
+            setPadding(dp(c, SIDE - 12f), 0, dp(c, SIDE), 0); addView(seasonList) }, LinearLayout.LayoutParams(-1, dp(c, 28f)).apply { topMargin = dp(c, 4f) })
         list = RecyclerView(c).apply {
             layoutManager = LinearLayoutManager(c, LinearLayoutManager.HORIZONTAL, false)
             adapter = this@EpisodesActivity.adapter
             clipChildren = false; clipToPadding = false
-            setPadding(dp(c, 56f), dp(c, 12f), dp(c, 56f), dp(c, 12f))
+            setPadding(dp(c, SIDE), dp(c, 12f), dp(c, SIDE), dp(c, 8f))
             itemAnimator = null
             overScrollMode = View.OVER_SCROLL_NEVER
         }
-        col.addView(list, LinearLayout.LayoutParams(-1, dp(c, 268f)))
+        episodesBox.addView(list, LinearLayout.LayoutParams(-1, dp(c, 216f)))
+        col.addView(episodesBox, LinearLayout.LayoutParams(-1, -2))
         extras = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false }
         col.addView(extras, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
-        playBtn.requestFocus()
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, new -> if (new != null) moved(new) }
+        playBtn.view.requestFocus()
 
         val app = applicationContext
         Bg.run {
             val eps = try { Xtream.seriesEpisodes(app, name, 0)?.second } catch (e: Exception) { null }.orEmpty()
             runOnUiThread { if (!isDestroyed) show(eps) }
         }
-        // The show's story, cast and similar shows (from the film and TV guide).
-        WatchCatalog.titles(this, search = name, first = 1, types = listOf("SHOW")) { l ->
-            val t = l?.firstOrNull() ?: return@titles
-            if (isDestroyed) return@titles
+        // The show's story, cast and similar shows (from the film and TV guide). Its picture as soon as it's known.
+        val late = android.os.Handler(android.os.Looper.getMainLooper())
+        late.postDelayed({ if (!dressed && !isDestroyed) head.logo(null) }, 1_800)
+        fun about(t: WatchCatalog.Title) {
             title = t
-            if (t.description.isNotBlank()) { about.text = t.description; about.visibility = View.VISIBLE }
-            if (image == null) (t.backdrop ?: t.poster)?.let { ImageLoader.load(backdrop, it, ImageLoader.CARD) }
+            head.story(t.description)
             listBtn.visibility = View.VISIBLE
-            listBtn.text = if (WatchCatalog.inMyList(this, t)) "✓  In My List" else "+  My List"
+            listBtn.inList(WatchCatalog.inMyList(this, t))
+            dress(t.backdrop ?: image, t.imdbId, t.poster)
             WatchCatalog.detail(this, t) { d -> if (d != null && !isDestroyed) showExtras(d, t) }
+        }
+        findResumeTitle(this, name, "episode") { exact ->
+            if (isDestroyed) return@findResumeTitle
+            if (exact != null) { about(exact); return@findResumeTitle }
+            WatchCatalog.titles(this, search = name, first = 1, types = listOf("SHOW")) { l ->
+                if (isDestroyed || title != null) return@titles
+                l?.firstOrNull()?.let { about(it) } ?: dress(image, null, image)
+            }
         }
     }
 
-    private fun bigButton(label: String, primary: Boolean, click: () -> Unit) = GlassUi.text(this, label, 16f, R.font.inter_semibold).apply {
-        val c = this@EpisodesActivity
-        gravity = Gravity.CENTER; setPadding(dp(c, 26f), 0, dp(c, 26f), 0)
-        isFocusable = true; isClickable = true
-        fun paint(f: Boolean) {
-            background = GradientDrawable().apply { cornerRadius = dp(c, 12f).toFloat(); setColor(if (f) 0xFFFFFFFF.toInt() else if (primary) 0xE6FFFFFF.toInt() else 0x40FFFFFF) }
-            setTextColor(if (f || primary) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+    /** The show's picture (shaded for the words), its soft dark copy and its logo, made off the main thread. */
+    private fun dress(back: String?, imdb: String?, poster: String?) {
+        val app = applicationContext
+        Bg.run {
+            val url = back ?: HeroArt.artUrl(imdb)
+            val art = try { url?.let { HeroArt.make(app, it, imdb, watch = true) } ?: poster?.let { HeroArt.fromPoster(app, it) } } catch (e: Throwable) { null }
+            val soft = art?.let { dusk(it.blur) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                dressed = true
+                head.logo(art?.logo)
+                if (art == null) return@runOnUiThread
+                picture.setImageBitmap(art.picture)
+                deep.setImageBitmap(soft)
+                picture.animate().alpha(1f).setDuration(420).start()
+                deep.animate().alpha(if (low) 1f else 0f).setDuration(420).start()
+            }
         }
-        paint(false)
-        setOnFocusChangeListener { v, has -> paint(has); Motion.spring(v, if (has) 1.06f else 1f); if (has) scroll.smoothScrollTo(0, 0) }
-        setOnClickListener { click() }
+    }
+
+    /** The highlight moved: glide to the row it's in (the picture softens behind it), or back up to the buttons. */
+    private fun moved(v: View) {
+        if (!::episodesBox.isInitialized) return
+        val row = if (v.isIn(episodesBox)) episodesBox else rows.firstOrNull { v.isIn(it.first) }?.first
+        if ((row != null) != low) { low = row != null; deep.animate().alpha(if (low) 1f else 0f).setDuration(380).setInterpolator(Motion.focusEase).start() }
+        val top = when { row == null -> 0; row === episodesBox -> row.top; else -> extras.top + row.top }
+        scroll.smoothScrollTo(0, if (row == null) 0 else (top - dp(this, ROWS_TOP)).coerceAtLeast(0))
     }
 
     private fun toggleList() {
         val t = title ?: return
         val now = WatchCatalog.toggleMyList(this, t)
-        listBtn.text = if (now) "✓  In My List" else "+  My List"
+        listBtn.inList(now)
+        GlassUi.toast(this, if (now) "Added to My List" else "Removed from My List")
     }
 
     /** The episode Play would start: where you got to, else the first. */
@@ -155,11 +179,10 @@ class EpisodesActivity : Activity() {
         val e = nextUp() ?: return
         val at = WatchHistory.seconds(applicationContext, Xtream.episodeUrl(applicationContext, e))
         val total = e.minutes * 60
-        playBtn.text = when {
-            at > 30 && total > 0 -> "▶  Resume S${e.season} E${e.number}  ·  ${((total - at) / 60).coerceAtLeast(1)} min left"
-            at > 30 -> "▶  Resume S${e.season} E${e.number}"
-            e == all.firstOrNull() -> "▶  Play S${e.season} E${e.number}"
-            else -> "▶  Play S${e.season} E${e.number}"
+        playBtn.label = when {
+            at > 30 && total > 0 -> "Resume S${e.season} E${e.number}  ·  ${((total - at) / 60).coerceAtLeast(1)} min left"
+            at > 30 -> "Resume S${e.season} E${e.number}"
+            else -> "Play S${e.season} E${e.number}"
         }
     }
 
@@ -173,67 +196,47 @@ class EpisodesActivity : Activity() {
 
     private fun showExtras(d: WatchCatalog.Detail, t: WatchCatalog.Title) {
         val c = this
-        extras.removeAllViews()
-        fun header(s: String) = extras.addView(GlassUi.text(c, s, 15f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 56f); topMargin = dp(c, 22f) })
+        extras.removeAllViews(); rows.clear()
         val facts = listOfNotNull(t.year.takeIf { it > 0 }?.toString(), d.age.ifBlank { null }, t.genres.take(3).joinToString(", ").ifBlank { null },
             t.imdb?.let { "IMDb %.1f".format(it) }).joinToString("  ·  ")
         this.facts = facts; setHeading()
         AvBadges.fetch(this, name, t.year, true) { setHeading() }
-        if (d.cast.isNotEmpty() || d.directors.isNotEmpty()) {
-            header("Cast & Crew")
-            val row = LinearLayout(c).apply { setPadding(dp(c, 56f), dp(c, 10f), dp(c, 56f), dp(c, 6f)); clipChildren = false; clipToPadding = false }
-            for ((who, role) in d.cast.map { it to "Actor" } + d.directors.map { it to "Director" }) {
-                val chip = LinearLayout(c).apply {
-                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isFocusable = true; isClickable = true
-                    setOnFocusChangeListener { v, has -> Motion.focus(v, has, 1.08f) }
-                    setOnClickListener { startActivity(android.content.Intent(c, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_TAB, "search").putExtra(WatchActivity.EXTRA_QUERY, who)) }
-                }
-                val initials = who.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.take(1) }.uppercase()
-                chip.addView(GlassUi.text(c, initials, 22f, R.font.inter_semibold).apply {
-                    gravity = Gravity.CENTER; background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x33FFFFFF) }
-                }, LinearLayout.LayoutParams(dp(c, 76f), dp(c, 76f)))
-                chip.addView(GlassUi.text(c, who, 12f, R.font.inter_semibold).apply { gravity = Gravity.CENTER; maxLines = 2 }, LinearLayout.LayoutParams(dp(c, 110f), -2).apply { topMargin = dp(c, 6f) })
-                chip.addView(GlassUi.text(c, role, 10.5f, R.font.inter_medium, 0x99FFFFFF.toInt()).apply { gravity = Gravity.CENTER })
-                row.addView(chip, LinearLayout.LayoutParams(dp(c, 110f), -2).apply { marginEnd = dp(c, 14f) })
-            }
-            extras.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) })
+        fun add(key: String, title: String, height: Float, a: RecyclerView.Adapter<*>) {
+            val (box, line) = tileRow(c, key, title, height)
+            line.adapter = a
+            extras.addView(box, LinearLayout.LayoutParams(-1, -2))
+            rows.add(box to line)
         }
-        if (d.similar.isNotEmpty()) {
-            header("You Might Also Like")
-            val row = LinearLayout(c).apply { setPadding(dp(c, 56f), dp(c, 10f), dp(c, 56f), dp(c, 6f)); clipChildren = false; clipToPadding = false }
-            for (s in d.similar.take(14)) {
-                val card = FrameLayout(c).apply {
-                    background = GradientDrawable().apply { cornerRadius = dp(c, 10f).toFloat(); setColor(0xFF1C1C20.toInt()) }
-                    clipToOutline = true
-                    outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(c, 10f).toFloat()) } }
-                    isFocusable = true; isClickable = true
-                    contentDescription = s.name
-                    setOnFocusChangeListener { v, has -> Motion.focus(v, has, 1.1f) }
-                    setOnClickListener { startActivity(android.content.Intent(c, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_TAB, "search").putExtra(WatchActivity.EXTRA_QUERY, s.name)) }
-                }
-                card.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP; s.poster?.let { ImageLoader.load(this, it) } }, FrameLayout.LayoutParams(-1, -1))
-                row.addView(card, LinearLayout.LayoutParams(dp(c, 104f), dp(c, 156f)).apply { marginEnd = dp(c, 14f) })
-            }
-            extras.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(row) })
-        }
+        fun watch(put: android.content.Intent.() -> Unit) = startActivity(android.content.Intent(c, WatchActivity::class.java).apply(put))
+        if (d.people.isNotEmpty()) add("cast", "Cast & Crew", CAST_ROW, CastAdapter(d.people) { p ->
+            if (!Kids.isOn(c)) { WatchActivity.opening = p; watch { } } })
+        if (d.similar.isNotEmpty()) add("more", "More Like This", TILE_ROW, WatchActivity.CardAdapter(d.similar, { p -> newTile(p) }) { h, s ->
+            h as TileHolder
+            h.label.text = s.name
+            h.about.text = listOfNotNull(s.year.takeIf { it > 0 }?.toString(), s.imdb?.let { "IMDb %.1f".format(it) }, s.genres.firstOrNull()).joinToString(" · ")
+            h.root.contentDescription = s.name
+            TileArt.load(h.tile, Film(s))
+            tileFocus(h) { }
+            h.root.setOnClickListener { WatchActivity.opening = s; watch { } }
+        })
     }
 
     private fun show(eps: List<Xtream.Episode>) {
         all = eps.sortedWith(compareBy({ it.season }, { it.number }))
-        if (all.isEmpty()) { epsText = "No episodes found on Dodgy Box"; setHeading(); playBtn.text = "Not on Dodgy Box"; return }
+        if (all.isEmpty()) { epsText = "No episodes found on Dodgy Box"; setHeading(); playBtn.label = "Not on Dodgy Box"; return }
         val seasons = all.map { it.season }.distinct()
-        epsText = if (seasons.size == 1) "${all.size} episodes" else "${seasons.size} seasons  ·  ${all.size} episodes"
+        epsText = if (seasons.size == 1) "${all.size} Episodes" else "${seasons.size} Seasons  ·  ${all.size} Episodes"
         setHeading()
         val last = WatchHistory.last(applicationContext, name)
         for (s in seasons) {
-            val v = GlassUi.text(this, "Season $s", 16f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply {
+            val v = GlassUi.text(this, "Season $s", 13f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(context, 16f), dp(context, 8f), dp(context, 16f), dp(context, 8f))
+                setPadding(dp(context, 12f), 0, dp(context, 12f), 0)
                 isFocusable = true; isClickable = true
                 setOnClickListener { selectSeason(s); list.getChildAt(0)?.requestFocus() }
                 setOnFocusChangeListener { v, has ->
                     Motion.spring(v, if (has) 1.08f else 1f)
-                    v.background = if (has) GradientDrawable().apply { cornerRadius = dp(context, 18f).toFloat(); setColor(0xFFFFFFFF.toInt()) } else null
+                    v.background = if (has) GradientDrawable().apply { cornerRadius = dp(context, 13f).toFloat(); setColor(0xF7FFFFFF.toInt()) } else null
                     // Rest on a tab to switch season (passing over them doesn't flick through every season).
                     if (has) v.postDelayed({ if (v.isFocused) selectSeason(s) }, 300)
                     else (v as TextView).setTextColor(if (season == s) 0xFFFFFFFF.toInt() else 0x99FFFFFF.toInt())
@@ -241,7 +244,7 @@ class EpisodesActivity : Activity() {
                 }
             }
             seasonViews[s] = v
-            seasonList.addView(v, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(this@EpisodesActivity, 8f) })
+            seasonList.addView(v, LinearLayout.LayoutParams(-2, dp(this@EpisodesActivity, 26f)).apply { marginEnd = dp(this@EpisodesActivity, 4f) })
         }
         val start = last?.season?.takeIf { it in seasons } ?: seasons.first()
         selectSeason(start)
@@ -258,17 +261,28 @@ class EpisodesActivity : Activity() {
             val onSeason = f != null && seasonViews.values.any { it === f }
             when (event.keyCode) {
                 // Up from the episodes: the season you're in (not whichever season tab sits above, which would switch season).
-                KeyEvent.KEYCODE_DPAD_UP -> if (inList && seasonViews.isNotEmpty()) { seasonViews[season]?.requestFocus(); return true }
-                // Down from the seasons: the first episode showing.
-                // Down from the buttons above (Resume / My List): the season you're in. Left to Android, a wide Resume
-                // button landed on whichever tab sat under its middle, and resting there switched season.
-                KeyEvent.KEYCODE_DPAD_DOWN -> if (!inList && !onSeason && f != null && seasonViews.isNotEmpty() &&
-                    android.view.FocusFinder.getInstance().findNextFocus(window.decorView as ViewGroup, f, View.FOCUS_DOWN).let { n -> seasonViews.values.any { it === n } }) {
-                    seasonViews[season]?.let { it.requestFocus(); return true }
-                } else if (onSeason) {
-                    val lm = list.layoutManager as? LinearLayoutManager
-                    val pos = lm?.findFirstCompletelyVisibleItemPosition()?.takeIf { it >= 0 } ?: lm?.findFirstVisibleItemPosition() ?: 0
-                    (lm?.findViewByPosition(pos) ?: list.getChildAt(0))?.let { it.requestFocus(); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> when {
+                    inList && seasonViews.isNotEmpty() -> { seasonViews[season]?.requestFocus(); return true }
+                    onSeason || inList -> { playBtn.view.requestFocus(); return true }
+                    f != null -> {
+                        val at = rows.indexOfFirst { f.isIn(it.first) }
+                        if (at > 0) firstTile(rows[at - 1].second)?.requestFocus()
+                        else if (at == 0 && all.isNotEmpty()) firstTile(list)?.requestFocus()
+                        else if (at == 0) playBtn.view.requestFocus()
+                        return true
+                    }
+                }
+                // Down from the buttons: the season you're in (resting on another tab switches season). From the seasons:
+                // the first episode showing. From the episodes: the cast, then more like it.
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (f != null) {
+                    val at = rows.indexOfFirst { f.isIn(it.first) }
+                    when {
+                        onSeason -> firstTile(list)?.requestFocus()
+                        inList || at >= 0 -> rows.getOrNull(at + 1)?.let { firstTile(it.second)?.requestFocus() }
+                        seasonViews.isNotEmpty() -> seasonViews[season]?.requestFocus()
+                        else -> rows.firstOrNull()?.let { firstTile(it.second)?.requestFocus() }
+                    }
+                    return true
                 }
                 // Left/Right along the episodes: always the next / previous episode, brought into view first. Left to
                 // Android, a card not laid out yet made focus jump up to a season tab - which switched season ("skipping").
@@ -316,7 +330,7 @@ class EpisodesActivity : Activity() {
             val card = LinearLayout(c).apply {
                 orientation = LinearLayout.VERTICAL
                 isFocusable = true; isClickable = true
-                layoutParams = RecyclerView.LayoutParams(dp(c, 270f), -1).apply { marginEnd = dp(c, 18f) }
+                layoutParams = RecyclerView.LayoutParams(dp(c, 204f), -1).apply { marginEnd = dp(c, 18f) }
             }
             val thumb = FrameLayout(c).apply {
                 background = GradientDrawable().apply { cornerRadius = dp(c, 12f).toFloat(); setColor(0xFF26262B.toInt()) }
@@ -327,12 +341,12 @@ class EpisodesActivity : Activity() {
             thumb.addView(img, FrameLayout.LayoutParams(-1, -1))
             val bar = View(c).apply { setBackgroundColor(0xE6FFFFFF.toInt()) }
             thumb.addView(bar, FrameLayout.LayoutParams(0, dp(c, 4f), Gravity.BOTTOM))
-            card.addView(thumb, LinearLayout.LayoutParams(-1, dp(c, 152f)))
+            card.addView(thumb, LinearLayout.LayoutParams(-1, dp(c, 115f)))
             card.setOnFocusChangeListener { _, has -> Motion.focus(thumb, has, 1.07f) }
             card.setTag(R.id.focus_ring_target, thumb)
-            val title = GlassUi.text(c, "", 14.5f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-            val meta = GlassUi.text(c, "", 11.5f, R.font.inter_medium, 0x99FFFFFF.toInt())
-            val plot = GlassUi.text(c, "", 12f, R.font.inter_regular, 0xB3FFFFFF.toInt()).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+            val title = GlassUi.text(c, "", 12.5f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+            val meta = GlassUi.text(c, "", 10.5f, R.font.inter_medium, 0x99FFFFFF.toInt())
+            val plot = GlassUi.text(c, "", 10.5f, R.font.inter_regular, 0xB3FFFFFF.toInt()).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
             card.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 10f) })
             card.addView(meta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 2f) })
             card.addView(plot, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 4f) })

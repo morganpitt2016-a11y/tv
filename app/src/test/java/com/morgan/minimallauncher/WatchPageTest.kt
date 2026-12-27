@@ -69,4 +69,22 @@ class WatchPageTest {
         assertEquals(WatchCatalog.plainName("Netflix"), WatchCatalog.plainName("Netflix Standard with Ads"))
         assertEquals("lionsgate+ amazon channel", WatchCatalog.plainName("Lionsgate+ Amazon Channel"))
     }
+
+    @Test fun castThenDirectorsAndNobodyTwice() {
+        fun p(n: String, part: String = "") = WatchCatalog.Person(n, part)
+        val l = WatchCatalog.castOf(listOf("DIRECTOR" to p("Michael Bay"), "ACTOR" to p("John Krasinski", "Jack Silva"), "ACTOR" to p("John Krasinski", "Himself"),
+            "WRITER" to p("Chuck Hogan"), "ACTOR" to p("")) + (1..30).map { "ACTOR" to p("Extra $it") })
+        assertEquals("John Krasinski", l.first().name)
+        assertEquals("Jack Silva", l.first().part)
+        assertEquals("Director", l.last().part)
+        assertEquals("Michael Bay", l.last().name)
+        assertEquals(l.size, l.map { it.name }.distinct().size)
+        assertTrue(l.size <= 16 && l.none { it.name.isBlank() })
+    }
+
+    @Test fun initialsAreFirstAndLastName() {
+        assertEquals("JD", TileArt.initialsOf("James Badge Dale"))
+        assertEquals("Z", TileArt.initialsOf("Zendaya"))
+        assertEquals("", TileArt.initialsOf(""))
+    }
 }
