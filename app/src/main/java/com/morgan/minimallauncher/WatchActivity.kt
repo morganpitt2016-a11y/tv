@@ -91,10 +91,10 @@ class WatchActivity : AppCompatActivity() {
     internal fun holdInMenu(m: ViewGroup) { (menuAt?.takeIf { it.isIn(m) } ?: m.getFocusables(View.FOCUS_DOWN).firstOrNull())?.requestFocus() }
     internal var providers: List<WatchCatalog.Provider> = emptyList()
     internal var installed: List<WatchCatalog.Provider> = emptyList()
-    /** The films taking turns in the big picture on Home, Films and Shows, and whose turn it is. */
-    internal val stageFilms = HashMap<String, List<WatchCatalog.Title>>()
+    /** What takes turns in the big picture on Home, Films, Shows, Live TV and Sport, and whose turn it is. */
+    internal val stageFilms = HashMap<String, List<Slide>>()
     internal val stageAt = HashMap<String, Int>()
-    internal val featured get() = stageFilms["home"].orEmpty()
+    internal val featured get() = stageFilms["home"].orEmpty().mapNotNull { it.film }
     /** A page was just opened: the highlight goes to Play (or the first card) as soon as there is one. */
     internal var landing = false
     internal fun forgetPages() { tabViews.clear(); stageFilms.clear(); stageAt.clear() }
@@ -240,7 +240,7 @@ class WatchActivity : AppCompatActivity() {
             if (new === pill || stage.has(new) || new.parent === searchBar) setHeroCollapsed(false)
             val row = rowOf(new) ?: return@addOnGlobalFocusChangeListener
             if (rows.indexOfChild(row) >= rows.childCount - 3) moreRowsFor[rows]?.invoke()
-            setHeroCollapsed(onStage && stage.film != null || firstContentRow() !== row)
+            setHeroCollapsed(onStage && stage.on || firstContentRow() !== row)
             val guideRow = row.getTag(R.id.blur_radius) == "guide"
             if (guideRow) (row.getTag(R.id.blur_anim) as? Runnable)?.run()
             scroll.smoothScrollTo(0, (row.top - if (guideRow) dp(this, 32f) else 0).coerceAtLeast(0))
@@ -334,7 +334,7 @@ class WatchActivity : AppCompatActivity() {
 
     internal fun coachTarget(name: String): View? = when {
         name == "nav" -> pill
-        name == "stage" -> stage.play.takeIf { onStage && stage.film != null } ?: pill
+        name == "stage" -> stage.play.takeIf { onStage && stage.on } ?: pill
         name == "rows" -> firstItem() ?: rows
         else -> null
     }
@@ -516,7 +516,7 @@ class WatchActivity : AppCompatActivity() {
     /** Where the highlight goes when a page opens: Play on the pages with a big picture, otherwise the first card. */
     private fun land() {
         if (detail != null) return
-        if (onStage) { if (stage.film != null) { landing = false; topFocus() } } else focusContentIfIdle()
+        if (onStage) { if (stage.on) { landing = false; topFocus() } } else focusContentIfIdle()
     }
 
     // ---------- Films / Shows ----------
@@ -557,7 +557,6 @@ class WatchActivity : AppCompatActivity() {
     internal val NOT_FILM = Regex("(?i)\\b(news|weather|live|football|darts|snooker|racing|rugby|cricket|golf|boxing|f1|grand prix|teleshopping|programmes resume|close)\\b")
     internal val SPORT = Regex("(?i)(\\bv\\b|\\bvs\\b|live:|premier league|champions league|football|darts|boxing|grand prix|rugby|snooker|cricket|golf)")
 
-    internal val matchDay = java.text.SimpleDateFormat("EEE d MMM  ·  h:mma", java.util.Locale.UK)
 
     // ---------- Detail page ----------
 

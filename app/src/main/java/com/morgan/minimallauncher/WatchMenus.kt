@@ -180,7 +180,6 @@ internal fun WatchActivity.openSidebar() {
         val here = s.id == (if (tab == "collection") collectionFrom else tab)
         val item = sideItem(s.label, here, leave {
             when {
-                s.id == "live" -> { pill.requestFocus(); openGuide() }
                 s.id == "search" -> askSearch()
                 s.id == tab -> topFocus()
                 else -> showTab(s.id, focusContent = true)

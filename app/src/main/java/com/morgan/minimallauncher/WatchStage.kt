@@ -15,10 +15,10 @@ import android.widget.TextView
 import com.morgan.minimallauncher.GlassUi.dp
 import java.util.concurrent.Executors
 
-// The Watch page's stage (Home, Films and Shows): one film filling the screen with its real logo, Play and three round
+// The Watch page's stage (Home, Films, Shows, Live TV and Sport): one film (or programme, or match) filling the screen with its real logo, Play and three round
 // buttons, and the rows waiting along the bottom. Going down into the rows slides them up over a soft dark copy of it.
 
-internal val STAGE_TABS = setOf("home", "films", "shows")
+internal val STAGE_TABS = setOf("home", "films", "shows", "live", "sport")
 internal val WatchActivity.onStage get() = tab in STAGE_TABS
 
 /** How many films take turns. */
@@ -29,11 +29,15 @@ internal fun stagePick(titles: List<WatchCatalog.Title>, disliked: (String) -> B
     titles.filter { it.backdrop != null && !disliked(it.name) }.distinctBy { it.id }.take(STAGE_COUNT)
 
 internal class Stage(val view: FrameLayout, val logo: ImageView, val name: TextView, val meta: TextView, val about: TextView,
-                     val play: LinearLayout, val playText: TextView, val add: ImageView, val info: ImageView, val next: ImageView, val dots: Dots, val words: View) {
-    var film: WatchCatalog.Title? = null
+                     val play: LinearLayout, val playText: TextView, val more: TextView, val add: ImageView, val info: ImageView, val next: ImageView, val dots: Dots, val words: View) {
+    var slide: Slide? = null
+    val film get() = slide?.film
+    /** There's something on it. */
+    val on get() = slide != null
     var art: HeroArt.Art? = null
-    @Volatile var wanted: WatchCatalog.Title? = null
-    val buttons get() = listOf<View>(play, add, info, next)
+    @Volatile var wanted: Slide? = null
+    val buttons get() = listOf<View>(play, more, add, info, next)
+    val last get() = buttons.lastOrNull { it.visibility == View.VISIBLE }
     fun has(v: View?) = v != null && v in buttons
 }
 
@@ -71,29 +75,38 @@ internal fun WatchActivity.buildStage(): Stage {
         background = GlassUi.rowBackground(c, 16.5f, 0xB3141417.toInt())
         isFocusable = true; isClickable = true; contentDescription = label
     }
+    val more = GlassUi.rowText(c, "", 13.5f, R.font.inter_semibold, GlassUi.primaryText()).apply {
+        isDuplicateParentStateEnabled = false; gravity = Gravity.CENTER; isFocusable = true; isClickable = true; visibility = View.GONE
+        background = GlassUi.rowBackground(c, 16.5f, 0xB3141417.toInt())
+        setPadding(dp(c, 18f), 0, dp(c, 18f), 0)
+    }
     val add = round(R.drawable.ic_lucide_plus, "Add to My List")
     val info = round(R.drawable.ic_lucide_info, "More about this")
     val next = round(R.drawable.ic_lucide_next, "Next")
     val buttons = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false }
     buttons.addView(play, LinearLayout.LayoutParams(-2, dp(c, 36f)))
+    buttons.addView(more, LinearLayout.LayoutParams(-2, dp(c, 33f)).apply { marginStart = dp(c, 12f) })
     for (b in listOf(add, info, next)) buttons.addView(b, LinearLayout.LayoutParams(dp(c, 33f), dp(c, 33f)).apply { marginStart = dp(c, 12f) })
-    for (b in listOf<View>(play, add, info, next)) GlassUi.focusLift(b, 1.06f)
+    for (b in listOf<View>(play, more, add, info, next)) GlassUi.focusLift(b, 1.06f)
     words.addView(buttons, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 21f) })
-    view.addView(words, FrameLayout.LayoutParams(dp(c, 340f), -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(c, SIDE); bottomMargin = dp(c, 155f) })
+    view.addView(words, FrameLayout.LayoutParams(dp(c, 460f), -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(c, SIDE); bottomMargin = dp(c, 155f) })
     val dots = Dots(c)
     view.addView(dots, FrameLayout.LayoutParams(-2, dp(c, 13.5f), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(c, 107.5f) })
 
-    val s = Stage(view, logo, name, meta, about, play, playText, add, info, next, dots, words)
-    play.setOnClickListener { s.film?.let { playTitle(it) } }
+    val s = Stage(view, logo, name, meta, about, play, playText, more, add, info, next, dots, words)
+    fun press(p: Press?, film: (WatchCatalog.Title) -> Unit) { if (p != null) p.go() else s.film?.let(film) }
+    play.setOnClickListener { press(s.slide?.play) { playTitle(it) } }
+    more.setOnClickListener { s.slide?.more?.go?.invoke() }
     play.setOnLongClickListener { s.film?.let { titleMenu(it, play) }; true }
     add.setOnClickListener {
+        s.slide?.round?.let { it.go(); return@setOnClickListener }
         val t = s.film ?: return@setOnClickListener
         val on = WatchCatalog.toggleMyList(c, t)
         showInList(s, on)
         GlassUi.toast(this, if (on) "Added to My List" else "Removed from My List")
         refreshPersonalRows()
     }
-    info.setOnClickListener { s.film?.let { openDetail(it, info) } }
+    info.setOnClickListener { press(s.slide?.info) { openDetail(it, info) } }
     next.setOnClickListener { turnStage(byHand = true) }
     return s
 }
@@ -121,24 +134,25 @@ internal fun WatchActivity.offerStage(id: String, titles: List<WatchCatalog.Titl
     if (id !in STAGE_TABS || id in stageFilms) return
     val pick = stagePick(titles) { Ratings.disliked(this, it) }
     if (pick.isEmpty()) return
-    stageFilms[id] = pick
-    if (tab == id) showStage()
+    setSlides(id, pick.map { Slide(it) })
 }
 
-/** The film whose turn it is on this page. */
+/** The film (programme, match) whose turn it is on this page. */
 internal fun WatchActivity.showStage() {
     if (!onStage) return
+    // A programme that's finished gives up its turn.
+    val now = System.currentTimeMillis()
+    stageFilms[tab]?.let { l -> if (l.any { it.until < now }) stageFilms[tab] = l.filter { it.until >= now } }
     val list = stageFilms[tab].orEmpty()
     val t = list.getOrNull((stageAt[tab] ?: 0).coerceIn(0, (list.size - 1).coerceAtLeast(0)))
     stage.wanted = t
-    if (t == null) { stage.film = null; stage.art = null; if (detail == null) clearPicture(); layoutPage(0); return }
-    val back = t.backdrop ?: return
-    HeroArt.ready(back, watch = true)?.let { putStage(t, it); return }
+    if (t == null) { stage.slide = null; stage.art = null; if (detail == null) clearPicture(); layoutPage(0); return }
+    t.ready()?.let { putStage(t, it); return }
     val app = applicationContext
     val after = list.getOrNull((list.indexOf(t) + 1) % list.size)
     stageLoader.execute {
         if (stage.wanted !== t) return@execute
-        val art = try { HeroArt.make(app, back, t.imdbId, watch = true) } catch (e: Throwable) { null }
+        val art = try { t.make(app) } catch (e: Throwable) { null }
         val soft = art?.let { dusk(it.blur) }
         runOnUiThread {
             if (isDestroyed || stage.wanted !== t || !onStage) return@runOnUiThread
@@ -146,17 +160,18 @@ internal fun WatchActivity.showStage() {
             // Its picture won't load: drop it, so the next one gets its place.
             stageFilms[tab] = stageFilms[tab].orEmpty().filterNot { it === t }
             stageAt[tab] = 0
-            if (stageFilms[tab].isNullOrEmpty()) { stageFilms.remove(tab); stage.film = null; layoutPage(200) } else showStage()
+            if (stageFilms[tab].isNullOrEmpty()) { stageFilms.remove(tab); stage.slide = null; layoutPage(200) } else showStage()
         }
-        if (after != null && after !== t) try { after.backdrop?.let { HeroArt.prefetch(app, it, after.imdbId) } } catch (e: Throwable) {}
+        if (after != null && after !== t) try { after.fetch(app) } catch (e: Throwable) {}
     }
 }
 
-private fun WatchActivity.putStage(t: WatchCatalog.Title, art: HeroArt.Art, soft: Bitmap? = null) {
+private fun WatchActivity.putStage(t: Slide, art: HeroArt.Art, soft: Bitmap? = null) {
     val s = stage
-    val fresh = s.film == null
-    val same = s.film === t
-    s.film = t; s.art = art
+    val before = s.slide
+    val fresh = before == null
+    val same = before?.key == t.key
+    s.slide = t; s.art = art
     // Its picture came while you were already in the rows: they keep the screen.
     if (fresh && detail == null && currentFocus?.let { rowOf(it) } != null) heroCollapsed = true
     deep.setImageBitmap(soft ?: dusk(art.blur))
@@ -166,19 +181,20 @@ private fun WatchActivity.putStage(t: WatchCatalog.Title, art: HeroArt.Art, soft
     s.logo.visibility = if (art.logo != null) View.VISIBLE else View.GONE
     s.name.text = t.name
     s.name.visibility = if (art.logo == null) View.VISIBLE else View.GONE
-    s.play.contentDescription = "Play ${t.name}"
-    s.playText.text = if (plays(t)) "Play" else "Ways to Watch"
-    val kind = listOf(if (t.type == "SHOW") "Series" else "Film") + t.genres.take(2)
-    s.meta.text = kind.joinToString(" · ")
-    s.about.text = t.description
-    s.about.visibility = if (t.description.isBlank()) View.GONE else View.VISIBLE
-    showInList(s, WatchCatalog.inMyList(this, t))
-    s.dots.set(stageFilms[tab].orEmpty().size, stageFilms[tab].orEmpty().indexOf(t))
+    s.about.text = t.about
+    s.about.visibility = if (t.about.isBlank()) View.GONE else View.VISIBLE
+    val list = stageFilms[tab].orEmpty()
+    s.dots.set(list.size, list.indexOf(t))
     if (!same && !fresh) { s.words.alpha = 0f; s.words.animate().alpha(1f).setDuration(420).start() }
+    val film = t.film
+    val kind = film?.let { listOf(if (it.type == "SHOW") "Series" else "Film") + it.genres.take(2) }
+    s.meta.text = kind?.joinToString(" · ") ?: t.facts
+    s.meta.visibility = if (s.meta.text.isBlank()) View.GONE else View.VISIBLE
+    dressButtons(t, before, list.size)
     // The age rating in its little box, once we know it.
-    WatchCatalog.detail(this, t) { d ->
+    if (film != null && kind != null) WatchCatalog.detail(this, film) { d ->
         val age = d?.age?.takeIf { it.isNotBlank() } ?: return@detail
-        if (s.film !== t || isDestroyed) return@detail
+        if (s.slide !== t || isDestroyed) return@detail
         val b = android.text.SpannableStringBuilder(kind.joinToString(" · ")).append("  ")
         val at = b.length
         b.append(age).setSpan(AvBadges.Box(resources.displayMetrics.density), at, b.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -189,6 +205,35 @@ private fun WatchActivity.putStage(t: WatchCatalog.Title, art: HeroArt.Art, soft
     if (landing && detail == null && popMenu == null && !heroCollapsed && (currentFocus == null || currentFocus === pill || currentFocus === scroll)) { landing = false; s.play.requestFocus() }
 }
 
+/** The buttons this one needs: a film has Play, My List and About; a programme or a match brings its own. */
+private fun WatchActivity.dressButtons(t: Slide, before: Slide?, turns: Int) {
+    val s = stage
+    val f = currentFocus
+    val film = t.film
+    val label = t.play?.label ?: if (film != null && plays(film)) "Play" else "Ways to Watch"
+    s.playText.text = label
+    s.play.contentDescription = if (film != null) "Play ${t.name}" else "$label, ${t.name}"
+    s.play.getChildAt(0).let { v ->
+        val icon = if (t.play != null) t.play.icon else R.drawable.ic_lucide_play
+        if (icon != 0) (v as ImageView).setImageResource(icon)
+        v.visibility = if (icon != 0) View.VISIBLE else View.GONE
+    }
+    s.more.text = t.more?.label.orEmpty(); s.more.contentDescription = t.more?.label
+    s.more.visibility = if (t.more != null) View.VISIBLE else View.GONE
+    fun dress(v: ImageView, p: Press?, mine: Boolean) {
+        v.visibility = if (p != null || mine) View.VISIBLE else View.GONE
+        v.imageTintList = if (p != null && p.tint != 0) android.content.res.ColorStateList.valueOf(p.tint) else GlassUi.primaryText()
+        if (p != null) { v.setImageResource(p.icon); v.contentDescription = p.label }
+    }
+    dress(s.add, t.round, film != null)
+    if (film != null && t.round == null) showInList(s, WatchCatalog.inMyList(this, film))
+    dress(s.info, t.info, film != null)
+    s.next.visibility = if (turns > 1) View.VISIBLE else View.GONE
+    // The highlight never changes what it's on under your thumb, or falls off a button that's gone.
+    if (f === s.play && before?.key == WAITING && t.more?.label == before?.play?.label) s.more.requestFocus()
+    else if (f != null && s.has(f) && f.visibility != View.VISIBLE) s.play.requestFocus()
+}
+
 /** The next film: on its own every few seconds, or the round arrow. */
 internal fun WatchActivity.turnStage(byHand: Boolean) {
     val list = stageFilms[tab] ?: return
@@ -197,7 +242,7 @@ internal fun WatchActivity.turnStage(byHand: Boolean) {
     stageAt[tab] = ((stageAt[tab] ?: 0) + 1) % list.size
     showStage()
     // Chosen by hand and rested on: its trailer plays behind the words (if trailers are on).
-    if (byHand) { queueTrailer(list[stageAt[tab] ?: 0]); handler.removeCallbacks(rotateFeatured); handler.postDelayed(rotateFeatured, WatchActivity.FEATURE_MS * 2) }
+    if (byHand) { queueTrailer(list.getOrNull(stageAt[tab] ?: 0)?.film); handler.removeCallbacks(rotateFeatured); handler.postDelayed(rotateFeatured, WatchActivity.FEATURE_MS * 2) }
 }
 
 private val dusks = java.util.Collections.synchronizedMap(java.util.WeakHashMap<Bitmap, Bitmap>())
@@ -301,15 +346,15 @@ internal fun WatchActivity.layoutPage(ms: Long = 380) {
     val rest = if (low) 0f else if (onStage) h - dp(this, 116f + ROWS_TOP).toFloat() else dp(this, (if (tab == "search") 160f else 274f) - ROWS_TOP).toFloat()
     val searching = tab == "search" && searchBar != null
     put(nav, page && !low && !menu, 0f, 0f, ms)
-    put(stage.view, page && !low && onStage && stage.film != null, x, if (low) -dp(this, 40f).toFloat() else 0f, ms)
+    put(stage.view, page && !low && onStage && stage.on, x, if (low) -dp(this, 40f).toFloat() else 0f, ms)
     put(info, page && !low && !onStage && !searching, x, 0f, ms)
     searchBar?.let { put(it, page && !low && searching, x, 0f, ms) }
     put(scroll, page, x, rest, ms)
     // Behind it all: the picture, its dark soft copy (or a plain dimming on the other pages) and the shading for words.
     // On a film's page: further down it, or (coming from the rows) until its own picture is ready.
     if (!page && detailLow) detailDusk?.let { deep.setImageBitmap(it); detailDusk = null }
-    val soft = if (page) low && onStage && stage.film != null
-        else !detailPlain && (if (detailArt != null) detailLow else low && onStage && stage.film != null)
+    val soft = if (page) low && onStage && stage.on
+        else !detailPlain && (if (detailArt != null) detailLow else low && onStage && stage.on)
     heroLayer.visibility = View.VISIBLE
     deep.visibility = View.VISIBLE
     deep.animate().alpha(if (soft) 1f else 0f).setDuration(ms).withEndAction {
@@ -339,7 +384,7 @@ internal fun WatchActivity.topFocus() {
     setHeroCollapsed(false)
     scroll.smoothScrollTo(0, 0)
     when {
-        onStage && stage.film != null -> stage.play.requestFocus()
+        onStage && stage.on -> stage.play.requestFocus()
         tab == "search" && searchField != null -> searchField?.requestFocus()
         else -> pill.requestFocus()
     }
@@ -388,7 +433,7 @@ internal fun WatchActivity.stageKey(event: KeyEvent): Boolean {
             if (row is ViewGroup && f?.parent !is androidx.recyclerview.widget.RecyclerView && f !is android.widget.EditText &&
                 android.view.FocusFinder.getInstance().findNextFocus(row, f, View.FOCUS_LEFT) == null) { openSidebar(); return true }
         }
-        KeyEvent.KEYCODE_DPAD_RIGHT -> if (onPill || f === stage.next) return true
+        KeyEvent.KEYCODE_DPAD_RIGHT -> if (onPill || f === stage.last) return true
         KeyEvent.KEYCODE_DPAD_UP -> {
             if (onPill) return true
             if (stage.has(f)) { pill.requestFocus(); return true }
@@ -397,7 +442,7 @@ internal fun WatchActivity.stageKey(event: KeyEvent): Boolean {
             if (row == null && f?.parent === searchBar) { pill.requestFocus(); return true }
         }
         KeyEvent.KEYCODE_DPAD_DOWN -> {
-            if (onPill && onStage && stage.film != null) { stage.play.requestFocus(); return true }
+            if (onPill && onStage && stage.on) { stage.play.requestFocus(); return true }
             if (onPill && tab == "search" && searchField != null) { searchField?.requestFocus(); return true }
             if (onPill || stage.has(f)) { enterRows(); return true }
         }

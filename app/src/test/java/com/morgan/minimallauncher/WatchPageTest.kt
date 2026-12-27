@@ -1,6 +1,8 @@
 package com.morgan.minimallauncher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -86,5 +88,35 @@ class WatchPageTest {
         assertEquals("JD", TileArt.initialsOf("James Badge Dale"))
         assertEquals("Z", TileArt.initialsOf("Zendaya"))
         assertEquals("", TileArt.initialsOf(""))
+    }
+
+    @Test fun kickOffSaysTheDayTheWayYouWould() {
+        val zone = java.util.TimeZone.getDefault()
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Europe/London"))
+            val now = 1798402200000L                    // Sunday 27 December 2026, 20:10
+            val hour = 3_600_000L
+            assertEquals("Today, 21:10", kickOff(now + hour, now))
+            assertEquals("Tomorrow, 00:10", kickOff(now + 4 * hour, now))
+            assertEquals("Wednesday, 20:10", kickOff(now + 72 * hour, now))
+            assertEquals("Tue 5 Jan, 20:10", kickOff(now + 9 * 24 * hour, now))
+            assertEquals("Yesterday, 20:10", kickOff(now - 24 * hour, now))
+        } finally { java.util.TimeZone.setDefault(zone) }
+    }
+
+    @Test fun programmesOnTheBigPicture() {
+        assertEquals("Call the Midwife", showName("Call the Midwife: Sisters in Arms"))
+        assertEquals("EastEnders", showName("EastEnders"))
+        assertFalse(worthStage("BBC News at Ten"))
+        assertFalse(worthStage("Teleshopping"))
+        assertTrue(worthStage("The Great Escape"))
+        assertEquals(1963, yearIn("(1963) Allied prisoners plan a mass escape."))
+        assertNull(yearIn("Quiz show."))
+    }
+
+    @Test fun brightTeamColoursAreCalmed() {
+        fun light(c: Int) = ((c shr 16 and 255) * 3 + (c shr 8 and 255) * 6 + (c and 255)) / 10
+        assertTrue(light(HeroArt.calm(0xFFE8E8E8.toInt())) <= 95)
+        assertEquals(0xFF670E36.toInt(), HeroArt.calm(0xFF670E36.toInt()))      // claret stays claret
     }
 }

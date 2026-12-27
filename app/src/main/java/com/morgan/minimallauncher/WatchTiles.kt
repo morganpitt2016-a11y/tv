@@ -35,8 +35,8 @@ import java.util.concurrent.TimeUnit
 // The Watch page's film tiles: wide official art with the film's own logo, Apple TV style. Each one is painted once,
 // off the main thread, into a single picture (art, shading, logo, rounded corners), so a row slides as one image per tile.
 
-/** What a tile shows. [wide]: a still; [tall]: a poster, used only when there's nothing wide; [quiet]: no name over a wide picture (it's written underneath). */
-internal class Film(val name: String, val wide: String?, val tall: String?, val imdb: String?, val quiet: Boolean = false) {
+/** What a tile shows. [wide]: a still; [tall]: a poster, used only when there's nothing wide; [quiet]: no name over a wide picture (it's written underneath); [mark]: the channel's logo, for its corner. */
+internal class Film(val name: String, val wide: String?, val tall: String?, val imdb: String?, val quiet: Boolean = false, val mark: String? = null) {
     constructor(t: WatchCatalog.Title) : this(t.name, t.backdrop, t.poster, t.imdbId)
     val key get() = imdb ?: wide ?: tall ?: name
 }
@@ -58,9 +58,57 @@ internal object TileArt {
     /** Another app is on screen: hand the memory back (tiles are painted again from the saved files). */
     fun trim() = cache.evictAll()
 
-    fun load(v: TileView, film: Film, raised: Boolean = false) = fetch(v, "${film.key}|$raised", { paint(it, film, raised) }) { c ->
+    fun load(v: TileView, film: Film, raised: Boolean = false) = fetch(v, "${film.key}|$raised|${film.mark.orEmpty()}", { paint(it, film, raised) }) { c ->
         // Its picture wouldn't load: its name instead of an empty card (not kept, so the picture is tried again next time).
-        nameOnly(c, film.name, c.resources.displayMetrics.density * GROW)
+        nameOnly(c, film.name, c.resources.displayMetrics.density * GROW, film.mark)
+    }
+
+    /** A match: both crests on their teams' colours. [score]: written between them. */
+    fun match(v: TileView, m: Sport.Match, score: String?) {
+        val one = if (m.teamGame) m.homeLogo ?: m.follow.logo else m.follow.logo
+        val two = if (m.teamGame) m.awayLogo else null
+        fetch(v, "match|$one|$two|${score.orEmpty()}|${if (one == null) m.title else ""}", { c -> crests(c, m, one, two, score) }) { c -> nameOnly(c, m.title, c.resources.displayMetrics.density * GROW) }
+    }
+
+    private fun crests(c: Context, m: Sport.Match, one: String?, two: String?, score: String?): Bitmap? {
+        val a = one?.let { open(c, it, 200) } ?: return null
+        val b = two?.let { open(c, it, 200) }
+        val d = c.resources.displayMetrics.density * GROW
+        val w = Math.round(W * d); val h = Math.round(H * d)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out); val r = ROUND * d
+        canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
+        canvas.drawColor(0xFF17181D.toInt())
+        fun soft(colour: Int) = HeroArt.calm(colour) and 0xFFFFFF or (0xB3 shl 24)
+        val ca = LiveScores.colourOf(m.homeColor, m.homeAbbr, m.homeAlt); val cb = LiveScores.colourOf(m.awayColor, m.awayAbbr, m.awayAlt)
+        HeroArt.glow(canvas, w * 0.12f, h * 0.35f, w * 0.62f, soft(ca)); HeroArt.glow(canvas, w * 0.88f, h * 0.35f, w * 0.62f, soft(if (b != null) cb else ca))
+        val size = 46f * d
+        fun put(crest: Bitmap, x: Float) {
+            HeroArt.glow(canvas, x, h / 2f, size * 0.8f, 0x33FFFFFF)
+            val s = size / maxOf(crest.width, crest.height)
+            canvas.drawBitmap(crest, null, RectF(x - crest.width * s / 2, h / 2f - crest.height * s / 2, x + crest.width * s / 2, h / 2f + crest.height * s / 2), Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            crest.recycle()
+        }
+        if (b != null) { put(a, w * 0.24f); put(b, w * 0.76f) } else put(a, w * 0.5f)
+        if (score != null && b != null) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; textSize = 17f * d; typeface = GlassUi.font(c, R.font.inter_semibold); textAlign = Paint.Align.CENTER; letterSpacing = -0.02f
+                setShadowLayer(4f * d, 0f, 0f, 0x99000000.toInt()) }
+            val room = w * 0.52f - size
+            p.measureText(score).let { if (it > room) p.textSize *= (room / it).coerceAtLeast(0.6f) }
+            canvas.drawText(score, w / 2f, h / 2f - (p.ascent() + p.descent()) / 2f, p)
+        }
+        rim(canvas, w, h, r, d)
+        return fast(out)
+    }
+
+    /** The channel's logo in the corner of a programme's picture. */
+    private fun mark(canvas: Canvas, c: Context, url: String, d: Float) {
+        val raw = open(c, url, 220) ?: return
+        val logo = HeroArt.trimmed(raw, 30f * d, 13f * d) ?: HeroArt.fit(raw.width, raw.height, 30f * d, 15f * d).let { (a, b) -> Bitmap.createScaledBitmap(raw, a, b, true) }
+        val box = RectF(6f * d, 6f * d, 6f * d + logo.width + 12f * d, 6f * d + 20f * d)
+        canvas.drawRoundRect(box, 6f * d, 6f * d, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC101114.toInt() })
+        canvas.drawBitmap(logo, box.left + 6f * d, box.centerY() - logo.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
+        if (logo !== raw) logo.recycle(); raw.recycle()
     }
 
     /** Someone's photo, round, or their initials when there isn't one. [size]: how wide it's drawn. */
@@ -119,7 +167,7 @@ internal object TileArt {
         val small = film.wide?.replace("/s1440", "/s640")
         val wide = listOfNotNull(HeroArt.artUrl(film.imdb, small = true), small, film.wide).distinct().firstNotNullOfOrNull { open(c, it, w) }
         val tall = if (wide == null) film.tall?.let { open(c, it, h) } else null
-        val source = wide ?: tall ?: return if (film.wide == null && film.tall == null) nameOnly(c, film.name, d) else null
+        val source = wide ?: tall ?: return if (film.wide == null && film.tall == null) nameOnly(c, film.name, d, film.mark) else null
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val r = ROUND * d
@@ -165,6 +213,7 @@ internal object TileArt {
                 .setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
             canvas.save(); canvas.translate(side, base - l.height); l.draw(canvas); canvas.restore()
         }
+        film.mark?.let { mark(canvas, c, it, d) }
         rim(canvas, w, h, r, d)
         return fast(out)
     }
@@ -175,13 +224,20 @@ internal object TileArt {
         if (widest > room && room > 0) p.textSize *= (room / widest * 0.98f).coerceAtLeast(0.6f)
     }
 
-    /** No picture anywhere: its name on a quiet dark card. */
-    private fun nameOnly(c: Context, name: String, d: Float): Bitmap {
+    /** No picture anywhere: its name on a quiet dark card (or its channel's logo, when the name is written underneath). */
+    private fun nameOnly(c: Context, name: String, d: Float, logo: String? = null): Bitmap {
         val w = Math.round(W * d); val h = Math.round(H * d)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out); val r = ROUND * d
         canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
         canvas.drawPaint(Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, 0f, w * 0.4f, h.toFloat(), 0xFF34363F.toInt(), 0xFF17181C.toInt(), Shader.TileMode.CLAMP) })
+        logo?.let { open(c, it, 400) }?.let { raw ->
+            val b = HeroArt.trimmed(raw, 78f * d, 38f * d) ?: raw
+            val (bw, bh) = HeroArt.fit(b.width, b.height, 78f * d, 38f * d)
+            canvas.drawBitmap(b, null, RectF((w - bw) / 2f, (h - bh) / 2f, (w + bw) / 2f, (h + bh) / 2f), Paint(Paint.FILTER_BITMAP_FLAG))
+            rim(canvas, w, h, r, d)
+            return fast(out)
+        }
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt(); textSize = 13f * d; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.01f }
         wholeWords(p, name, w - 24 * d)
         val l = StaticLayout.Builder.obtain(name, 0, name.length, p, (w - 24 * d).toInt()).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END)

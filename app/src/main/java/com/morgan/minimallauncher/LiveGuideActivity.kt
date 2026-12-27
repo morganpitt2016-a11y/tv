@@ -380,53 +380,7 @@ class LiveGuideActivity : Activity() {
         d.show()
     }
 
-    private fun record(row: EpgView.Row, prog: LiveGuide.Programme?, series: Boolean) {
-        val app = applicationContext
-        val title = prog?.let { LibraryRecordings.cleanTitle(it.title) } ?: row.ch.name
-        GlassUi.toast(this, "Looking for $title on Dodgy Box…")
-        Bg.run {
-            val show = try { if (prog != null) Xtream.findSeries(app, title, 0) else null } catch (e: Exception) { null }
-            val eps = try { show?.let { Xtream.episodes(app, it) } } catch (e: Exception) { null }.orEmpty()
-            val film = if (show == null && prog != null) try { Xtream.findVod(app, title, 0) } catch (e: Exception) { null } else null
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                val now = System.currentTimeMillis()
-                when {
-                    show != null && series -> {
-                        LibraryRecordings.add(app, LibraryRecordings.Item("series", title, 0, 0, show.cover ?: prog?.image, row.ch.name, now))
-                        GlassUi.toast(this, "$title recorded - the whole series (${eps.size} episodes) is in Recordings")
-                    }
-                    show != null && prog != null && LibraryRecordings.matchEpisode(prog, eps) != null -> {
-                        val e = LibraryRecordings.matchEpisode(prog, eps)!!
-                        LibraryRecordings.add(app, LibraryRecordings.Item("episode", title, e.season, e.number, e.image ?: show.cover, row.ch.name, now))
-                        GlassUi.toast(this, "$title S${e.season} E${e.number} recorded - it's in Recordings")
-                    }
-                    film != null -> {
-                        LibraryRecordings.add(app, LibraryRecordings.Item("film", title, 0, 0, film.icon ?: prog?.image, row.ch.name, now))
-                        GlassUi.toast(this, "$title recorded - it's in Recordings")
-                    }
-                    else -> recordBroadcast(row, prog, series)       // not in the library: record it off air
-                }
-            }
-        }
-    }
-
-    /** Records the programme as it's broadcast (or links the series in the guide) when Dodgy Box doesn't have it. */
-    private fun recordBroadcast(row: EpgView.Row, prog: LiveGuide.Programme?, series: Boolean) {
-        val g = row.guide
-        when {
-            series && g != null && prog != null -> {
-                val n = TiviRecorder.addSeries(this, g, prog, LiveGuide.cached() ?: listOf(g))
-                GlassUi.toast(this, "Series linked - ${if (n > 0) "$n episode${if (n == 1) "" else "s"} will record" else "new episodes will record"}")
-            }
-            prog == null || prog.isOn() -> {
-                Recordings.start(applicationContext, g?.name ?: row.ch.name, prog?.title ?: row.ch.name, prog?.stop ?: (System.currentTimeMillis() + 3_600_000L), prog?.image)
-                GlassUi.toast(this, "Recording ${prog?.title ?: row.ch.name}")
-            }
-            g != null && prog != null -> { TiviRecorder.schedule(this, g, prog); GlassUi.toast(this, "Will record ${prog.title}") }
-            else -> GlassUi.toast(this, "Can't record this channel")
-        }
-    }
+    private fun record(row: EpgView.Row, prog: LiveGuide.Programme?, series: Boolean) = recordProgramme(this, row.ch, row.guide, prog, series)
 
     // ---- Recordings (above Favourites) ----
 

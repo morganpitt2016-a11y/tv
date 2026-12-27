@@ -42,50 +42,14 @@ import java.util.Date
 
 internal fun WatchActivity.buildSport(token: Int) {
     val follows = Sport.follows(this)
-    val heads = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; clipChildren = false; clipToPadding = false; tag = "heads" }
-    fun head(label: String, primary: Boolean = false, click: () -> Unit) =
-        heads.addView(pillButton(label, primary, click), LinearLayout.LayoutParams(-2, dp(this, 38f)).apply { marginEnd = dp(this@buildSport, 12f) })
     if (follows.isEmpty()) {
-        showPlainHero("SPORT", "Follow Your Sport", "Follow any teams and sports - football, F1, rugby, NFL, NBA, golf, tennis, UFC. See what’s coming up, results, which of your channels it’s on, and live scores in the corner.")
-        head("Add a Team or Sport", primary = true) { addFollow() }
-        rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, SIDE); topMargin = dp(this@buildSport, 8f) })
+        setSlides("sport", listOf(waitingSlide("Follow Your Sport", "Pick your teams: football, F1, rugby, NFL, NBA, golf, tennis or UFC. See what’s coming up, which of your channels it’s on, and live scores in the corner.",
+            Press("Add a Team or Sport", R.drawable.ic_lucide_plus) { addFollow() })))
         return
     }
-    showPlainHero("SPORT", "Your Sport", "What’s on now, what’s coming up, tables and where to watch.")
-    setHeroImage(null)
-    val heroPaths = follows.map { it.path }.distinct()
-    Bg.run {
-        val img = Sport.newsImage(heroPaths)
-        runOnUiThread { if (tab == "sport" && !isDestroyed && img != null) setHeroImage(img) }
-    }
-    head("Add") { addFollow() }
-    head("Following (${follows.size})") { manageFollows() }
-    head("Tables & Fixtures", primary = true) {
-        val comps = follows.distinctBy { it.path }
-        val names = Sport.GROUPS.flatMap { it.second }.associate { it.path to it.name.substringBefore(" (").substringBefore(" -") }
-        if (comps.size == 1) SportTableActivity.open(this, comps[0].path, names[comps[0].path] ?: comps[0].name)
-        else {
-            val d = GlassDialog(this).title("Which Competition?").scrolling()
-            for (f in comps) d.button("${f.icon}  ${names[f.path] ?: f.name}") { SportTableActivity.open(this, f.path, names[f.path] ?: f.name) }
-            d.button("Cancel").show()
-        }
-    }
-    head("Choose Tables") { chooseTables() }
-    val hidden = Sport.spoilersHidden(this)
-    head(if (hidden) "Scores: Hidden" else "Scores: Shown") {
-        Sport.setSpoilersHidden(this, !hidden)
-        GlassUi.toast(this, if (!hidden) "Scores hidden - no spoilers until you’ve watched" else "Scores shown")
-        showTab("sport", focusContent = false)
-    }
-    val overlayOn = Prefs.bool(this, "sport_overlay", true)
-    head(if (overlayOn) "Live Scores in Corner: On" else "Live Scores in Corner: Off") {
-        Prefs.setBool(this, "sport_overlay", !overlayOn); showTab("sport", focusContent = false)
-    }
-    head("Score Pop-ups") { scorePopups() }
-    rows.addView(heads, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, SIDE); topMargin = dp(this@buildSport, 8f) })
+    fun mine(about: String) = waitingSlide("Your Sport", about, Press("Tables & Fixtures") { openTables() }, Press("Your teams and scores", R.drawable.ic_lucide_settings) { sportOptions() })
+    waitFor("sport", token) { mine("What’s on now, what’s coming up, tables and where to watch.") }
     sportTables(token)?.let { rows.addView(it) }
-    val loading = GlassUi.text(this, "Loading…", 13f, R.font.inter_medium, 0x99FFFFFF.toInt())
-    rows.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, SIDE); topMargin = dp(this@buildSport, 14f) })
     val host = rows
     LiveGuide.load(this) { guide ->
         Bg.run {
@@ -102,58 +66,76 @@ internal fun WatchActivity.buildSport(token: Int) {
             val channels = (live + next.take(15)).associate { m -> m.id to Sport.channelFor(m, g) }
             runOnUiThread {
                 if (containerToken[host] != token || isDestroyed) return@runOnUiThread
-                host.removeView(loading)
                 if (all.isEmpty()) {
-                    host.addView(GlassUi.text(this, if (unreachable) "Couldn’t reach the scores service. Come back to Sport in a minute to try again."
-                        else "No matches in the next few weeks for what you follow - it may be the off-season.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
-                        LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@buildSport, SIDE); topMargin = dp(this@buildSport, 14f) })
+                    setSlides("sport", listOf(mine(if (unreachable) "Couldn’t reach the scores service. Come back in a minute to try again."
+                        else "No matches in the next few weeks for what you follow. It may be the off-season.")))
                     return@runOnUiThread
                 }
+                var at = 0          // above the tables
                 fun matchRow(key: String, title: String, list: List<Sport.Match>) {
                     if (list.isEmpty()) return
-                    val r = row(key, title, height = 150f)
-                    r.list.adapter = CardAdapter(list, { p -> wideCard(p) }) { h, m -> bindMatch(h, m, channels[m.id]) }
-                    host.addView(r.view)
+                    val r = row(key, title)
+                    r.list.adapter = CardAdapter(list, { p -> filmTile(p, always = true) }) { h, m -> bindMatch(h as TileHolder, m, channels[m.id]) }
+                    host.addView(r.view, at++)
                 }
                 matchRow("sp_live", "On Now", live)
                 matchRow("sp_fix", "Coming Up", next)
                 matchRow("sp_res", "Results", done)
-                // Only if you're still on Sport (it loads late - it used to write over the Live TV and My Stuff headers).
-                if (tab == "sport") (live.firstOrNull() ?: next.firstOrNull())?.let { showMatchHero(it, channels[it.id]) }
+                val turns = (live + next).take(STAGE_COUNT)
+                setSlides("sport", if (turns.isEmpty()) listOf(mine("Nothing coming up just now. Your latest results and tables are below.")) else turns.map { matchSlide(it, channels[it.id]) })
             }
         }
     }
 }
 
-internal fun WatchActivity.bindMatch(h: Holder, m: Sport.Match, ch: LiveGuide.Channel?) {
-    val f = m.follow
-    val hide = Sport.spoilersHidden(this)
-    h.label.text = (if ((m.finished || m.live) && m.teamGame && !hide) m.scoreLine() else m.title)
-    val whenText = matchDay.format(java.util.Date(m.start)).replace("AM", "am").replace("PM", "pm")
-    h.sub?.text = "${f.icon}  " + when {
-        m.live -> "LIVE ${m.detail}" + (ch?.let { "  ·  ${it.name}" } ?: "")
-        m.finished -> whenText.substringBefore("  ·") + (if (!m.teamGame && m.detail.isNotBlank()) "  ·  ${m.detail}" else "")
-        else -> whenText + "  ·  " + (ch?.name ?: "Not on your channels yet")
+internal fun WatchActivity.bindMatch(h: TileHolder, m: Sport.Match, ch: LiveGuide.Channel?) {
+    val hide = Sport.spoilersHidden(this) || Shield.hidesTitle(this, m.title)
+    h.label.text = if (m.teamGame) "${m.home} v ${m.away}" else m.title
+    h.about.text = when {
+        m.live -> ch?.let { "On ${channelName(it.name)}" } ?: "On now"
+        m.finished -> kickOff(m.start).substringBeforeLast(",") + (if (!m.teamGame && !hide && m.detail.isNotBlank()) " · ${m.detail}" else "")
+        else -> kickOff(m.start) + (ch?.let { " · ${channelName(it.name)}" } ?: "")
     }
-    h.image.scaleType = ImageView.ScaleType.FIT_CENTER
-    val pad = dp(this, 26f)
-    h.image.setPadding(pad, pad / 2, pad, pad)
-    val logo = if (m.teamGame) (if (f.isTeam && m.home == f.name) m.awayLogo else m.homeLogo) ?: f.logo else f.logo
-    if (logo != null) ImageLoader.load(h.image, logo, ImageLoader.ICON) else h.image.setImageDrawable(null)
-    h.progress?.let { it.layoutParams.width = 0 }
-    h.root.contentDescription = h.label.text
+    val score = if (m.teamGame && !hide && (m.live || m.finished)) "${m.homeScore}–${m.awayScore}" else null
+    TileArt.match(h.tile, m, score)
+    h.tile.badge = if (m.live) (if (hide) "LIVE" else "LIVE ${m.detail}".trim()) else null
+    h.tile.badgeColour = if (m.live) 0xF2D8302A.toInt() else 0xB8101114.toInt()
+    h.root.contentDescription = "${h.label.text}${score?.let { ", $it" }.orEmpty()}, ${h.about.text}"
     h.root.setOnClickListener { openMatch(m, ch) }
-    focusEffect(h.root) { showMatchHero(m, ch) }
+    tileFocus(h) { }
 }
 
-internal fun WatchActivity.showMatchHero(m: Sport.Match, ch: LiveGuide.Channel?) = showPlainHero(
-    (if (m.live) "LIVE  ·  ${m.detail}" else if (m.finished) "RESULT" else "COMING UP") + "  ·  " + m.follow.name.uppercase(),
-    if ((m.finished || m.live) && m.teamGame && !Sport.spoilersHidden(this) && !Shield.hidesTitle(this, m.title)) m.scoreLine() else m.title,
-    when {
-        m.finished -> m.detail.ifBlank { m.competition }
-        ch != null -> "On ${ch.name}" + if (m.live) " - press OK to watch" else " - press OK to be reminded"
-        else -> "Not on your channels yet. It may appear on the guide closer to the day."
-    })
+/** The tables and fixtures of what you follow: straight there if it's one competition, otherwise which one. */
+internal fun WatchActivity.openTables() {
+    val comps = Sport.follows(this).distinctBy { it.path }
+    val names = Sport.GROUPS.flatMap { it.second }.associate { it.path to it.name.substringBefore(" (").substringBefore(" -") }
+    if (comps.size == 1) return SportTableActivity.open(this, comps[0].path, names[comps[0].path] ?: comps[0].name)
+    val d = GlassDialog(this).title("Which Competition?").scrolling()
+    for (f in comps) d.button("${f.icon}  ${names[f.path] ?: f.name}") { SportTableActivity.open(this, f.path, names[f.path] ?: f.name) }
+    d.button("Cancel").show()
+}
+
+/** Everything you can change about Sport, in one place. */
+internal fun WatchActivity.sportOptions() {
+    fun again() { showTab("sport", focusContent = true) }
+    val hidden = Sport.spoilersHidden(this)
+    val corner = Prefs.bool(this, "sport_overlay", true)
+    GlassDialog(this).title("Your Sport")
+        .button("Add a Team or Sport", GlassDialog.Style.BOLD) { addFollow() }
+        .button("Following (${Sport.follows(this).size})") { manageFollows() }
+        .button("Choose Tables") { chooseTables() }
+        .button(if (hidden) "Scores: Hidden" else "Scores: Shown") {
+            Sport.setSpoilersHidden(this, !hidden)
+            GlassUi.toast(this, if (!hidden) "Scores hidden - no spoilers until you’ve watched" else "Scores shown")
+            again()
+        }
+        .button(if (corner) "Live Scores in Corner: On" else "Live Scores in Corner: Off") {
+            Prefs.setBool(this, "sport_overlay", !corner)
+            GlassUi.toast(this, if (!corner) "Live scores will show in the corner" else "No more scores in the corner")
+        }
+        .button("Score Pop-ups") { scorePopups() }
+        .button("Done").show()
+}
 
 internal fun WatchActivity.openMatch(m: Sport.Match, ch: LiveGuide.Channel?) {
     if (m.finished) { SportTableActivity.open(this, m.follow.path, Sport.GROUPS.flatMap { it.second }.firstOrNull { it.path == m.follow.path }?.name?.substringBefore(" (")?.substringBefore(" -") ?: m.follow.name); return }

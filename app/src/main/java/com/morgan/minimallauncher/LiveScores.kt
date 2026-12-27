@@ -55,7 +55,7 @@ object LiveScores {
                     if (!m.live && !justEnded) continue
                     // You're watching this match: no box in the corner for it.
                     if (watching != null && listOf(m.home, m.away).any { team -> team.lowercase().split(" ").filter { it.length > 3 }.any { w -> w in watching } }) continue
-                    val hc = color(m.homeColor, m.homeAbbr, m.homeAlt); val ac = color(m.awayColor, m.awayAbbr, m.awayAlt)
+                    val hc = colourOf(m.homeColor, m.homeAbbr, m.homeAlt); val ac = colourOf(m.awayColor, m.awayAbbr, m.awayAlt)
                     val hs = m.homeScore.toIntOrNull() ?: 0; val aws = m.awayScore.toIntOrNull() ?: 0
                     val prev = lastScores[m.id]
                     val wants = when (celebrate(c)) { "off" -> false; "mine" -> f.isTeam; else -> true }
@@ -69,7 +69,7 @@ object LiveScores {
                             val what = when (last?.type) { "try" -> "Try"; "goal" -> "Goal"; "penalty" -> "Penalty"; "conversion" -> "Conversion"; "drop" -> "Drop goal"; else -> if (m.follow.path.startsWith("soccer")) "Goal" else "Score" }
                             val who = last?.who?.takeIf { it.isNotBlank() }?.let { " (${it.substringAfterLast(' ')})" } ?: ""
                             events += Event(m.id, "score", side, "$what – $team$who  ·  ${m.homeAbbr} $hs–$aws ${m.awayAbbr}", wants && (f.isTeam.not() || team.equals(f.name, true) || celebrate(c) == "all"),
-                                listOf(if (side == 0) hc else ac, Color.WHITE, if (side == 0) color(m.homeAlt, "", "") else color(m.awayAlt, "", "")))
+                                listOf(if (side == 0) hc else ac, Color.WHITE, if (side == 0) colourOf(m.homeAlt, "", "") else colourOf(m.awayAlt, "", "")))
                         } else if (prev != null && (hs < prev.first || aws < prev.second)) {
                             val side = if (hs < prev.first) 0 else 1
                             val label = if (m.follow.path.startsWith("soccer")) "VAR – Goal disallowed" else "TMO – No try"
@@ -164,7 +164,7 @@ object LiveScores {
         "WAL" to 0xFFC8102E, "SCO" to 0xFF1C2C5B, "ITA" to 0xFF0066B3, "AUS" to 0xFFFFCD00, "ARG" to 0xFF75AADB, "FIJ" to 0xFF68B5E8, "JPN" to 0xFFBC002D,
         "GEO" to 0xFFB5121B, "SAM" to 0xFF1C3F94, "TGA" to 0xFFC10000)
 
-    private fun color(hex: String, abbr: String, alt: String): Int {
+    internal fun colourOf(hex: String, abbr: String, alt: String): Int {
         KITS[abbr.uppercase()]?.let { return it.toInt() }
         for (h in listOf(hex, alt)) {
             val clean = h.trim().removePrefix("#")

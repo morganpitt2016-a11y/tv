@@ -43,90 +43,87 @@ internal fun WatchActivity.playLive(ch: Xtream.Live) {
         eyebrow = "LIVE", alt = Xtream.liveUrl(app, ch.id, hls = true), liveId = ch.id, liveCat = ch.category)
 }
 
-/** Live TV: a big "TV Guide" button (opens the full-screen guide) and the popular channels, ready at once. */
+/** Live TV: what's on now fills the screen, with the channels, films and sport on now underneath. The full guide is one button away. */
 internal fun WatchActivity.buildLiveProvider(token: Int) {
     val host = rows
     val app = applicationContext
     val t0 = Perf.now()
-    // The guide button first: it works immediately, whatever else is still loading.
-    val guideBtn = GlassUi.text(this, "Open the TV Guide", 17f, R.font.inter_semibold, GlassUi.INK).apply {
-        gravity = Gravity.CENTER
-        background = GlassUi.rowBackground(this@buildLiveProvider, 16f)
-        isFocusable = true; isClickable = true
-        setPadding(dp(context, 30f), 0, dp(context, 30f), 0)
-        setOnClickListener { startActivity(android.content.Intent(this@buildLiveProvider, LiveGuideActivity::class.java)) }
-        setOnFocusChangeListener { v, has -> Motion.spring(v, if (has) 1.05f else 1f) }
-        contentDescription = "Open the TV Guide"
-    }
-    host.addView(guideBtn, LinearLayout.LayoutParams(-2, dp(this, 46f)).apply { setMargins(dp(this@buildLiveProvider, SIDE), dp(this@buildLiveProvider, 6f), 0, dp(this@buildLiveProvider, 10f)) })
-    val loading = GlassUi.text(this, "Loading channels…", 13f, R.font.inter_medium, 0x99FFFFFF.toInt())
-    host.addView(loading, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveProvider, SIDE), dp(this@buildLiveProvider, 8f), 0, 0) })
+    waitFor("live", token) { waitingSlide("Live TV", "Everything on your channels, now and for the week ahead.", Press("TV Guide") { openGuide() }) }
     Bg.run {
         val ready = java.util.concurrent.CountDownLatch(1)
         runOnUiThread { LiveGuide.load(this) { ready.countDown() } }
         try { ready.await(3, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) {}
         val cats = Xtream.liveCategories(app)
-        val first = cats.entries.firstOrNull { it.value.trim().startsWith("UK", true) && it.value.contains("entertainment", true) }?.key
-            ?: cats.keys.firstOrNull { cats[it].orEmpty().trim().startsWith("UK", true) } ?: cats.keys.firstOrNull()
+        val kids = Kids.isOn(this)
+        fun uk(word: String) = cats.entries.firstOrNull { it.value.trim().startsWith("UK", true) && it.value.contains(word, true) }?.key
+        val first = (if (kids) uk("kids") else uk("entertainment"))
+            ?: if (kids) null else cats.keys.firstOrNull { cats[it].orEmpty().trim().startsWith("UK", true) } ?: cats.keys.firstOrNull()
         val all = if (first == null) emptyList() else try { Xtream.liveGroup(app, first) } catch (e: Exception) { emptyList() }
+        val popular = if (kids) all.take(24) else popularNames.mapNotNull { n ->
+            val k = TextMatch.normalise(n)
+            all.firstOrNull { TextMatch.normalise(it.name) == k } ?: all.firstOrNull { TextMatch.normalise(it.name).let { x -> TextMatch.matches(x, k) } }
+        }.distinctBy { it.id }
+        val mine = Xtream.favourites(app).let { f -> if (f.isEmpty()) emptyList() else try { Xtream.live(app).filter { it.id in f } } catch (e: Exception) { emptyList() } }
+        val airing = popular.mapNotNull { ch -> LiveGuide.guideFor(ch.name)?.let { g -> g.now()?.let { Airing(g, it, ch) } } }
+        // Everything on right now, once each, for the films and the sport.
+        val onNow = if (kids) emptyList() else LiveGuide.cached().orEmpty().mapNotNull { g -> g.now()?.let { g to it } }.distinctBy { LibraryRecordings.cleanTitle(it.second.title).lowercase() }
+        val films = onNow.filter { (ch, p) -> isFilm(p) && Regex("(?i)film|cinema|movie|bbc|itv|channel 4|4seven|^5|e4|more4|sky").containsMatchIn(ch.name) && !SERIES.containsMatchIn(p.title) }.take(20)
+        val sport = onNow.filter { (_, p) -> SPORT.containsMatchIn(p.title) && worthStage(p.title) }.take(20)
         runOnUiThread {
             if (containerToken[host] != token || isDestroyed) return@runOnUiThread
-            host.removeView(loading)
-            val popular = popularNames.mapNotNull { n ->
-                val k = TextMatch.normalise(n)
-                all.firstOrNull { TextMatch.normalise(it.name) == k } ?: all.firstOrNull { TextMatch.normalise(it.name).let { x -> TextMatch.matches(x, k) } }
-            }.distinctBy { it.id }
-            if (popular.isNotEmpty()) {
-                val r = row("popular", "Popular", height = 150f)
-                r.list.adapter = CardAdapter(popular, { p -> wideCard(p) }) { h, ch -> bindLiveCard(h, ch) }
+            fun channels(key: String, title: String, list: List<Xtream.Live>) {
+                if (list.isEmpty()) return
+                val r = row(key, title)
+                r.list.adapter = CardAdapter(list, { p -> filmTile(p, always = true) }) { h, ch -> bindChannel(h as TileHolder, ch) }
                 host.addView(r.view)
             }
+            fun programmes(key: String, title: String, list: List<Pair<LiveGuide.Channel, LiveGuide.Programme>>) {
+                if (list.isEmpty()) return
+                val r = row(key, title)
+                r.list.adapter = CardAdapter(list, { p -> filmTile(p, always = true) }) { h, (ch, p) -> bindProgramme(h, ch, p); h.root.setOnClickListener { tonightOpen(ch, p) } }
+                host.addView(r.view)
+            }
+            channels("popular", "On Now", popular)
+            channels("fav", "Your Favourites", mine)
+            programmes("now_films", "Films on Now", films)
+            programmes("now_sport", "Sport on Now", sport)
+            airingSlides(token, airing)
             Perf.note("Live TV: front page ready", t0)
-            if (host === rows) focusContentIfIdle()
         }
     }
 }
 
-internal fun WatchActivity.bindLiveCard(h: Holder, ch: Xtream.Live) {
+/** Long programmes that aren't films. */
+private val SERIES = Regex("(?i)\\b(series|s\\d+|ep\\d*|episode|omnibus|marathon|week|show|quiz|masterchef|bake off|antiques|homes|house)\\b")
+
+/** A channel: what's on it now, with its logo in the corner. */
+internal fun WatchActivity.bindChannel(h: TileHolder, ch: Xtream.Live) {
     val g = LiveGuide.guideFor(ch.name)
     val now = g?.now()
-    h.label.text = now?.title ?: ch.name
-    h.sub?.text = if (now != null) "${g.name}  ·  ${LiveGuide.nowNext(applicationContext, ch.name)?.substringAfter("  ·  ", "") ?: ""}".trimEnd(' ', '·') else ch.name
-    h.progress?.let { bar -> bar.post { bar.layoutParams.width = ((h.root.width) * (now?.progress() ?: 0f)).toInt(); bar.requestLayout() } }
-    ImageLoader.load(h.image, now?.image ?: g?.logo ?: ch.icon, ImageLoader.CARD)
-    h.root.contentDescription = ch.name
+    val name = channelName(g?.name ?: ch.name)
+    h.label.text = now?.let { LibraryRecordings.cleanTitle(it.title) } ?: name
+    h.about.text = if (now != null) "$name · until ${clock(now.stop)}" else "Live"
+    h.root.contentDescription = if (now != null) "${h.label.text} on $name" else name
+    h.tile.progress = now?.progress() ?: -1f
+    if (now != null) dressProgramme(h, now, g.logo ?: ch.icon) else TileArt.load(h.tile, Film(name, null, null, null, quiet = true, mark = g?.logo ?: ch.icon))
     h.root.setOnClickListener { playLive(ch) }
-    focusEffect(h.root) { }
+    h.root.setOnLongClickListener { if (g != null && now != null) airingInfo(Airing(g, now, ch)) else playLive(ch); true }
+    tileFocus(h) { }
 }
 
-internal fun WatchActivity.channelRow(ch: Xtream.Live, group: List<Xtream.Live>): View {
-    val c = this
-    val row = LinearLayout(c).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(c, SIDE), dp(c, 4f), dp(c, SIDE), dp(c, 4f))
-        isFocusable = true; isClickable = true
-        background = GlassUi.panel(c, 12f, 0x14)
-    }
-    row.addView(GlassUi.text(c, ch.num.toString(), 13f, R.font.inter_medium, 0x80FFFFFF.toInt()).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(c, 36f), -2))
-    val logo = ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-    ImageLoader.load(logo, ch.icon, ImageLoader.ICON)
-    row.addView(logo, LinearLayout.LayoutParams(dp(c, 64f), dp(c, 36f)).apply { marginStart = dp(c, 8f); marginEnd = dp(c, 14f) })
-    val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(GlassUi.text(c, ch.name, 14f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-    col.addView(GlassUi.text(c, LiveGuide.nowNext(c, ch.name) ?: "", 11.5f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-    row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-    row.contentDescription = ch.name
-    row.setOnClickListener {
-        val app = applicationContext
-        PlayerActivity.play(this, Xtream.liveUrl(app, ch.id), ch.name, live = true, subtitle = LiveGuide.nowNext(app, ch.name),
-            eyebrow = "LIVE", alt = Xtream.liveUrl(app, ch.id, hls = true), liveId = ch.id)
-    }
-    focusEffect(row) { }
-    return row
+/** A programme's picture: a film's official wide one when it's known for certain, otherwise the guide's own. */
+internal fun WatchActivity.dressProgramme(h: TileHolder, p: LiveGuide.Programme, logo: String?) {
+    val name = LibraryRecordings.cleanTitle(p.title)
+    val mine = h.root.contentDescription
+    val year = yearIn(p.desc)
+    fun plain() = TileArt.load(h.tile, Film(name, p.image, null, null, quiet = true, mark = logo), raised = p.isOn())
+    fun dress(t: WatchCatalog.Title?) { if (t == null) plain() else TileArt.load(h.tile, Film(name, t.backdrop, p.image, t.imdbId, quiet = true, mark = logo), raised = p.isOn()) }
+    if (!isFilm(p)) return plain()
+    if (!resumeTitles.containsKey(if (year != null) "$name ($year)" else name)) { h.tile.want = "find|$mine"; h.tile.show(null, false) }
+    filmOf(p) { if (h.root.contentDescription == mine) dress(it) }
 }
 
 internal fun WatchActivity.buildLive(token: Int) {
-    showPlainHero("LIVE TV", "What’s on", "Popular channels first, then every group, with a full guide.")
     if (Xtream.isSetUp(this)) buildLiveProvider(token) else buildLiveGuide(token)
 }
 
@@ -140,12 +137,14 @@ internal fun WatchActivity.buildLiveGuide(token: Int) {
         if (containerToken[host] != token || isDestroyed) return@load
         host.removeView(loading)
         if (channels.isNullOrEmpty()) {
+            setSlides("live", listOf(waitingSlide("Live TV", "The TV guide couldn’t be loaded. Check the internet connection.", Press("Try Again") { showTab("live", focusContent = true) })))
             host.addView(GlassUi.text(this, "The TV guide couldn’t be loaded. Check the internet connection.", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()),
                 LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(this@buildLiveGuide, SIDE), dp(this@buildLiveGuide, 20f), 0, 0) })
             return@load
         }
         // "On Now": big picture cards for the main channels.
         val onNow = channels.take(24).mapNotNull { ch -> ch.now()?.let { ch to it } }
+        airingSlides(token, onNow.map { (ch, p) -> Airing(ch, p, null) })
         if (onNow.isNotEmpty()) {
             val r = row("onnow", "On Now")
             r.list.adapter = CardAdapter(onNow, { p -> filmTile(p, always = true) }) { h, (ch, prog) -> bindProgramme(h, ch, prog) }
@@ -232,23 +231,11 @@ internal fun WatchActivity.bindProgramme(h: Holder, ch: LiveGuide.Channel, p: Li
     h.label.text = p.title
     h.sub?.text = "${ch.name}  ·  ${timeRange(p)}"
     if (h is TileHolder) {
-        h.sub?.text = "${ch.name} · ${timeRange(p)}"
+        h.label.text = LibraryRecordings.cleanTitle(p.title)
+        h.sub?.text = "${channelName(ch.name)} · ${timeRange(p)}"
         h.tile.progress = if (p.isOn()) p.progress() else -1f
-        val plain = { TileArt.load(h.tile, Film(p.title, p.image, null, null, quiet = true), raised = p.isOn()) }
-        // A film: its official wide picture when it's known for certain (same name, and same year if the guide says one).
-        val film = p.stop - p.start >= 80 * 60_000L && !NOT_FILM.containsMatchIn(p.title) && !SPORT.containsMatchIn(p.title)
-        val year = Regex("\\b(19[3-9]\\d|20[0-4]\\d)\\b").find(p.desc.take(400))?.value?.toIntOrNull()
-        val name = if (year != null) "${p.title} ($year)" else p.title
-        fun dress(t: WatchCatalog.Title?) {
-            if (t?.backdrop == null || (year != null && kotlin.math.abs(t.year - year) > 1)) plain()
-            else TileArt.load(h.tile, Film(p.title, t.backdrop, p.image, t.imdbId, quiet = true), raised = p.isOn())
-        }
-        val mine = "${p.title} on ${ch.name}"
-        when {
-            !film -> plain()
-            resumeTitles.containsKey(name) -> dress(resumeTitles[name])
-            else -> { h.tile.want = "find|$mine"; h.tile.show(null, false); resumeTitle(name, "film") { if (h.root.contentDescription == mine) dress(it) } }
-        }
+        h.root.contentDescription = "${p.title} on ${ch.name}"
+        dressProgramme(h, p, ch.logo)
     } else {
         h.progress?.let { bar -> bar.post { bar.layoutParams.width = ((h.root.width) * p.progress()).toInt(); bar.requestLayout() } }
         ImageLoader.load(h.image, p.image ?: ch.logo, ImageLoader.CARD)

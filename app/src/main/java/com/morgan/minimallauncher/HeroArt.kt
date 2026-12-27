@@ -63,7 +63,8 @@ object HeroArt {
         ready(url, watch = true)?.let { return it }
         val lite = Device.lite(c)
         val w = if (lite) 1280 else 1920; val h = w * 9 / 16
-        val source = ImageLoader.file(c, url)?.let { decode(it.path, 600) } ?: return null
+        // (A tiny one is the guide's stand-in for "no picture".)
+        val source = ImageLoader.file(c, url)?.let { decode(it.path, 600) }?.takeIf { it.width >= 300 } ?: return null
         val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(picture)
         val small = Bitmap.createBitmap(BLUR_W, BLUR_H, Bitmap.Config.ARGB_8888)
@@ -83,6 +84,61 @@ object HeroArt {
         })
         val blur = blurred(picture)
         return Art(picture, blur, null).also { kept.put(name(url, true), it) }
+    }
+
+    /** No picture at all: quiet dark grey, lighter at the top right, never flat. */
+    const val PLAIN = "plain"
+    fun plain(c: Context): Art = ready(PLAIN, watch = true) ?: paint(c, PLAIN) { canvas, w, h -> glow(canvas, w * 0.78f, h * 0.22f, w * 0.6f, 0x8C4A4F63.toInt()) }
+
+    /** A match: both crests, large, each in the glow of its team's colour, and the colours melt into each other. One crest (or none) for a race or a tournament. */
+    fun match(c: Context, key: String, home: String?, away: String?, a: Int, b: Int): Art? {
+        ready(key, watch = true)?.let { return it }
+        fun open(u: String?) = u?.let { ImageLoader.file(c, it) }?.let { decode(it.path, 400) }
+        val one = open(home); val two = open(away)
+        return paint(c, key) { canvas, w, h ->
+            glow(canvas, w * 0.5f, h * 0.26f, w * 0.52f, calm(a) and 0xFFFFFF or (0xD9 shl 24))
+            glow(canvas, w * 0.98f, h * 0.3f, w * 0.52f, calm(if (two != null) b else a) and 0xFFFFFF or (0xD9 shl 24))
+            val size = h * 0.33f
+            val spots = if (one != null && two != null) listOf(one to 0.615f, two to 0.865f) else listOfNotNull((one ?: two)?.let { it to 0.74f })
+            for ((crest, x) in spots) {
+                val cx = w * x; val cy = h * 0.35f
+                glow(canvas, cx, cy, size * 0.85f, 0x3DFFFFFF)                   // a dark crest still stands out
+                val s = size / maxOf(crest.width, crest.height)
+                val at = android.graphics.RectF(cx - crest.width * s / 2, cy - crest.height * s / 2, cx + crest.width * s / 2, cy + crest.height * s / 2)
+                canvas.drawBitmap(crest, null, at, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            }
+        }
+    }
+
+    private fun paint(c: Context, key: String, draw: (Canvas, Float, Float) -> Unit): Art {
+        val w = if (Device.lite(c)) 1280 else 1920; val h = w * 9 / 16
+        val picture = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(picture)
+        canvas.drawColor(0xFF0C0D11.toInt())
+        draw(canvas, w.toFloat(), h.toFloat())
+        val p = Paint(Paint.DITHER_FLAG)
+        p.shader = LinearGradient(0f, h.toFloat(), 0f, h * 0.5f, 0xD9000000.toInt(), 0, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, h * 0.5f, w.toFloat(), h.toFloat(), p)
+        p.shader = LinearGradient(0f, 0f, w * 0.5f, 0f, 0x99000000.toInt(), 0, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w * 0.5f, h.toFloat(), p)
+        val blur = blurred(picture)
+        val fast = try { picture.copy(Bitmap.Config.HARDWARE, false) } catch (e: Throwable) { null }
+        if (fast != null) picture.recycle()
+        return Art(fast ?: picture, blur, null).also { kept.put(name(key, true), it) }
+    }
+
+    fun glow(canvas: Canvas, x: Float, y: Float, r: Float, colour: Int) {
+        val none = colour and 0xFFFFFF
+        val half = none or ((colour ushr 24) * 45 / 100 shl 24)
+        canvas.drawCircle(x, y, r, Paint(Paint.DITHER_FLAG).apply { shader = RadialGradient(x, y, r, intArrayOf(colour, half, none), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP) })
+    }
+
+    /** A team's colour, never so bright that white words or its own crest are lost on it. */
+    fun calm(colour: Int): Int {
+        val r = colour shr 16 and 255; val g = colour shr 8 and 255; val b = colour and 255
+        val light = (r * 3 + g * 6 + b) / 10f
+        val s = if (light > 95f) 95f / light else 1f
+        return (255 shl 24) or ((r * s).toInt() shl 16) or ((g * s).toInt() shl 8) or (b * s).toInt()
     }
 
     /** The largest copy JustWatch has (1920 wide); small boxes keep the 1440 one. */
@@ -185,6 +241,11 @@ object HeroArt {
         if (imdb == null || !imdb.startsWith("tt")) return null
         val file = ImageLoader.file(c, logoUrl(imdb)) ?: return null
         val raw = decode(file.path, if (maxW < 400) 400 else 600) ?: return null
+        return trimmed(raw, maxW, maxH).also { raw.recycle() }
+    }
+
+    /** Just the drawn part of a logo, as large as fits in [maxW] x [maxH]; white if it's too dark to see. Null if it's empty or a solid block. */
+    fun trimmed(raw: Bitmap, maxW: Float, maxH: Float): Bitmap? {
         val w = raw.width; val h = raw.height
         val px = IntArray(w * h)
         raw.getPixels(px, 0, w, 0, 0, w, h)
@@ -196,7 +257,6 @@ object HeroArt {
                 // A black or very dark logo wouldn't show on the picture: white instead.
                 if (look.dark) colorFilter = PorterDuffColorFilter(-1, PorterDuff.Mode.SRC_IN)
             })
-        raw.recycle()
         return out
     }
 
