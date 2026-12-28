@@ -19,7 +19,10 @@ import java.util.UUID
  */
 object Ring {
     /** Something to tell the person, in plain words. */
-    class Problem(message: String) : Exception(message)
+    open class Problem(message: String) : Exception(message)
+    /** Ring won't talk to the internet address this TV is using, which on a VPN is one shared with strangers (it answers 406 to everything). */
+    class Refused(vpn: Boolean) : Problem(if (vpn) "Ring is turning away the address your VPN gave this TV. Open the VPN app, choose Change City, then try again."
+        else "Ring is turning this TV away for now. Try again in an hour.")
     class SignedOut : Exception("signed out")
 
     class Camera(val id: Long, val name: String, val bell: Boolean, val battery: Boolean, val offline: Boolean, val liveOff: Boolean)
@@ -60,7 +63,8 @@ object Ring {
 
     private fun ask(c: Context, method: String, url: String, json: JSONObject?, headers: Map<String, String>, wait: Int = 20_000, form: String? = null): Reply {
         val body = form ?: json?.toString()
-        val conn = HomeLine.open(c, url) { conn ->
+        val conn = java.net.URL(url).openConnection() as HttpURLConnection
+        try {
             conn.requestMethod = method
             conn.connectTimeout = 10_000; conn.readTimeout = wait
             conn.setRequestProperty("User-Agent", AGENT)
@@ -70,10 +74,9 @@ object Ring {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", if (form != null) "application/x-www-form-urlencoded" else "application/json")
             } else if (method != "GET") { conn.doOutput = true; conn.setFixedLengthStreamingMode(0) }
-        }
-        try {
             if (body != null) conn.outputStream.use { it.write(body.toByteArray()) } else if (method != "GET") conn.outputStream.close()
             val code = conn.responseCode
+            if (code == 406) throw Refused(Xtream.vpnOn(c))
             return Reply(code, (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() } ?: ByteArray(0))
         } finally { conn.disconnect() }
     }
@@ -199,8 +202,7 @@ object Ring {
         fun go(what: String, method: String, path: String, device: JSONObject) = try {
             val r = call(c, method, API + path, JSONObject().put("device", device)); "$what: ${r.code} ${r.why()}"
         } catch (e: Exception) { "$what: ${e.javaClass.simpleName} ${e.message}" }
-        try { key(c) } catch (_: Exception) {}
-        return listOf("route: ${HomeLine.route}", "address: ${if (address.isBlank()) "none" else "${address.length} letters"}",
+        return listOf("address: ${if (address.isBlank()) "none" else "${address.length} letters"}",
             go("session", "POST", "session", JSONObject().put("hardware_id", device(c)).put("metadata", about()).put("os", "android")),
             go("as now", "PATCH", "device", JSONObject().put("metadata", full()).put("os", "android").put("push_notification_token", address)),
             go("no address", "PATCH", "device", JSONObject().put("metadata", full()).put("os", "android")),
@@ -213,6 +215,6 @@ object Ring {
         if (!signedIn(c)) return "ring: not signed in"
         val list = try { cameras(c, fresh = true) } catch (e: Exception) { return "ring: signed in, but ${e.javaClass.simpleName} ${e.message}" }
         return "ring: signed in · ${list.count { it.bell }} doorbells, ${list.count { !it.bell }} cameras · " +
-            list.joinToString { (if (it.battery) "battery" else "wired") + (if (it.offline) " offline" else "") + (if (it.liveOff) " live view off" else "") } + " · pop-ups ${if (bellOn(c)) RingBell.state else "off"} · ${HomeLine.route}"
+            list.joinToString { (if (it.battery) "battery" else "wired") + (if (it.offline) " offline" else "") + (if (it.liveOff) " live view off" else "") } + " · pop-ups ${if (bellOn(c)) RingBell.state else "off"}"
     }
 }

@@ -113,7 +113,7 @@ class RingActivity : AppCompatActivity() {
                 if (isDestroyed || mine != go) return@runOnUiThread
                 val e = got.exceptionOrNull()
                 if (e is Ring.SignedOut) { askPhone(problem = "Ring has signed this TV out. Scan this with your phone to sign in again."); return@runOnUiThread }
-                if (e != null) { Diag.send(this, "ring", "cameras: ${e.javaClass.simpleName} ${e.message}"); stopped("Couldn’t reach Ring. Press OK to try again."); return@runOnUiThread }
+                if (e != null) { Diag.send(this, "ring", "cameras: ${e.javaClass.simpleName} ${e.message}"); stopped((e as? Ring.Refused)?.message ?: "Couldn’t reach Ring. Press OK to try again."); return@runOnUiThread }
                 all = got.getOrThrow()
                 val cam = all.firstOrNull { it.id == want } ?: all.firstOrNull()
                 when {
@@ -162,7 +162,7 @@ class RingActivity : AppCompatActivity() {
 
         @JavascriptInterface fun offer(sdp: String) = Bg.run {
             val ticket = try { Ring.ticket(applicationContext) } catch (e: Exception) {
-                ui { if (e is Ring.SignedOut) { hangUp(); go++; askPhone(problem = "Ring has signed this TV out. Scan this with your phone to sign in again.") } else stopped("Ring didn’t answer. Press OK to try again.", "ticket: ${e.message}") }
+                ui { if (e is Ring.SignedOut) { hangUp(); go++; askPhone(problem = "Ring has signed this TV out. Scan this with your phone to sign in again.") } else stopped((e as? Ring.Refused)?.message ?: "Ring didn’t answer. Press OK to try again.", "ticket: ${e.message}") }
                 return@run
             }
             ui {

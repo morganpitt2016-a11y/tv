@@ -81,6 +81,7 @@ object RingBell {
                 val s = "${e.javaClass.simpleName} ${e.message.orEmpty().take(200)}"
                 if (s != state) Diag.send(app, "ring", "bell: $s after ${(System.currentTimeMillis() - began) / 1000} s")
                 state = s
+                if (e is Ring.Refused) fails = 7                  // straight to the longest wait: asking again soon only makes it worse
             }
             // Try again soon, then less and less often (up to ten minutes).
             try { Thread.sleep(minOf(600_000L, 5_000L shl minOf(fails++, 7))) } catch (e: InterruptedException) { return }
