@@ -67,6 +67,7 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?, back: 
         isVerticalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
         clipChildren = false; clipToPadding = false
         addView(col)
+        words = head.view
     }
     page.addView(sv, FrameLayout.LayoutParams(-1, -1))
     detail = page

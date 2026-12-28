@@ -202,7 +202,7 @@ class WatchActivity : AppCompatActivity() {
         rows = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false; clipToPadding = false
-            setPadding(0, 0, 0, dp(c, 320f))
+            setPadding(0, 0, 0, dp(c, 360f))
         }
         scroll = RowScroll(c).apply {
             isVerticalScrollBarEnabled = false
@@ -321,10 +321,20 @@ class WatchActivity : AppCompatActivity() {
         armSaver()
         Coach.resume(this, "watch") { coachTarget(it) }
         detailFresh?.invoke()
+        if (!numbered) { numbered = true; handler.postDelayed({ fillNumbers() }, 6_000) }
         if (tab == "home" && rows.childCount > 0 && detail == null) { refreshPersonalRows(); refreshResumeRow() }
         else if (rows.childCount > 0 && detail == null) refreshResumeRow()
         // The player may still be saving where you got to: look again a moment later.
         handler.postDelayed({ if (!isFinishing && rows.childCount > 0 && detail == null) refreshResumeRow() }, 900)
+    }
+
+    /** Saved films without their IMDb number get it, and so their logo (once each time the app starts). */
+    private fun fillNumbers() = Bg.run {
+        if (!WatchCatalog.fillNumbers(applicationContext)) return@run
+        runOnUiThread {
+            // Not under the highlight: those rows are looked at again next time you come back.
+            if (!isDestroyed && tab == "home" && detail == null && currentFocus?.let { rowOf(it) } == null) refreshPersonalRows()
+        }
     }
 
     internal fun coachTarget(name: String): View? = when {
@@ -620,7 +630,31 @@ class WatchActivity : AppCompatActivity() {
 
     /** ScrollView that leaves scrolling to us (smooth row-by-row glide). */
     internal class RowScroll(c: Context) : ScrollView(c) {
+        /** Lines of words at the top (a film's page), which go one by one. */
+        var words: ViewGroup? = null
+        private val fade = dp(c, 48f).toFloat()
+        private val faded = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
         override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect?) = 0
+
+        /** Whatever is on its way off the top fades as it goes, so nothing is left there cut in half. */
+        override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+            super.onScrollChanged(l, t, oldl, oldt)
+            fadeAt(t)
+        }
+
+        /** Another page's rows may just have been put in: they start as they should be at this height. */
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); fadeAt(scrollY) }
+
+        private fun fadeAt(t: Int) {
+            val box = getChildAt(0) as? ViewGroup ?: return
+            for (i in 0 until box.childCount) box.getChildAt(i).let { if (it !== words) dim(it, (it.bottom - t) / fade.coerceAtMost(it.height.coerceAtLeast(1).toFloat())) }
+            words?.let { w -> for (i in 0 until w.childCount) w.getChildAt(i).let { dim(it, (w.top + it.top - t) / (fade / 2)) } }
+        }
+
+        private fun dim(v: View, a: Float) {
+            if (a < 1f) { faded.add(v); v.animate().cancel(); v.alpha = a.coerceAtLeast(0f) } else if (faded.remove(v)) v.alpha = 1f
+        }
     }
 
     // ---------- Cards ----------
@@ -697,6 +731,7 @@ class WatchActivity : AppCompatActivity() {
 
     companion object {
         internal const val FEATURE_MS = 10_000L
+        private var numbered = false
         /** "Who's watching?" when Watch opens: off (the profile is picked at home). */
         internal const val WATCH_WHO = false
         const val EXTRA_TAB = "tab"

@@ -447,7 +447,7 @@ object WatchCatalog {
     } catch (e: Exception) { null }
 
     private fun toJson(t: Title) = JSONObject().put("id", t.id).put("type", t.type).put("name", t.name).put("year", t.year)
-        .put("poster", t.poster).put("backdrop", t.backdrop).put("description", t.description).put("imdb", t.imdb ?: 0.0)
+        .put("poster", t.poster).put("backdrop", t.backdrop).put("description", t.description).put("imdb", t.imdb ?: 0.0).put("tt", t.imdbId.orEmpty())
         .put("genres", JSONArray(t.genres))
         .put("offers", JSONArray().apply { t.offers.forEach { put(JSONObject().put("p", it.provider.short).put("u", it.url).put("k", it.kind)) } })
 
@@ -460,7 +460,7 @@ object WatchCatalog {
             (0 until offers.length()).mapNotNull { i ->
                 val x = offers.getJSONObject(i)
                 byShort[x.optString("p")]?.takeIf { real(it) }?.let { Offer(it, x.optString("u"), x.optString("k")) }
-            })
+            }, o.optString("tt").takeIf { it.startsWith("tt") })
     }
 
     // ---------- Title details ----------
@@ -540,6 +540,30 @@ object WatchCatalog {
         titlesMemo[key] = raw to list
         return list
     }
+
+    /**
+     * Films saved before their IMDb number was kept with them have no logo or trailer: looks those numbers up (a few at a
+     * time, off the main thread). True if any were found.
+     */
+    fun fillNumbers(c: Context): Boolean {
+        var any = false
+        for (key in listOf(historyKey(c), listKey(c))) for (t in readTitles(c, key).filter { it.imdbId == null && GUIDE_ID.matches(it.id) }.take(8)) {
+            val number = try {
+                val ask = "content(country: ${country()}, language: \"en\") { externalIds { imdbId } }"
+                post("query { node(id: ${JSONObject.quote(t.id)}) { ... on Movie { $ask } ... on Show { $ask } } }", JSONObject())
+                    .optJSONObject("data")?.optJSONObject("node")?.optJSONObject("content")?.optJSONObject("externalIds")?.optString("imdbId")
+            } catch (e: Exception) { return any } ?: continue
+            if (!number.startsWith("tt")) continue
+            // Read again just before writing: the list may have changed while we asked.
+            val list = JSONArray(Prefs.string(c, key) ?: "[]")
+            for (i in 0 until list.length()) list.getJSONObject(i).let { if (it.optString("id") == t.id) it.put("tt", number) }
+            Prefs.setString(c, key, list.toString())
+            any = true
+        }
+        return any
+    }
+
+    private val GUIDE_ID = Regex("t[ms]\\d+")
 
     // ---------- Apps ----------
 

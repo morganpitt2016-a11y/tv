@@ -105,7 +105,7 @@ internal fun WatchActivity.refreshPersonalRows() {
     var at = findRow("resume")?.let { rows.indexOfChild(it) + 1 } ?: 0
     fun put(key: String, title: String, list: List<WatchCatalog.Title>) {
         val old = findRow(key)
-        val ids = list.map { it.id }
+        val ids = list.map { it.id + it.imdbId.orEmpty() }
         if (old != null && list.isNotEmpty() && old.getTag(R.id.card_info) == ids && rows.indexOfChild(old) == at) { at++; return }
         old?.let { rows.removeView(it) }
         if (list.isEmpty()) return
