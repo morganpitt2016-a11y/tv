@@ -28,11 +28,11 @@ import javax.net.ssl.X509TrustManager
 
 /**
  * The LG TV this box is plugged into, over the home network: LG lets an app that the TV's owner has accepted (once, on
- * the TV itself) change the input. It asks for that and nothing else. Everything here blocks, so call it off the main thread.
+ * the TV itself) change the input. It asks for what that takes and nothing else. Everything here blocks, so call it off the main thread.
  */
 object LgTv {
     /** One of the TV's sockets, as the TV describes it. */
-    class Input(val id: String, val label: String, val port: Int, val connected: Boolean)
+    class Input(val id: String, val label: String, val port: Int, val connected: Boolean, val app: String = "")
 
     enum class Said {
         DONE,
@@ -46,6 +46,9 @@ object LgTv {
     private const val KEY = "lg_key"
     private const val IP = "lg_ip"
     private const val CERT = "lg_cert"
+    private const val ALLOWED = "lg_allowed"
+    /** What the owner is asked to allow. To an LG, changing input is opening that input's own app, so it wants LAUNCH too. */
+    private val WANTS = listOf("LAUNCH", "CONTROL_INPUT_TV", "READ_INPUT_DEVICE_LIST")
     private const val SEARCH = "urn:lge-com:service:webos-second-screen:1"
 
     /** False only when the screen says it's some other make: another room's LG mustn't be switched from here. */
@@ -74,12 +77,14 @@ object LgTv {
             if (!link.register(asking)) return Said.REFUSED
             val inputs = link.ask("ssap://tv/getExternalInputList")?.optJSONArray("devices") ?: return Said.FAILED
             val to = pick(read(inputs)) ?: return Said.FAILED
-            if (link.ask("ssap://tv/switchInput", JSONObject().put("inputId", to.id)) != null) Said.DONE else Said.FAILED
+            val went = link.ask("ssap://tv/switchInput", JSONObject().put("inputId", to.id)) != null ||
+                to.app.isNotBlank() && link.ask("ssap://system.launcher/launch", JSONObject().put("id", to.app)) != null
+            if (went) Said.DONE else Said.FAILED
         } finally { link.shut() }
     }
 
     private fun read(a: JSONArray) = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map {
-        Input(it.optString("id"), it.optString("label") + " " + it.optString("icon").substringAfterLast('/'), it.optInt("port"), it.optBoolean("connected"))
+        Input(it.optString("id"), it.optString("label") + " " + it.optString("icon").substringAfterLast('/'), it.optInt("port"), it.optBoolean("connected"), it.optString("appId"))
     }
 
     private fun find(ms: Long): String? = try {
@@ -127,10 +132,10 @@ object LgTv {
         }
 
         fun register(asking: () -> Unit): Boolean {
-            val wants = JSONArray(listOf("CONTROL_INPUT_TV", "READ_INPUT_DEVICE_LIST"))
             val hello = JSONObject().put("forcePairing", false).put("pairingType", "PROMPT")
-                .put("manifest", JSONObject().put("manifestVersion", 1).put("appVersion", "1.0").put("permissions", wants))
-            Prefs.string(app, KEY)?.let { hello.put("client-key", it) }
+                .put("manifest", JSONObject().put("manifestVersion", 1).put("appVersion", "1.0").put("permissions", JSONArray(WANTS)))
+            // Accepted for less than it needs now: ask again.
+            if (Prefs.string(app, ALLOWED) == WANTS.toString()) Prefs.string(app, KEY)?.let { hello.put("client-key", it) }
             ws?.send(JSONObject().put("type", "register").put("id", "register").put("payload", hello).toString())
             val end = SystemClock.uptimeMillis() + 60_000
             while (true) {
@@ -138,7 +143,7 @@ object LgTv {
                 val p = m.optJSONObject("payload")
                 when (m.optString("type")) {
                     "registered" -> {
-                        p?.optString("client-key")?.takeIf { it.isNotBlank() }?.let { Prefs.setString(app, KEY, it) }
+                        p?.optString("client-key")?.takeIf { it.isNotBlank() }?.let { Prefs.setString(app, KEY, it); Prefs.setString(app, ALLOWED, WANTS.toString()) }
                         certs.seen?.let { Prefs.setString(app, CERT, it) }
                         return true
                     }
@@ -157,7 +162,10 @@ object LgTv {
                 val m = next(end) ?: return null
                 if (m.optString("id") != id) continue
                 val p = m.optJSONObject("payload") ?: JSONObject()
-                if (m.optString("type") == "error" || !p.optBoolean("returnValue", true)) { why = "$uri: ${m.optString("error")} ${p.optString("errorText")}"; return null }
+                if (m.optString("type") == "error" || !p.optBoolean("returnValue", true)) {
+                    why = listOfNotNull(why, "$uri: ${m.optString("error")} ${p.optString("errorText")}").joinToString("; ")
+                    return null
+                }
                 return p
             }
         }

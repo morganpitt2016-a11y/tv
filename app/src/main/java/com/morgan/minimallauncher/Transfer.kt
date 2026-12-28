@@ -34,7 +34,7 @@ object Transfer {
 
     /** Settings that belong to one TV only and are never copied. */
     private val SKIP_KEYS = listOf("diag_id", "diag_on", "remote_key", "upd_last", "upd_pending", "wiz_key", "philips_lights", "philips_lit", "philips_main",
-        "lg_key", "lg_ip", "lg_cert", "xbox_hdmi")
+        "lg_key", "lg_ip", "lg_cert", "lg_allowed", "xbox_hdmi")
     // Small enough that the drop-box always takes it (the TV now keeps big voice / speech / AI files - not copied).
     private const val MAX_FILE = 512 * 1024
     private const val MAX_TOTAL = 2 * 1024 * 1024
