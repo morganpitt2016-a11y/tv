@@ -69,6 +69,8 @@ object SubtitleModel {
     /** The small one for spoken words: here already, or fetched now (28 MB, blocking - off the main thread). */
     fun ensureQuick(c: Context): Boolean = has(c, Model.TINY) || fetch(c, Model.TINY)
     fun quickReady(c: Context) = has(c, Model.TINY)
+    /** Any one of them, for the TV's own speed tests. */
+    fun ensureFor(c: Context, m: Model): Boolean = has(c, m) || fetch(c, m)
 
     @Synchronized private fun fetch(c: Context, m: Model): Boolean {
         if (has(c, m)) return true

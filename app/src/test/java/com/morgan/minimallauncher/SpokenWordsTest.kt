@@ -13,12 +13,49 @@ class SpokenWordsTest {
         assertEquals("Find", SpokenWords.tidy("Find"))
     }
 
+    private val library = listOf("the mentalist", "x men", "x men the last stand", "men in black", "the list", "schindlers list", "mean girls", "the mechanic",
+        "the specialist", "the analyst", "mindhunter", "man of steel", "lone star", "lone survivor", "the ivory game", "peaky blinders", "eight below",
+        "blinded by the light", "fury", "the covenant", "prison break", "breaking bad", "the bear", "the wire", "the boys", "gladiator", "gladiator ii",
+        "the lord of the rings the two towers", "the lord of the rings the return of the king", "oppenheimer")
+    private fun ask(heard: String) = SpokenWords.rank(heard, library, library.map { SpokenWords.sounds(it) })
+    private fun plays(heard: String) = ask(heard).takeIf { SpokenWords.certain(it) }?.first()?.title
+
     @Test fun misheardTitlesAreFoundByTheirSound() {
-        val titles = listOf("lone star", "lone survivor", "the ivory game", "peaky blinders", "eight below", "blinded by the light", "fury", "the covenant")
-        assertEquals("lone survivor", SpokenWords.closest("Loans of Iver", titles.asSequence()))
-        assertEquals("peaky blinders", SpokenWords.closest("Eighty blinders", titles.asSequence()))
-        assertNull(SpokenWords.closest("Oppenheimer", titles.asSequence()))
-        assertNull(SpokenWords.closest("Furry", titles.asSequence()))
+        assertEquals("the mentalist", plays("the men's list"))              // it played X-Men: The Last Stand
+        assertEquals("lone survivor", plays("Loans of Iver"))
+        assertEquals("peaky blinders", plays("Eighty blinders"))
+        assertEquals("prison break", plays("prison brake"))
+        assertEquals("the bear", plays("the bare"))
+        assertEquals("fury", plays("Furry"))
+    }
+
+    @Test fun playRunIntoTheTitle() {
+        val more = library + listOf("slow horses", "the sopranos", "ozark", "sherlock", "late night", "the hurt locker")
+        fun plays(heard: String) = SpokenWords.rank(heard, more, more.map { SpokenWords.sounds(it) }, run = true).takeIf { SpokenWords.certain(it) }?.first()?.title
+        // All as the TV really heard them.
+        assertEquals("slow horses", plays("Place low horses."))
+        assertEquals("the sopranos", plays("Plater sopranos."))
+        assertEquals("ozark", plays("Playo's Ark,"))
+        assertEquals("sherlock", plays("Place her lock,"))
+        assertEquals("the hurt locker", plays("Played a hurt locker."))
+        assertEquals("the mentalist", plays("The Mentalist"))               // and said without "play"
+    }
+
+    @Test fun whatWasSaidExactlyAlwaysWins() {
+        assertEquals("gladiator", plays("Gladiator"))
+        assertEquals("the list", plays("The List"))
+        assertEquals("x men", plays("X-Men"))
+    }
+
+    @Test fun nothingIsPlayedUnlessItsClear() {
+        // Two films are equally right: you choose.
+        val rings = ask("Lord of the Rings")
+        assertEquals(2, rings.count { it.sure >= 0.9f })
+        assertEquals(false, SpokenWords.certain(rings))
+        // Not in the library: nothing, not the nearest thing.
+        assertNull(plays("Desperate Housewives"))
+        assertNull(plays("Interstellar"))
+        assertNull(plays(""))
     }
 
     @Test fun numbersAsTheyreWrittenInTitles() {

@@ -38,14 +38,17 @@ internal object VoiceEngine {
     @Synchronized private fun load(c: Context): OfflineRecognizer {
         recognizer?.let { return it }
         val t = SystemClock.uptimeMillis()
-        val d = SubtitleModel.dir(c, SubtitleModel.Model.TINY)
+        return make(c, SubtitleModel.Model.TINY).also { recognizer = it; loadMs = SystemClock.uptimeMillis() - t }
+    }
+
+    private fun make(c: Context, m: SubtitleModel.Model): OfflineRecognizer {
+        val d = SubtitleModel.dir(c, m)
         val model = OfflineModelConfig(moonshine = OfflineMoonshineModelConfig(
             encoder = File(d, "encoder_model.ort").path, mergedDecoder = File(d, "decoder_model_merged.ort").path))
         model.tokens = File(d, "tokens.txt").path
         model.numThreads = 3
         model.provider = "cpu"
         return OfflineRecognizer(null, OfflineRecognizerConfig(featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80), modelConfig = model))
-            .also { recognizer = it; loadMs = SystemClock.uptimeMillis() - t }
     }
 
     /** The words in [clip] (16 kHz). Blocking: off the main thread. */
@@ -72,17 +75,27 @@ internal object VoiceEngine {
     }
 
     /** For the TV's log: how fast and how right it is on recordings put in the app's "hear" folder. Off the main thread. */
-    fun test(c: Context): String {
+    fun test(c: Context, bigger: Boolean = false): String {
         val files = File(c.getExternalFilesDir(null), "hear").listFiles()?.filter { it.extension == "wav" }?.sorted().orEmpty()
         if (!SubtitleModel.ensureQuick(c)) return "no model: ${SubtitleModel.lastError}"
         dropIfIdle(now = true)
-        synchronized(this) { load(c) }
-        return "loaded in $loadMs ms\n" + files.joinToString("\n") { f ->
+        val m = SubtitleModel.Model.MOONSHINE
+        if (bigger && !SubtitleModel.ensureFor(c, m)) return "no model: ${SubtitleModel.lastError}"
+        val t0 = SystemClock.uptimeMillis()
+        val other = if (bigger) make(c, m) else null
+        if (other == null) synchronized(this) { load(c) }
+        val loaded = SystemClock.uptimeMillis() - t0
+        try { return "loaded in $loaded ms\n" + files.joinToString("\n") { f ->
             val b = f.readBytes()
             val clip = FloatArray((b.size - 44).coerceAtLeast(0) / 2) { i -> ((b[45 + i * 2].toInt() shl 8) or (b[44 + i * 2].toInt() and 0xFF)) / 32768f }
             val t = SystemClock.uptimeMillis()
-            val said = hear(c, clip)
-            "${f.nameWithoutExtension}: \"$said\" in ${SystemClock.uptimeMillis() - t} ms"
-        }
+            val said = if (other != null) decode(other, clip) else hear(c, clip)
+            val ms = SystemClock.uptimeMillis() - t
+            val t2 = SystemClock.uptimeMillis()
+            val plain = SpokenWords.tidy(said.replace(Regex("(?i)^play[-,:]+ ?"), "Play "))
+            val found = try { Xtream.heard(c, plain, run = plain.length >= said.trimEnd('.', '!', '?', ',', ' ').length) } catch (e: Exception) { emptyList() }
+            "${f.nameWithoutExtension}: \"$said\" in $ms ms → ${if (Xtream.certain(found)) "plays" else "asks"} " +
+                found.joinToString(" / ") { "${it.name} ${(it.sure * 100).toInt()}" } + " in ${SystemClock.uptimeMillis() - t2} ms"
+        } } finally { other?.release() }
     }
 }

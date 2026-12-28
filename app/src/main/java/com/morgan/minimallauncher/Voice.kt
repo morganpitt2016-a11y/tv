@@ -35,7 +35,7 @@ class VoiceActivity : AppCompatActivity() {
             if (e.action == android.view.KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
                 pressedAt = now; held = true
                 val up = showing?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
-                if (up != null) up.ears?.finish() else open(c)
+                if (up != null) up.again() else open(c)
             } else if (e.action == android.view.KeyEvent.ACTION_UP && held) {
                 held = false
                 val ms = now - pressedAt
@@ -101,7 +101,16 @@ class VoiceActivity : AppCompatActivity() {
     /** Pressed again while it listens (Android opens the card for that press too): that's all you're saying. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action != null) ears?.finish()
+        if (intent.action != null) again()
+    }
+
+    private var heardIt = false
+    private var asking: android.app.Dialog? = null
+    /** The button again: finished speaking if it's still listening, or another go if it got it wrong. */
+    private fun again() {
+        if (!heardIt) { ears?.finish(); return }
+        asking?.let { it.setOnDismissListener(null); it.dismiss() }; asking = null
+        recreate()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -134,12 +143,14 @@ class VoiceActivity : AppCompatActivity() {
                 if (said.isNullOrBlank()) { finish(); return@runOnUiThread }
                 // How long it took, never what was said when it's only a search.
                 Diag.send(app, "voice", (if (forWords) "heard ${said.split(' ').size} words" else "heard: \"$said\"") + " · ${ears?.timing}")
+                heardIt = true
                 val r = reply
                 if (r != null) { reply = null; finish(); r(said); return@runOnUiThread }
                 heading.text = "“${said.trim().trimEnd('.')}”"
                 act(said)
             } })
         ears?.start()
+        if (!forWords) Bg.run { Xtream.warmSounds(app) }              // ready to match by the time you've finished
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
@@ -154,7 +165,10 @@ class VoiceActivity : AppCompatActivity() {
     }
 
     private fun act(raw: String) {
-        val s = raw.lowercase().trim().trimEnd('.', '!', '?')
+        // As it's meant: "Play-reacher", "Could BBC One on" (put).
+        val s = raw.lowercase().trim().trimEnd('.', '!', '?', ',').replace(Regex("^(play|watch|put)[-,:]+ ?"), "$1 ")
+            .replace(Regex("^(could|but|pot|foot|cut) (.+) on$"), "put $2 on")
+        val playing = s.startsWith("play ") || s.startsWith("watch ")          // "Play The Hitchhiker's Guide" isn't the TV guide
         val app = applicationContext
         fun open(cls: Class<*>, tab: String? = null) {
             startActivity(Intent(this, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { tab?.let { putExtra(WatchActivity.EXTRA_TAB, it) } }); finish()
@@ -163,9 +177,9 @@ class VoiceActivity : AppCompatActivity() {
         lights(s)?.let { said -> GlassUi.toast(this, said); finish(); return }
         when {
             s in listOf("home", "go home") -> { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish(); return }
-            s.contains("guide") -> { open(LiveGuideActivity::class.java); return }
+            !playing && s.contains("guide") -> { open(LiveGuideActivity::class.java); return }
             s == "sport" || s == "sports" || s.contains("football") && s.length < 20 -> { open(WatchActivity::class.java, "sport"); return }
-            s.contains("settings") -> { open(SettingsActivity::class.java); return }
+            !playing && s.contains("settings") -> { open(SettingsActivity::class.java); return }
             s.startsWith("open ") || s.startsWith("launch ") -> { openApp(s.substringAfter(' ')); return }
         }
         // "Play the bit where Jim proposes to Pam": Claude works out the show, episode and moment, and it plays from there.
@@ -181,42 +195,71 @@ class VoiceActivity : AppCompatActivity() {
             else -> s
         }
         // Not an everyday command ("play X", "put X on"): the TV's AI works out what you meant.
-        if (cw == null && pw == null && s.split(' ').size > 3 && Brain.supported(app)) { understand(raw); return }
+        // Unless it's a title that ran into "play" ("Place low horses" is "Play Slow Horses").
+        if (cw == null && pw == null && s.split(' ').size > 3) {
+            heading.text = "Finding it…"
+            Bg.run {
+                val found = if (s.length > 60 || !Xtream.isSetUp(app)) emptyList() else try { Xtream.heard(app, s, run = true) } catch (e: Exception) { emptyList() }
+                val clear = Xtream.certain(found)
+                if (clear) Diag.send(app, "voice", "\"$s\" → plays ${found.first().name} ${(found.first().sure * 100).toInt()}")
+                runOnUiThread { if (!isDestroyed) when { clear -> put(found.first()); Brain.supported(app) -> { heading.text = "“${raw.trim().trimEnd('.')}”"; understand(raw) }; else -> find(raw, what) } }
+            }
+            return
+        }
         find(raw, what, cw, pw)
     }
 
-    /** Play / put on what was named: a channel, a series or a film from Dodgy Box (else a search). */
+    /**
+     * Play / put on what was named: a channel, a series or a film from Dodgy Box. Titles are matched by how they sound,
+     * and only one that's clearly right is played; otherwise you choose from the nearest, or search.
+     */
     private fun find(raw: String, what: String, cw: String? = null, pw: String? = null) {
         val app = applicationContext
         if (!Xtream.isSetUp(app)) { search(raw); return }
-        GlassUi.toast(this, "Looking for “$what”…")
+        heading.text = "Finding it…"; words.visibility = android.view.View.GONE
         Bg.run {
-            val channel = if (cw != null || pw != null || what.split(' ').size <= 3) findChannel(app, what) else null
-            val lib = if (channel == null) try { Xtream.searchLibrary(app, what, 3) } catch (e: Exception) { null } else null
+            val t0 = android.os.SystemClock.uptimeMillis()
+            val found = try { Xtream.heard(app, what, run = cw == null && pw == null) } catch (e: Exception) { emptyList() }
+            val exact = (found.firstOrNull()?.sure ?: 0f) > 1f
+            // "Put BBC One on" is a channel first; "Play Friends" is the series, even if a channel has that name too.
+            val channel = if (cw != null || (!exact && (pw != null || what.split(' ').size <= 3))) findChannel(app, what, bySound = cw != null) else null
+            val clear = Xtream.certain(found)
+            Diag.send(app, "voice", "\"$what\" → " + (if (channel != null) "channel ${channel.name}" else (if (clear) "plays " else "asks ") +
+                found.joinToString(" / ") { "${it.name} ${(it.sure * 100).toInt()}" }) + " in ${android.os.SystemClock.uptimeMillis() - t0} ms")
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                val film = lib?.first?.firstOrNull()
-                val show = lib?.second?.firstOrNull()
-                val exactFilm = film != null && TextMatch.vodKey(Xtream.clean(film.name)) == TextMatch.vodKey(what)
                 when {
                     channel != null -> {
+                        heading.text = channel.name
                         PlayerActivity.play(this, Xtream.liveUrl(app, channel.id), channel.name, live = true, subtitle = LiveGuide.nowNext(app, channel.name),
                             eyebrow = "LIVE", alt = Xtream.liveUrl(app, channel.id, hls = true), liveId = channel.id, liveCat = channel.category)
                         finish()
                     }
-                    show != null && (!exactFilm) -> {
-                        startActivity(Intent(this, EpisodesActivity::class.java).putExtra(EpisodesActivity.EXTRA_NAME, Xtream.clean(show.name))
-                            .putExtra(EpisodesActivity.EXTRA_IMAGE, show.cover).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        finish()
-                    }
-                    film != null -> {
-                        PlayerActivity.play(this, Xtream.vodUrl(app, film), Xtream.clean(film.name), live = false, eyebrow = "FILM", image = film.icon)
-                        finish()
-                    }
-                    else -> search(raw)
+                    clear -> put(found.first())
+                    found.isNotEmpty() -> choose(raw, what, found)
+                    else -> search(SpokenWords.tidy(raw))
                 }
             }
         }
+    }
+
+    private fun put(h: Xtream.Heard) {
+        val app = applicationContext
+        heading.text = h.name
+        if (h.show != null) startActivity(Intent(this, EpisodesActivity::class.java).putExtra(EpisodesActivity.EXTRA_NAME, h.name)
+            .putExtra(EpisodesActivity.EXTRA_IMAGE, h.show.cover).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        else if (h.film != null) PlayerActivity.play(this, Xtream.vodUrl(app, h.film), h.name, live = false, eyebrow = "FILM", image = h.film.icon)
+        finish()
+    }
+
+    /** Not sure which you meant: the nearest few, never a guess that just starts playing. */
+    private fun choose(raw: String, what: String, found: List<Xtream.Heard>) {
+        heading.text = "Did you mean…"
+        val d = GlassDialog(this).title("Did you mean…")
+        val both = found.any { it.show != null } && found.any { it.film != null }
+        for (h in found) d.button(h.name + if (both) (if (h.show != null) " (series)" else " (film)") else "") { put(h) }
+        d.button("Search for “$what”") { search(SpokenWords.tidy(raw)) }
+        asking = d.show().also { it.setOnDismissListener { finish() } }
     }
 
     /** "Play the bit where…": Claude names the episode and the minute; Dodgy Box plays it from just before then. */
@@ -364,13 +407,17 @@ class VoiceActivity : AppCompatActivity() {
         return null
     }
 
-    /** A channel whose name matches what was said ("bbc one", "sky sports main event"). */
-    private fun findChannel(c: Context, said: String): Xtream.Live? {
-        val want = TextMatch.normalise(said.replace(" plus one", " +1").replace("one", "one"))
+    /** A channel whose name matches what was said ("bbc one", "sky sports main event"); [bySound]: or clearly sounds like it. */
+    private fun findChannel(c: Context, said: String, bySound: Boolean): Xtream.Live? {
+        val want = TextMatch.normalise(said.replace(" plus one", " +1"))
         if (want.isBlank()) return null
         val all = try { Xtream.best(Xtream.live(c)) } catch (e: Exception) { return null }
-        return all.firstOrNull { TextMatch.normalise(it.name) == want }
-            ?: all.firstOrNull { TextMatch.matches(TextMatch.normalise(it.name), want) }
+        val names = all.map { TextMatch.normalise(it.name) }
+        (names.indexOf(want).takeIf { it >= 0 } ?: names.indexOfFirst { TextMatch.matches(it, want) }.takeIf { it >= 0 })?.let { return all[it] }
+        if (!bySound) return null
+        val once = names.distinct()
+        val near = SpokenWords.rank(want, once, once.map { SpokenWords.sounds(it) })
+        return if (SpokenWords.certain(near)) all[names.indexOf(near.first().title)] else null
     }
 
     private fun openApp(name: String) {

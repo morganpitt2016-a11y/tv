@@ -144,7 +144,7 @@ object Diag {
             cmd == "subload" -> thread(isDaemon = true) { send(app, "subload", try { LiveSubtitles.loadTest(app) } catch (e: Throwable) { "${e.javaClass.simpleName}: ${e.message}" }) }
             cmd == "ring" -> thread(isDaemon = true) { send(app, "ring", Ring.status(app)) }
             cmd == "ringtest" -> main.post { RingBell.show(app, 0L, "Front Door", test = true) }
-            cmd == "hear" -> thread(isDaemon = true) { send(app, "hear", try { VoiceEngine.test(app) } catch (e: Throwable) { "${e.javaClass.simpleName}: ${e.message}" }) }
+            cmd == "hear" || cmd == "hear bigger" -> thread(isDaemon = true) { send(app, "hear", try { VoiceEngine.test(app, bigger = cmd != "hear") } catch (e: Throwable) { "${e.javaClass.simpleName}: ${e.message}" }) }
             cmd == "subs" -> send(app, "subs", onMain { PlayerActivity.subsReport() })
             cmd == "brain" -> thread(isDaemon = true) { send(app, "brain", try { Brain.selfTest(app) } catch (e: Throwable) { "brain test crashed: ${e.javaClass.simpleName}: ${e.message}" }) }
             cmd == "screen" -> send(app, "screen", onMain { TiviTuner.tiviScreen() })

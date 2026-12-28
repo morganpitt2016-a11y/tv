@@ -437,9 +437,36 @@ object Xtream {
         return rank(vodByKey(c)) { it.id } to rank(seriesByKey(c)) { it.id }
     }
 
-    /** Heard slightly wrong ("Loans of Iver"): the title in your library that sounds like it, or null. */
-    fun soundsLike(c: Context, heard: String): String? =
-        SpokenWords.closest(TextMatch.vodKey(heard), vodByKey(c).keys.asSequence() + seriesByKey(c).keys.asSequence())
+    /** Something in your library that may be what was said: [sure] as in [SpokenWords.Guess]. */
+    class Heard(val name: String, val sure: Float, val film: Vod?, val show: Series?)
+
+    /** How every title sounds, worked out once (while you're still speaking) and let go if the TV needs the room. */
+    private class Sounds(val films: Any, val shows: Any, val titles: List<String>, val sounds: List<String>)
+    @Volatile private var soundsRef: java.lang.ref.SoftReference<Sounds>? = null
+    private val soundsLock = Any()
+    private fun soundsOf(c: Context): Sounds {
+        val films = vodByKey(c); val shows = seriesByKey(c)
+        fun ready() = soundsRef?.get()?.takeIf { it.films === films && it.shows === shows }
+        return ready() ?: synchronized(soundsLock) {
+            ready() ?: (films.keys + shows.keys).toList().let { t -> Sounds(films, shows, t, t.map { SpokenWords.sounds(it) }) }
+                .also { soundsRef = java.lang.ref.SoftReference(it) }
+        }
+    }
+    fun warmSounds(c: Context) { try { if (isSetUp(c)) soundsOf(c) } catch (_: Exception) {} }
+
+    /** What was said, matched by its sound to your library, best first. Off the main thread. */
+    fun heard(c: Context, said: String, n: Int = 4, run: Boolean = false): List<Heard> {
+        val s = soundsOf(c)
+        // "Twelve Strong" is written 12 Strong: tried both ways.
+        val found = listOfNotNull(said, SpokenWords.figures(said)).flatMap { SpokenWords.rank(it, s.titles, s.sounds, n, run) }
+            .sortedByDescending { it.sure }.distinctBy { it.title }.take(n)
+        val films = vodByKey(c); val shows = seriesByKey(c)
+        return found.flatMap { g ->
+            val f = films[g.title]?.maxByOrNull { it.id }; val v = shows[g.title]?.maxByOrNull { it.id }
+            listOfNotNull(v?.let { Heard(clean(it.name), g.sure, null, it) }, f?.let { Heard(clean(it.name), g.sure, it, null) })
+        }.take(n)
+    }
+    fun certain(h: List<Heard>) = SpokenWords.certain(h.map { SpokenWords.Guess(it.name, it.sure) })
 
     /** Same word give or take a slip: one letter wrong, missing or extra (two for long words); also a prefix of it. */
     private fun near(word: String, typed: String): Boolean {

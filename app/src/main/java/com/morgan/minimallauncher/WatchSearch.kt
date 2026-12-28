@@ -83,7 +83,7 @@ internal fun WatchActivity.showSearchBar(focus: Boolean) {
             type = { ch -> field.text.append(if (field.text.isEmpty() || field.text.endsWith(" ")) ch.uppercase() else ch); field.setSelection(field.text.length) },
             delete = { if (field.text.isNotEmpty()) field.text.delete(field.text.length - 1, field.text.length) },
             clear = { field.text.clear() },
-            speak = { VoiceActivity.listen(c, "Say a film, show, person or channel") { said -> if (!said.isNullOrBlank() && !isDestroyed) searchSaid(said) } })
+            speak = { Bg.run { Xtream.warmSounds(applicationContext) }; VoiceActivity.listen(c, "Say a film, show, person or channel") { said -> if (!said.isNullOrBlank() && !isDestroyed) searchSaid(said) } })
         searchKeys = keys
         addView(keys, LinearLayout.LayoutParams(-1, dp(c, 46f)).apply { topMargin = dp(c, 9f) })
         root.addView(this, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(c, SIDE), dp(c, 76f), dp(c, SIDE), 0) })
@@ -101,11 +101,14 @@ private fun WatchActivity.searchSaid(said: String) {
     if (!Xtream.isSetUp(this)) { search(q); return }
     val app = applicationContext
     Bg.run {
-        fun finds(s: String) = try { Xtream.searchLibrary(app, s, 1).let { it.first.isNotEmpty() || it.second.isNotEmpty() } } catch (e: Exception) { false }
+        fun begins(s: String, name: String) = TextMatch.vodKey(name).removePrefix("the ").startsWith(TextMatch.vodKey(s).removePrefix("the "))
+        val heard = try { Xtream.heard(app, q) } catch (e: Exception) { emptyList() }
+        val first = heard.firstOrNull()
         val best = when {
-            finds(q) -> q
-            figures != null && finds(figures) -> figures
-            else -> try { Xtream.soundsLike(app, q)?.replaceFirstChar { it.uppercase() } } catch (e: Exception) { null } ?: q
+            first == null || begins(q, first.name) -> q
+            figures != null && begins(figures, first.name) -> figures
+            Xtream.certain(heard) -> first.name.replace(Regex("\\s*[(\\[](19|20)\\d\\d[)\\]]"), "")
+            else -> q
         }
         runOnUiThread { if (!isDestroyed) search(best) }
     }
