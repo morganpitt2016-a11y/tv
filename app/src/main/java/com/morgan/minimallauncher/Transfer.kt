@@ -65,9 +65,9 @@ object Transfer {
         val prefsDir = File(app.applicationInfo.dataDir, "shared_prefs")
         val prefs = data.getJSONObject("prefs")
         prefsDir.mkdirs()
-        prefsDir.listFiles()?.forEach { if (it.name != RING_PREFS) it.delete() }
+        prefsDir.listFiles()?.forEach { if (it.name !in Vault.ALL) it.delete() }
         for (name in prefs.keys()) {
-            if (name.contains('/') || !name.endsWith(".xml") || name == RING_PREFS) continue
+            if (name.contains('/') || !name.endsWith(".xml") || name in Vault.ALL) continue
             var xml = prefs.getString(name)
             if (name == "launcher_settings.xml") xml = withKept(xml, keepPrefs)
             File(prefsDir, name).writeText(xml)
@@ -92,13 +92,12 @@ object Transfer {
     // ---------- Packing ----------
 
     // The doorbell's sign-in and pictures never leave the TV they're on (and a copy arriving doesn't wipe them).
-    private const val RING_PREFS = "ring.xml"
     private const val RING_DIR = "ring"
 
     private fun pack(app: Context): ByteArray {
         val prefs = JSONObject()
         File(app.applicationInfo.dataDir, "shared_prefs").listFiles()?.forEach { f ->
-            if (f.isFile && f.name.endsWith(".xml") && f.name != RING_PREFS) prefs.put(f.name, strip(f.readText()))
+            if (f.isFile && f.name.endsWith(".xml") && f.name !in Vault.ALL) prefs.put(f.name, strip(f.readText()))
         }
         val files = JSONObject()
         var total = 0L

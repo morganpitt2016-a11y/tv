@@ -1,20 +1,11 @@
 package com.morgan.minimallauncher
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
-import java.security.KeyStore
 import java.util.UUID
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * The Ring doorbell, the unofficial way: Ring has no open door for home projects, so this talks to the same servers
@@ -36,35 +27,11 @@ object Ring {
     private const val AGENT = "android:com.ringapp"
     private const val API = "https://api.ring.com/clients_api/"
 
-    private fun prefs(c: Context) = c.getSharedPreferences("ring", Context.MODE_PRIVATE)       // on its own, so it's in no settings copy or report
-
-    // ---------- Kept on this TV only ----------
-
-    private fun lock(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey("ring", null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder("ring", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
-            generateKey()
-        }
-    }
-
-    /** Written to the disk before this returns: Ring's pass changes each time, and losing the new one means signing in again. */
-    @Synchronized internal fun keep(c: Context, name: String, value: String?) {
-        val e = prefs(c).edit()
-        if (value == null) e.remove(name) else {
-            val ci = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, lock()) }
-            e.putString(name, Base64.encodeToString(ci.iv + ci.doFinal(value.toByteArray()), Base64.NO_WRAP))
-        }
-        e.commit()
-    }
-
-    @Synchronized internal fun kept(c: Context, name: String): String? = try {
-        prefs(c).getString(name, null)?.let { Base64.decode(it, Base64.NO_WRAP) }?.let { b ->
-            String(Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, lock(), GCMParameterSpec(128, b, 0, 12)); doFinal(b, 12, b.size - 12) })
-        }
-    } catch (e: Exception) { null }
+    // Kept on this TV only.
+    private val vault = Vault(Vault.RING)
+    private fun prefs(c: Context) = vault.prefs(c)
+    internal fun keep(c: Context, name: String, value: String?) = vault.keep(c, name, value)
+    internal fun kept(c: Context, name: String): String? = vault.kept(c, name)
 
     fun signedIn(c: Context) = prefs(c).contains("pass")
 
@@ -91,20 +58,21 @@ object Ring {
         fun json() = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
     }
 
-    private fun ask(method: String, url: String, json: JSONObject?, headers: Map<String, String>, wait: Int = 20_000, form: String? = null): Reply {
-        val conn = URL(url).openConnection() as HttpURLConnection
-        try {
+    private fun ask(c: Context, method: String, url: String, json: JSONObject?, headers: Map<String, String>, wait: Int = 20_000, form: String? = null): Reply {
+        val body = form ?: json?.toString()
+        val conn = HomeLine.open(c, url) { conn ->
             conn.requestMethod = method
             conn.connectTimeout = 10_000; conn.readTimeout = wait
             conn.setRequestProperty("User-Agent", AGENT)
             conn.setRequestProperty("Accept", "application/json")          // Ring turns some requests away without it
             headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-            val body = form ?: json?.toString()
             if (body != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", if (form != null) "application/x-www-form-urlencoded" else "application/json")
-                conn.outputStream.use { it.write(body.toByteArray()) }
-            } else if (method != "GET") { conn.doOutput = true; conn.setFixedLengthStreamingMode(0); conn.outputStream.close() }
+            } else if (method != "GET") { conn.doOutput = true; conn.setFixedLengthStreamingMode(0) }
+        }
+        try {
+            if (body != null) conn.outputStream.use { it.write(body.toByteArray()) } else if (method != "GET") conn.outputStream.close()
             val code = conn.responseCode
             return Reply(code, (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() } ?: ByteArray(0))
         } finally { conn.disconnect() }
@@ -115,7 +83,7 @@ object Ring {
 
     /** You're in: swap the code Ring gave your phone for this TV's pass. */
     internal fun finish(c: Context, visit: RingVisit, code: String) {
-        val r = ask("POST", "${RingVisit.SITE}/oauth/token", null, mapOf("hardware_id" to device(c)), form = visit.swap(code))
+        val r = ask(c, "POST", "${RingVisit.SITE}/oauth/token", null, mapOf("hardware_id" to device(c)), form = visit.swap(code))
         if (r.code == 400 || r.code == 401) throw Problem("Ring says that address is used up or too old. Sign in again from step 1, then paste the new one.")
         if (r.code !in 200..299) throw Problem("Ring let you in, but then wouldn’t finish (${r.code}). Try again in a few minutes.")
         take(c, r.json()); cams = null
@@ -137,7 +105,7 @@ object Ring {
     private fun key(c: Context, stale: String? = null): String = synchronized(passLock) {
         access?.takeIf { it != stale && System.currentTimeMillis() < accessUntil }?.let { return it }
         val pass = kept(c, "pass") ?: throw SignedOut()
-        val r = ask("POST", "https://oauth.ring.com/oauth/token", JSONObject().put("client_id", "ring_official_android").put("scope", "client")
+        val r = ask(c, "POST", "https://oauth.ring.com/oauth/token", JSONObject().put("client_id", "ring_official_android").put("scope", "client")
             .put("grant_type", "refresh_token").put("refresh_token", pass), mapOf("2fa-support" to "true", "2fa-code" to "", "hardware_id" to device(c)))
         if (r.code in 200..299) { take(c, r.json()); return access!! }
         // Only when Ring says the pass itself is no good is it thrown away; anything else may just be a bad moment.
@@ -153,7 +121,7 @@ object Ring {
             catch (e: SignedOut) { throw e } catch (e: Exception) { sessionAt = 0 }
         }
         for (go in 0..1) {
-            val r = ask(method, url, json, headers + mapOf("Authorization" to "Bearer $k", "hardware_id" to device(c)), wait)
+            val r = ask(c, method, url, json, headers + mapOf("Authorization" to "Bearer $k", "hardware_id" to device(c)), wait)
             if (r.code == 401 && go == 0) { k = key(c, stale = k); continue }
             return r
         }
@@ -231,7 +199,8 @@ object Ring {
         fun go(what: String, method: String, path: String, device: JSONObject) = try {
             val r = call(c, method, API + path, JSONObject().put("device", device)); "$what: ${r.code} ${r.why()}"
         } catch (e: Exception) { "$what: ${e.javaClass.simpleName} ${e.message}" }
-        return listOf("address: ${if (address.isBlank()) "none" else "${address.length} letters"}",
+        try { key(c) } catch (_: Exception) {}
+        return listOf("route: ${HomeLine.route}", "address: ${if (address.isBlank()) "none" else "${address.length} letters"}",
             go("session", "POST", "session", JSONObject().put("hardware_id", device(c)).put("metadata", about()).put("os", "android")),
             go("as now", "PATCH", "device", JSONObject().put("metadata", full()).put("os", "android").put("push_notification_token", address)),
             go("no address", "PATCH", "device", JSONObject().put("metadata", full()).put("os", "android")),
@@ -244,6 +213,6 @@ object Ring {
         if (!signedIn(c)) return "ring: not signed in"
         val list = try { cameras(c, fresh = true) } catch (e: Exception) { return "ring: signed in, but ${e.javaClass.simpleName} ${e.message}" }
         return "ring: signed in · ${list.count { it.bell }} doorbells, ${list.count { !it.bell }} cameras · " +
-            list.joinToString { (if (it.battery) "battery" else "wired") + (if (it.offline) " offline" else "") + (if (it.liveOff) " live view off" else "") } + " · pop-ups ${if (bellOn(c)) RingBell.state else "off"}"
+            list.joinToString { (if (it.battery) "battery" else "wired") + (if (it.offline) " offline" else "") + (if (it.liveOff) " live view off" else "") } + " · pop-ups ${if (bellOn(c)) RingBell.state else "off"} · ${HomeLine.route}"
     }
 }
