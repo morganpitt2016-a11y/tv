@@ -116,7 +116,7 @@ internal object AppCards {
             fun put(b: Bitmap, soft: Boolean) { cache.put(s.id, b); main.post { if (v.want == s.id) v.show(b, soft) } }
             var have = ready != null
             if (!have && file.exists()) BitmapFactory.decodeFile(file.path)?.let { put(TileArt.fast(it), true); have = true }
-            if (!old) return@execute
+            if (!old && have) return@execute          // (a card that won't open is painted again)
             val (card, whole) = try { paint(c, s) } catch (e: Throwable) { return@execute }
             // No picture this time (offline): keep yesterday's card if there is one, and try again next time.
             if (!whole && have) return@execute
