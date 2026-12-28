@@ -505,7 +505,7 @@ class WatchActivity : AppCompatActivity() {
             "list" -> buildList()
             "sport" -> buildSport(token)
             "tonight" -> buildTonight(token)
-            "search" -> { showSearchBar(focus = false); lastSearch?.let { search(it) } ?: run { searchHome(); if (focusContent) { landing = false; searchKeys?.focusKeys() } } }
+            "search" -> { showSearchBar(focus = false); searchKeys?.letters(); setHeroImage(null); lastSearch?.let { search(it) } ?: run { searchHome(); if (focusContent) { landing = false; searchKeys?.focusKeys() } } }
         }
         refreshResumeRow()
         if (focusContent) land()

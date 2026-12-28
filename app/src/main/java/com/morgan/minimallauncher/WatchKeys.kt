@@ -72,6 +72,9 @@ internal class SearchKeys(c: Context, private val type: (String) -> Unit, privat
         chars.forEachIndexed { i, v -> v.text = from[i].toString() }
     }
 
+    /** Coming to the page afresh: back to the letters. */
+    fun letters() { if (figures) setFigures(false); at = 3 }
+
     fun focusKeys() = getChildAt(at.coerceIn(0, childCount - 1)).requestFocus()
 
     /** Left or right one key. False at the left end; the right end goes round to the letters again. */

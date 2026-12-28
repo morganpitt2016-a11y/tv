@@ -52,6 +52,7 @@ internal fun WatchActivity.openGuide() = startActivity(Intent(this, LiveGuideAct
 internal fun WatchActivity.showSearchTab() {
     val q = lastSearch
     showSearchBar(focus = false)
+    searchKeys?.letters()
     if (q != null) { search(q, focusResults = false); return }
     tab = "search"
     searchHome()
@@ -162,7 +163,9 @@ internal fun WatchActivity.setHero(now: Boolean, update: () -> Unit) {
     if (now) r.run() else handler.postDelayed(r, 260)
 }
 
-internal fun WatchActivity.setHeroImage(url: String?, fallback: String? = null) {
+internal fun WatchActivity.setHeroImage(picture: String?, fallback: String? = null) {
+    // Search stays plain black behind the letters, whatever you're on.
+    val url = if (tab == "search" && detail == null && collectionFrom == null) null else picture
     if (url == heroUrl) return
     if (onStage && detail == null) return           // the big picture there belongs to its own film
     heroUrl = url
