@@ -22,6 +22,8 @@ object Xbox {
     const val SHOW = "xbox_show"
     private const val KEY_ID = "xbox_id"
     private const val KEY_IP = "xbox_ip"
+    /** The TV socket it's plugged into, if someone chose one in Settings ("HDMI_1"); otherwise the TV's own name for each says. */
+    const val HDMI = "xbox_hdmi"
     private const val PORT = 5050
     private const val EVERYONE = "255.255.255.255"
 
@@ -79,6 +81,20 @@ object Xbox {
             }
         } catch (_: Exception) {}
     }
+
+    /** Asks an LG TV to change to the Xbox, which works whether or not the Xbox has only just come on. */
+    fun show(c: Context, asking: () -> Unit): LgTv.Said {
+        LgTv.why = null
+        val said = try { LgTv.switchTo(c.applicationContext, asking) { input(it, Prefs.string(c, HDMI)) } } catch (_: Exception) { LgTv.Said.FAILED }
+        Diag.send(c, "lg", "$said ${LgTv.why.orEmpty()}")
+        return said
+    }
+
+    /** The one that was chosen, or the one the TV says is a games console, or HDMI 1. */
+    internal fun input(all: List<LgTv.Input>, chosen: String?): LgTv.Input? =
+        all.firstOrNull { it.id == chosen }
+            ?: all.firstOrNull { it.label.contains("xbox", true) }
+            ?: all.firstOrNull { it.id == "HDMI_1" }
 
     // ---------- The Xbox's own messages ----------
 

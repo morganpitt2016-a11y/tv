@@ -39,7 +39,7 @@ object RecentAppsTracker {
 
     /**
      * Apps you open to set something up rather than to watch (Settings, a VPN, the Play Store, Downloader, file
-     * managers): never shown under Continue Watching.
+     * managers), and the Xbox, which has its own tile: never shown under Continue Watching.
      */
     fun isUtility(pkg: String): Boolean {
         val p = pkg.lowercase()
@@ -48,7 +48,7 @@ object RecentAppsTracker {
             .any { it in p }
     }
 
-    private val UTILITY_PACKAGES = setOf("com.android.vending", "com.google.android.tvrecommendations", "com.google.android.apps.tv.launcherx")
+    private val UTILITY_PACKAGES = setOf(Xbox.PKG, "com.android.vending", "com.google.android.tvrecommendations", "com.google.android.apps.tv.launcherx")
 
     /**
      * Apps this person tends to open around this time of day, then their

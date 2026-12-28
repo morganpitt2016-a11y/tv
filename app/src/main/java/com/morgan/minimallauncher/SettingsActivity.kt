@@ -108,6 +108,11 @@ class SettingsActivity : AppCompatActivity() {
             if (Xbox.known(this)) vrow("Xbox on Home", { onOff(Prefs.bool(this, Xbox.SHOW, true)) }) {
                 Prefs.setBool(this, Xbox.SHOW, !Prefs.bool(this, Xbox.SHOW, true)); AppListHelper.invalidate(); refreshValues()
             }
+            if (Xbox.known(this) && LgTv.maybeOurs(this)) vrow("Xbox Input", { hdmi(Prefs.string(this, Xbox.HDMI)) }) {
+                choose("Xbox Input", listOf("", "HDMI_1", "HDMI_2", "HDMI_3", "HDMI_4").map { it to hdmi(it) }, Prefs.string(this, Xbox.HDMI).orEmpty()) {
+                    Prefs.setString(this, Xbox.HDMI, it.ifEmpty { null })
+                }
+            }
             vrow("Wallpaper", { WallpaperLibrary.describe(this) }) { pickWallpaper() }
         }
         footnote("Each person has their own dock, favourites, wallpaper, watch history and recommendations. Tip: hold OK on any app to favourite it or move it in the dock.")
@@ -176,7 +181,7 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Music Visualiser", { onOff(Prefs.visualiser(this)) }) { toggleVisualiser() }
             vrow("System Screen Saver", { "" }, chevron = true) { open(Intent(Settings.ACTION_DREAM_SETTINGS), "Screen saver settings") }
         }
-        footnote("Landscapes and artwork download once over Wi-Fi (Wikimedia Commons featured pictures; public-domain paintings from the Art Institute of Chicago). The visualiser sways gently with the music. The launcher has no microphone access at all - it can't listen to the room; voice search only uses the TV's own on-screen listening when you press the mic button.")
+        footnote("Landscapes and artwork download once over Wi-Fi (Wikimedia Commons featured pictures; public-domain paintings from the Art Institute of Chicago). The visualiser sways gently with the music. The microphone is only used after you press the mic button or choose Speak.")
 
         section("Cinema Mode")
         group {
@@ -1052,6 +1057,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     /** A list of choices with a tick on the current one. */
+    private fun hdmi(id: String?) = if (id.isNullOrEmpty()) "Automatic" else id.replace('_', ' ')
+
     private fun choose(title: String, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
         val d = GlassDialog(this).title(title)
         if (options.size > 6) d.scrolling()
