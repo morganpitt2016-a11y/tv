@@ -21,7 +21,7 @@ object Ring {
     /** Something to tell the person, in plain words. */
     open class Problem(message: String) : Exception(message)
     /** Ring won't talk to the internet address this TV is using, which on a VPN is one shared with strangers (it answers 406 to everything). */
-    class Refused(vpn: Boolean) : Problem(if (vpn) "Ring is turning away the address your VPN gave this TV. Open the VPN app, choose Change City, then try again."
+    class Refused(val vpn: Boolean) : Problem(if (vpn) "Ring is turning away the address your VPN gave this TV. Open the VPN app, choose Change City, then try again."
         else "Ring is turning this TV away for now. Try again in an hour.")
     class SignedOut : Exception("signed out")
 

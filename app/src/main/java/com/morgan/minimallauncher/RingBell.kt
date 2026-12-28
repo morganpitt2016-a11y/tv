@@ -72,7 +72,7 @@ object RingBell {
     private fun loop(app: Context) {
         val me = Thread.currentThread(); var fails = 0
         while (thread === me && Ring.signedIn(app)) {
-            val began = System.currentTimeMillis()
+            val began = System.currentTimeMillis(); var refused = false
             try { listen(app) { fails = 0 } }
             catch (e: InterruptedException) { return }
             catch (e: Ring.SignedOut) { state = "signed out"; return }
@@ -81,10 +81,11 @@ object RingBell {
                 val s = "${e.javaClass.simpleName} ${e.message.orEmpty().take(200)}"
                 if (s != state) Diag.send(app, "ring", "bell: $s after ${(System.currentTimeMillis() - began) / 1000} s")
                 state = s
-                if (e is Ring.Refused) fails = 7                  // straight to the longest wait: asking again soon only makes it worse
+                if (e is Ring.Refused) { refused = e.vpn; fails = 7 }                  // straight to the longest wait: asking again soon only makes it worse
             }
-            // Try again soon, then less and less often (up to ten minutes).
-            try { Thread.sleep(minOf(600_000L, 5_000L shl minOf(fails++, 7))) } catch (e: InterruptedException) { return }
+            // Try again soon, then less and less often (up to ten minutes), or as soon as the VPN that Ring turned away is off.
+            val until = android.os.SystemClock.elapsedRealtime() + minOf(600_000L, 5_000L shl minOf(fails++, 7))
+            try { do Thread.sleep(5_000) while (android.os.SystemClock.elapsedRealtime() < until && !(refused && !Xtream.vpnOn(app))) } catch (e: InterruptedException) { return }
         }
     }
 
@@ -153,7 +154,10 @@ object RingBell {
         val keys = PushCodec.Keys(un64(reg.getString("priv")), un64(reg.getString("pub")), un64(reg.getString("auth")))
         val seen = ArrayDeque(Ring.kept(app, "seen").orEmpty().split('\n').filter { it.isNotBlank() })
         state = "telling Ring"
-        Ring.sendAlertsTo(app, reg.getString("address"))
+        // Ring won't take this from a VPN, but it only needs telling once: after that the presses come through Google, VPN or not.
+        val address = reg.getString("address")
+        try { Ring.sendAlertsTo(app, address); Ring.keep(app, "told", address) }
+        catch (e: Ring.Refused) { if (Ring.kept(app, "told") != address) throw e }
         state = "connecting"
         val s = SSLSocketFactory.getDefault().createSocket() as SSLSocket
         synchronized(this) { if (thread !== Thread.currentThread()) return; socket = s }
