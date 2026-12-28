@@ -91,7 +91,7 @@ class RingActivity : AppCompatActivity() {
         note = mine
         shown = GlassDialog(this).title("Sign In to Ring")
             .message(problem ?: "Point your phone’s camera at this code. You’ll sign in on Ring’s own page there.")
-            .image(RemoteService.qr(mine.link, 480))
+            .image(RemoteService.qr(mine.link, 480), 240f)      // a long link: bigger, so it reads from the sofa
             .button("Cancel", GlassDialog.Style.BOLD) {}
             .show().also { it.whenClosed { if (!next) finish() } }
         mine.start()

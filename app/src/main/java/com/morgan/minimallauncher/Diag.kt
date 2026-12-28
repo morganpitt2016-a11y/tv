@@ -133,7 +133,7 @@ object Diag {
 
     private fun run(app: Context, cmd: String) {
         when {
-            cmd == "info" -> send(app, "info", info(app))
+            cmd == "info" -> send(app, "info", info(app) + "\n" + RedirectDiag.summary(app))
             // The away remote: record something (see AwayRemote).
             cmd.startsWith("away:") -> AwayRemote.record(app, cmd.removePrefix("away:"))
             // The same as the iPhone's "I'm home" Shortcut (for testing the wake-up from standby).

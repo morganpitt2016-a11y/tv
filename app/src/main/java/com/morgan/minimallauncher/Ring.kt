@@ -116,6 +116,7 @@ object Ring {
     /** You're in: swap the code Ring gave your phone for this TV's pass. */
     internal fun finish(c: Context, visit: RingVisit, code: String) {
         val r = ask("POST", "${RingVisit.SITE}/oauth/token", null, mapOf("hardware_id" to device(c)), form = visit.swap(code))
+        if (r.code == 400 || r.code == 401) throw Problem("Ring says that address is used up or too old. Sign in again from step 1, then paste the new one.")
         if (r.code !in 200..299) throw Problem("Ring let you in, but then wouldn’t finish (${r.code}). Try again in a few minutes.")
         take(c, r.json()); cams = null
     }

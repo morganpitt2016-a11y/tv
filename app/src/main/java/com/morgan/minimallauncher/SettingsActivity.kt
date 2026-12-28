@@ -37,7 +37,6 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var overlayRow: Row
     private lateinit var usageRow: Row
     private lateinit var autoStatus: TextView
-    private lateinit var autoDiag: TextView
     private lateinit var keyRow: Row
     private lateinit var claudeKeyRow: Row
     private lateinit var devicesRow: Row
@@ -200,7 +199,7 @@ class SettingsActivity : AppCompatActivity() {
                 refreshValues(); showRemoteQr()
             }
         }
-        footnote("Works over your home Wi-Fi: touchpad, buttons, volume, typing, apps, modes and uploading your own photos. For full control of other apps, also turn on the Accessibility Service above.")
+        footnote("Works over your home Wi-Fi: touchpad, buttons, volume, typing, apps, modes and uploading your own photos. For full control of other apps, also turn on the Accessibility Service in Open Automatically.")
 
         section("Video and Audio")
         group {
@@ -258,7 +257,7 @@ class SettingsActivity : AppCompatActivity() {
                 catch (e: Exception) { open(Intent(Settings.ACTION_SOUND_SETTINGS), "Sound settings") }
             }
         }
-        footnote("For the best picture on a projector: use a matte screen rather than a wall, watch in a dark room, square the projector up and turn keystone correction off (autofocus on), keep the firmware updated, and wire it with Ethernet for steady streaming. The laser shimmer (speckle) is a property of the laser itself - a matte screen reduces it; no setting removes it. Set Speakers to Projector above for clear sound from its built-in speakers.")
+        footnote("For the best picture on a projector: use a matte screen rather than a wall, watch in a dark room, square the projector up and turn keystone correction off (autofocus on), keep the firmware updated, and wire it with Ethernet for steady streaming. The laser shimmer (speckle) is a property of the laser itself - a matte screen reduces it; no setting removes it. Set Speakers to Projector in Video and Audio for clear sound from its built-in speakers.")
 
         section("Open Automatically")
         group {
@@ -276,7 +275,6 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
         autoStatus = footnote("")
-        autoDiag = footnote("", mono = true)
 
         section("Claude")
         group {
@@ -415,7 +413,6 @@ class SettingsActivity : AppCompatActivity() {
             AppWatchService.canRun(this) -> "Ready (backup method). Usage Access lets Minimal Launcher spot the Google TV home screen and open itself instead."
             else -> "Turn on ONE of these:\n\u2022 Accessibility Service (opens this app\u2019s switch directly), or\n\u2022 if your TV\u2019s accessibility page doesn\u2019t work: allow both Usage Access and Display Over Other Apps."
         }
-        autoDiag.text = RedirectDiag.summary(this)
         keyRow.value.text = if (GoveeHelper.getApiKey(this) != null) "Set" else "Not Set"
         claudeKeyRow.value.text = if (ClaudeChat.getApiKey(this) != null) "Set" else "Not Set"
         refreshers.forEach { it() }
@@ -978,9 +975,8 @@ class SettingsActivity : AppCompatActivity() {
         return Row(row, value)
     }
 
-    private fun footnote(text: String, mono: Boolean = false): TextView {
-        val t = GlassUi.text(this, text, if (mono) 10.5f else 11.5f, R.font.inter_regular, 0x8CFFFFFF.toInt()).apply {
-            if (mono) typeface = android.graphics.Typeface.MONOSPACE
+    private fun footnote(text: String): TextView {
+        val t = GlassUi.text(this, text, 11.5f, R.font.inter_regular, 0x8CFFFFFF.toInt()).apply {
             setLineSpacing(0f, 1.3f)
             if (hideSection) visibility = View.GONE
         }

@@ -98,6 +98,7 @@ object Updater {
             file.inputStream().use { input -> session.openWrite("launcher.apk", 0, file.length()).use { out -> input.copyTo(out); session.fsync(out) } }
             val intent = PendingIntent.getBroadcast(c, id, Intent(c, UpdateReceiver::class.java).setPackage(c.packageName),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            Prefs.setBool(c, "home_after_update", Foreground.activity != null)
             session.commit(intent.intentSender)
         }
     }
@@ -139,7 +140,10 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ SelfEnable.rebindIfStale(app) }, 20_000L)
         // Fire TV: the update closed the launcher and Amazon's home took the screen before the open-on-Home service was
         // back, so nothing would bring the launcher back until the next button press - open it now.
-        if (AutoLaunch.isEnabled(app) && Device.isFireTv(app)) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+        // Anywhere else Android shows whatever was left open underneath (YouTube, say): back to the launcher if it was in front.
+        val wasInFront = Prefs.bool(c, "home_after_update", false)
+        if (wasInFront) Prefs.setBool(c, "home_after_update", false)
+        if (AutoLaunch.isEnabled(app) && (Device.isFireTv(app) || wasInFront)) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             try { AutoLaunch.open(app) } catch (_: Exception) {}
         }, 3_000L)
     }

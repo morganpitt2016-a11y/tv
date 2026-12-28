@@ -51,7 +51,9 @@ class GlassDialog(private val context: Context) {
     internal fun picture(f: Film, progress: Float = -1f) = apply { film = f; this.progress = progress }
 
     /** A picture under the message (e.g. a QR code). */
-    fun image(b: android.graphics.Bitmap) = apply { image = b }
+    /** A picture on white, [side] dp square (a QR code). */
+    fun image(b: android.graphics.Bitmap, side: Float = 170f) = apply { image = b; imageSide = side }
+    private var imageSide = 170f
     fun message(m: String) = apply { message = m }
 
     /** Adds a text field; read it in a button action with [inputText]. */
@@ -147,7 +149,7 @@ class GlassDialog(private val context: Context) {
                 outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
                 setPadding(dp(c, 8f), dp(c, 8f), dp(c, 8f), dp(c, 8f))
             }
-            card.addView(iv, LinearLayout.LayoutParams(dp(c, 170f), dp(c, 170f)).apply {
+            card.addView(iv, LinearLayout.LayoutParams(dp(c, imageSide), dp(c, imageSide)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(c, 16f)
             })
         }
