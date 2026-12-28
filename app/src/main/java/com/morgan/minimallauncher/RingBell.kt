@@ -78,7 +78,7 @@ object RingBell {
             catch (e: Ring.SignedOut) { state = "signed out"; return }
             catch (e: Throwable) {
                 if (thread !== me) return
-                val s = "${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}"
+                val s = "${e.javaClass.simpleName} ${e.message.orEmpty().take(200)}"
                 if (s != state) Diag.send(app, "ring", "bell: $s after ${(System.currentTimeMillis() - began) / 1000} s")
                 state = s
             }

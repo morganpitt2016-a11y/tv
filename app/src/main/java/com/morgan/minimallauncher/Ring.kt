@@ -161,7 +161,9 @@ object Ring {
     }
 
     private fun about() = JSONObject().put("api_version", 11).put("device_model", "MinimalTVLauncher")
-    private fun Reply.ok(what: String) = also { if (code !in 200..299) throw java.io.IOException("$what: $code") }
+    private fun Reply.ok(what: String) = also { if (code !in 200..299) throw java.io.IOException("$what: $code ${why()}".trim()) }
+    /** Ring's own reason for saying no, with anything that looks like an id, a key or an address taken out. */
+    private fun Reply.why() = text.replace(Regex("[A-Za-z0-9_:.@+/=-]{20,}"), "…").replace(Regex("\\d{5,}"), "…").replace(Regex("\\S+@\\S+"), "…").replace(Regex("\\s+"), " ").take(160)
 
     // ---------- Doorbells and cameras ----------
 
@@ -219,6 +221,22 @@ object Ring {
         call(c, "PATCH", API + "device", JSONObject().put("device", JSONObject().put("metadata", about().put("pn_dict_version", "2.0.0").put("pn_service", "fcm"))
             .put("os", "android").put("push_notification_token", address))).ok("alerts")
         for (cam in cameras(c)) if (cam.bell) call(c, "POST", API + "doorbots/${cam.id}/subscribe").ok("subscribe")
+    }
+
+    /** For the TV's log: which part of asking for alerts Ring refuses. One thing is changed at a time. */
+    fun tryAlerts(c: Context): String {
+        if (!signedIn(c)) return "alerts: not signed in"
+        val address = try { kept(c, "line")?.let { JSONObject(it).optString("address") } } catch (e: Exception) { null }.orEmpty()
+        val full = { about().put("pn_dict_version", "2.0.0").put("pn_service", "fcm") }
+        fun go(what: String, method: String, path: String, device: JSONObject) = try {
+            val r = call(c, method, API + path, JSONObject().put("device", device)); "$what: ${r.code} ${r.why()}"
+        } catch (e: Exception) { "$what: ${e.javaClass.simpleName} ${e.message}" }
+        return listOf("address: ${if (address.isBlank()) "none" else "${address.length} letters"}",
+            go("session", "POST", "session", JSONObject().put("hardware_id", device(c)).put("metadata", about()).put("os", "android")),
+            go("as now", "PATCH", "device", JSONObject().put("metadata", full()).put("os", "android").put("push_notification_token", address)),
+            go("no address", "PATCH", "device", JSONObject().put("metadata", full()).put("os", "android")),
+            go("with this TV's id", "PATCH", "device", JSONObject().put("hardware_id", device(c)).put("metadata", full()).put("os", "android").put("push_notification_token", address)),
+            go("address only", "PATCH", "device", JSONObject().put("os", "android").put("push_notification_token", address))).joinToString("\n")
     }
 
     /** For the TV's log: how things are, with nothing personal. */
