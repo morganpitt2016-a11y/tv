@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-Xm5LAToT4QAQ1NggQWxHUe4h4rHq1IhaJQWDjN2NzOA='; connect-src https://ligqohydmupgahmlxqvy.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<title>Sign in on your TV</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; background: #000; color: #fff; font: 17px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  main { max-width: 420px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 56px) 20px calc(40px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 32px; line-height: 1.12; letter-spacing: -.02em; margin: 0 0 10px; }
+  p { margin: 0 0 24px; color: rgba(235,235,245,.68); }
+  .fields { background: #1c1c1e; border-radius: 16px; overflow: hidden; }
+  label { display: block; padding: 10px 16px 0; font-size: 13px; color: rgba(235,235,245,.68); }
+  input { display: block; width: 100%; border: 0; outline: 0; background: none; color: #fff; font: inherit; padding: 2px 16px 12px; -webkit-appearance: none; }
+  .fields > div + div { border-top: .5px solid rgba(255,255,255,.14); }
+  .fields > div:focus-within { background: #2c2c2e; }
+  .bad { color: #ff6961; min-height: 24px; margin: 12px 4px; font-size: 15px; }
+  button { width: 100%; height: 52px; border: 0; border-radius: 26px; background: #fff; color: #000; font: 600 17px -apple-system, system-ui, sans-serif; }
+  button:disabled { opacity: .55; } button:focus-visible { outline: 3px solid #0a84ff; outline-offset: 3px; }
+  small { display: block; margin: 22px 4px 0; font-size: 13px; color: rgba(235,235,245,.6); }
+  #code { font-size: 28px; letter-spacing: .22em; padding-bottom: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <form id="form" hidden novalidate>
+    <h1>Sign in to Ring on your TV</h1>
+    <p>Use the same email and password as the Ring app.</p>
+    <div class="fields">
+      <div><label for="email">Email</label><input id="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+      <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div>
+    </div>
+    <div class="bad" id="problem" role="alert"></div>
+    <button id="signin">Sign In</button>
+    <small>This page belongs to your TV’s home screen app. It isn’t made by Ring. What you type is locked on this phone so that only your TV can open it, and the TV passes it to Ring without keeping it.</small>
+  </form>
+  <form id="codeform" hidden novalidate>
+    <h1>Enter the code</h1>
+    <p id="how"></p>
+    <div class="fields"><div><label for="code">Code from Ring</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></div></div>
+    <div class="bad" id="codeProblem" role="alert"></div>
+    <button id="send">Continue</button>
+  </form>
+  <section id="end" hidden><h1 id="endTitle"></h1><p id="endWords"></p></section>
+  <noscript><h1>Turn on JavaScript</h1><p>This page needs it to lock what you type.</p></noscript>
+</main>
+<script>
+(() => {
+  'use strict';
+  const RELAY = 'https://ligqohydmupgahmlxqvy.supabase.co/functions/v1/tv-note';
+  const LABEL = 'tv phone note 1';
+  const $ = id => document.getElementById(id);
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const text = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const join = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const show = id => { for (const s of ['form', 'codeform', 'end']) $(s).hidden = s !== id; };
+  const end = (title, words) => { $('endTitle').textContent = title; $('endWords').textContent = words; show('end'); };
+
+  // What the QR code said: the letterbox, and the TV's lock. Neither is ever sent to this website.
+  const q = new URLSearchParams(location.hash.slice(1));
+  const box = q.get('b') || '', tv = q.get('k') || '';
+  if (top !== self || !/^[\w-]{22}$/.test(box) || !/^[\w-]{87}$/.test(tv)) return end('Scan the code on your TV', 'Open the doorbell on your TV and point this phone’s camera at the code there.');
+  if (!(window.crypto && crypto.subtle)) return end('This browser is too old', 'Try the code with a newer phone, or sign in with the TV’s remote.');
+
+  let key, mine, sent = 0, heard = 0, kept = null;
+  const ready = (async () => {
+    const theirs = bytes(tv);
+    const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+    mine = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+    const pub = await crypto.subtle.importKey('raw', theirs, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const secret = await crypto.subtle.importKey('raw', await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, pair.privateKey, 256), 'HKDF', false, ['deriveKey']);
+    key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: bytes(box), info: join(enc.encode(LABEL), theirs, mine) }, secret, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  })();
+
+  async function relay(body) {
+    const r = await fetch(RELAY, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ box, ...body }), credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (r.status === 410) throw new Error('gone');
+    if (!r.ok) throw new Error('relay');
+    return r.json();
+  }
+
+  async function tell(message) {
+    await ready;
+    const n = ++sent, iv = crypto.getRandomValues(new Uint8Array(12));
+    const locked = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode('phone' + n) }, key, enc.encode(JSON.stringify(message))));
+    const data = text(mine) + '.' + text(join(iv, locked));
+    for (let go = 1; ; go++) try { await relay({ op: 'put', side: 'phone', n, data }); break; } catch (e) { if (e.message === 'gone' || go === 3) throw e; await wait(1000); }
+    for (let i = 0; i < 45; i++) {
+      await wait(1200);
+      let notes;
+      try { notes = (await relay({ op: 'get', side: 'tv', n: heard })).notes; } catch (e) { if (e.message === 'gone') throw e; continue; }
+      if (!notes.length) continue;
+      const o = notes[0], b = bytes(o.data);
+      heard = o.n;
+      return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.subarray(0, 12), additionalData: enc.encode('tv' + o.n) }, key, b.subarray(12))));
+    }
+    throw new Error('quiet');
+  }
+
+  async function go(button, problem, message) {
+    const label = button.textContent;
+    button.disabled = true; button.textContent = 'Signing in…'; problem.textContent = '';
+    try {
+      const said = await tell(message);
+      if (said.done) { kept = null; $('password').value = ''; end('You’re signed in', 'Your doorbell is on the TV now. You can close this page.'); }
+      else if (said.code) { $('how').textContent = said.code; $('codeProblem').textContent = message.code ? said.code : ''; if (message.code) $('how').textContent = ''; $('code').value = ''; show('codeform'); $('code').focus(); }
+      else { show('form'); $('problem').textContent = said.problem || 'Something went wrong. Try again.'; }
+    } catch (e) {
+      if (e.message === 'gone') { kept = null; end('This code has run out', 'On the TV, go back and open the doorbell again, then scan the new code.'); }
+      else problem.textContent = 'The TV isn’t answering. Check it’s still showing the doorbell, then try again.';
+    }
+    button.disabled = false; button.textContent = label;
+  }
+
+  $('form').addEventListener('submit', e => {
+    e.preventDefault();
+    kept = { email: $('email').value.trim(), password: $('password').value };
+    if (!kept.email || !kept.password) { $('problem').textContent = 'Type your email and password first.'; return; }
+    go($('signin'), $('problem'), kept);
+  });
+  $('codeform').addEventListener('submit', e => {
+    e.preventDefault();
+    const code = $('code').value.replace(/\D/g, '');
+    if (!code || !kept) { $('codeProblem').textContent = 'Type the code Ring sent you.'; return; }
+    go($('send'), $('codeProblem'), { ...kept, code });
+  });
+  show('form');
+})();
+</script>
+</body>
+</html>
