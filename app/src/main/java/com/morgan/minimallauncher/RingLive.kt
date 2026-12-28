@@ -42,7 +42,7 @@ internal class RingLive(c: Context, val cam: Ring.Camera, private var events: Ev
         webViewClient = object : android.webkit.WebViewClient() {
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { stop(null, "web engine gone"); return true }
         }
-        loadDataWithBaseURL("https://localhost/", PAGE, "text/html", "utf-8", null)
+        loadDataWithBaseURL("https://localhost/", Ring.video(app).let { (f, ms) -> PAGE.replace("FORMAT", f).replace("HOLD", "$ms") }, "text/html", "utf-8", null)
     }
 
     init { main.postDelayed({ if (size == null) stop(null, "no picture after 25 s") }, 25_000) }
@@ -87,6 +87,8 @@ internal class RingLive(c: Context, val cam: Ring.Camera, private var events: Ev
             events?.onPlaying(w, h)
         } }
         @JavascriptInterface fun picture(jpg: String) = Bg.run { Ring.savePicture(app, cam.id, Base64.decode(jpg.substringAfter(','), Base64.DEFAULT)) }
+        /** How the video is doing, for the TV's log: sizes and rates only. */
+        @JavascriptInterface fun stats(line: String) { ui { Diag.send(app, "ring", "video: ${line.take(600)}") } }
         @JavascriptInterface fun lost(state: String) { ui { stop(null, "page: $state") } }
     }
 
@@ -107,16 +109,21 @@ internal class RingLive(c: Context, val cam: Ring.Camera, private var events: Ev
 <video id="v" autoplay playsinline muted style="width:100vw;height:100vh;object-fit:contain"></video><script>
 const v=document.getElementById('v'),ms=new MediaStream(),late=[];let said=false;
 const pc=new RTCPeerConnection({iceServers:['stun:stun.kinesisvideo.us-east-1.amazonaws.com:443','stun:stun.kinesisvideo.us-east-2.amazonaws.com:443','stun:stun.kinesisvideo.us-west-2.amazonaws.com:443','stun:stun.l.google.com:19302'].map(u=>({urls:u}))});
-pc.addTransceiver('audio',{direction:'recvonly'});pc.addTransceiver('video',{direction:'recvonly'});
+pc.addTransceiver('audio',{direction:'recvonly'});const vt=pc.addTransceiver('video',{direction:'recvonly'}),want='FORMAT',hold=HOLD;
+try{if(want){const a=RTCRtpReceiver.getCapabilities('video').codecs,m=x=>x.mimeType.toLowerCase()==='video/'+want;vt.setCodecPreferences(a.filter(m).concat(a.filter(x=>!m(x))))}}catch(e){}
+try{if(hold)pc.getTransceivers().forEach(t=>t.receiver.jitterBufferTarget=hold)}catch(e){}
+let was=null;async function look(){const r=[...(await pc.getStats()).values()],i=r.find(x=>x.type==='inbound-rtp'&&x.kind==='video');if(!i)return;
+const p=r.find(x=>x.type==='candidate-pair'&&x.nominated)||{},c=r.find(x=>x.id===i.codecId)||{},lc=r.find(x=>x.id===p.localCandidateId)||{},rc=r.find(x=>x.id===p.remoteCandidateId)||{},o=was||{timestamp:i.timestamp-1e4,bytesReceived:0,packetsReceived:0,packetsLost:0,framesDecoded:0,qpSum:0},s=(i.timestamp-o.timestamp)/1000,g=i.packetsReceived-o.packetsReceived,l=i.packetsLost-o.packetsLost,f=i.framesDecoded-o.framesDecoded;was=i;
+tv.stats([c.mimeType,c.sdpFmtpLine,i.frameWidth+'x'+i.frameHeight,Math.round((i.bytesReceived-o.bytesReceived)*8/s/1000)+' kbps',(f/s).toFixed(1)+' fps','lost '+l+' of '+(g+l),'resent '+(i.retransmittedPacketsReceived||0),'asked '+i.nackCount+'/'+i.pliCount,'dropped '+i.framesDropped,'freezes '+i.freezeCount+' '+(i.totalFreezesDuration||0).toFixed(1)+'s','quality '+(f&&i.qpSum?Math.round((i.qpSum-(o.qpSum||0))/f):'?'),'held '+Math.round(1000*i.jitterBufferDelay/Math.max(1,i.jitterBufferEmittedCount))+'ms','trip '+Math.round(1000*(p.currentRoundTripTime||0))+'ms',lc.candidateType+'>'+rc.candidateType+' '+lc.protocol,i.decoderImplementation].join(' · '))}
 pc.ontrack=e=>{ms.addTrack(e.track);if(v.srcObject!==ms)v.srcObject=ms;v.play().catch(()=>{})};
 pc.onicecandidate=e=>{if(e.candidate&&e.candidate.candidate)tv.ice(e.candidate.candidate,e.candidate.sdpMLineIndex||0)};
 pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')tv.lost('failed')};
 function shot(){if(!v.videoWidth)return;const c=document.createElement('canvas');c.width=Math.min(1280,v.videoWidth);c.height=Math.round(c.width*v.videoHeight/v.videoWidth);c.getContext('2d').drawImage(v,0,0,c.width,c.height);tv.picture(c.toDataURL('image/jpeg',.85))}
-v.addEventListener('timeupdate',()=>{if(!said&&v.videoWidth){said=true;tv.playing(v.videoWidth,v.videoHeight);setTimeout(shot,1500);setInterval(shot,20000)}});
+v.addEventListener('timeupdate',()=>{if(!said&&v.videoWidth){said=true;tv.playing(v.videoWidth,v.videoHeight);setTimeout(shot,1500);setTimeout(look,1e4);setTimeout(look,25e3);setInterval(shot,20000)}});
 function fit(x){v.style.objectFit=x}
 function sound(on){v.muted=!on;v.play().catch(()=>{})}
 function ice(c,i){const x={candidate:c,sdpMLineIndex:i};if(pc.remoteDescription)pc.addIceCandidate(x).catch(()=>{});else late.push(x)}
-function answer(s){pc.setRemoteDescription({type:'answer',sdp:s}).then(()=>late.splice(0).forEach(x=>pc.addIceCandidate(x).catch(()=>{}))).catch(e=>tv.lost('answer '+e.name))}
+function answer(s){const at=s.indexOf('m=video');tv.stats('answer '+s.slice(at<0?0:at).split(/\r?\n/).filter(x=>/^(b=|a=(rtpmap|fmtp|rtcp-fb))/.test(x)).join(' | '));pc.setRemoteDescription({type:'answer',sdp:s}).then(()=>late.splice(0).forEach(x=>pc.addIceCandidate(x).catch(()=>{}))).catch(e=>tv.lost('answer '+e.name))}
 pc.createOffer().then(o=>pc.setLocalDescription(o).then(()=>tv.offer(o.sdp))).catch(e=>tv.lost('offer '+e.name));
 </script></body></html>"""
     }

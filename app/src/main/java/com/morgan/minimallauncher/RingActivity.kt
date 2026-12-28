@@ -48,7 +48,7 @@ class RingActivity : AppCompatActivity() {
         shade = View(c).apply { background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0x33000000, 0)) }
         name = GlassUi.text(c, Ring.main(c)?.second ?: "Doorbell", 22f, R.font.inter_semibold)
         status = GlassUi.text(c, "", 13f, R.font.inter_medium, 0xB3FFFFFF.toInt())
-        bar = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(name); addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) }) }
+        bar = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(name, LinearLayout.LayoutParams(-2, -2)); addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) }) }
         root.addView(still, FrameLayout.LayoutParams(-1, -1))
         root.addView(shade, FrameLayout.LayoutParams(-1, dp(c, 150f), Gravity.BOTTOM))
         root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(c, 48f), 0, dp(c, 48f), dp(c, 34f)) })

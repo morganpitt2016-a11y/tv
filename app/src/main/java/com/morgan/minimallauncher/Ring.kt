@@ -41,6 +41,9 @@ object Ring {
     /** The pop-up when someone presses the doorbell. */
     fun bellOn(c: Context) = prefs(c).getBoolean("bell", true)
     fun setBell(c: Context, on: Boolean) { prefs(c).edit().putBoolean("bell", on).apply() }
+    /** How live video is asked for: a format to prefer ("h264", "h265" or none) and how long to hold it, in ms, so late pieces can still arrive. */
+    fun video(c: Context): Pair<String, Int> = prefs(c).let { (it.getString("format", "") ?: "") to it.getInt("hold", 0) }
+    fun setVideo(c: Context, format: String, hold: Int) { prefs(c).edit().putString("format", format.filter { it.isLetterOrDigit() }).putInt("hold", hold.coerceIn(0, 4000)).apply() }
     fun soundOn(c: Context) = prefs(c).getBoolean("sound", true)
     fun setSound(c: Context, on: Boolean) { prefs(c).edit().putBoolean("sound", on).apply() }
 

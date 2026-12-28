@@ -366,7 +366,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         val age = GlassUi.text(c, "", 10.5f, R.font.inter_medium, 0xB3FFFFFF.toInt())
         card.addView(pic, FrameLayout.LayoutParams(-1, -1))
         card.addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0)) }, FrameLayout.LayoutParams(-1, dp(c, 66f), Gravity.BOTTOM))
-        card.addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(label); addView(age, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 1f) }) },
+        card.addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(label, LinearLayout.LayoutParams(-2, -2)); addView(age, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 1f) }) },
             FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(c, 13f), 0, dp(c, 13f), dp(c, 10f)) })
         val edge = View(c); card.addView(edge, FrameLayout.LayoutParams(-1, -1))
         var begin = Runnable {}; var finish = Runnable {}; var draw: () -> Unit = {}
