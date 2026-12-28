@@ -47,6 +47,8 @@ object SubtitleModel {
         // Models no longer used make room (they can always be downloaded again).
         File(c.filesDir, "stt").listFiles()?.filter { f -> f.isDirectory && f.name.startsWith("sherpa-onnx-") && Model.values().none { it.folder == f.name } }
             ?.forEach { it.deleteRecursively() }
+        // The lighter one is only for TVs the better one is too much for: about 150 MB back.
+        if (wanted(c) == Model.PARAKEET && has(c, Model.PARAKEET)) dir(c, Model.MOONSHINE).deleteRecursively()
         if (ready(c) && !has(c, wanted(c)) && engineOk) {
             val ok = fetch(c, wanted(c))
             Diag.send(c, "player", "subtitle model ${wanted(c)}: " + if (ok) "ready" else "failed - $lastError")
