@@ -48,7 +48,8 @@ Read the app's own log first: `tv_diag`, kind `player` (see **tv-os-build-deploy
 frame-rate switches, `dropped N frames`, tunnelling and errors with the HTTP code. Then, over adb:
 
 ```bash
-adb shell dumpsys media_session | grep -E "state=PLAYING|description"          # is it playing?
+adb shell dumpsys media_session | grep -c "state=PLAYING"                       # other apps only: our player has no media session
+adb exec-out screencap -p > now.png                                             # ours: press Down first, then see if the clock moves
 adb shell dumpsys display | grep -oE "mActiveModeId=[0-9]+" | head -1          # did the refresh rate switch?
 adb shell dumpsys audio | grep "state:started"                                  # sound leaving the box (one is SoundbarWake, even when idle)
 adb shell dumpsys media.metrics | grep -oE "codec=c2[a-z0-9._]+" | sort | uniq -c   # which decoders? (raw = plain sound)
@@ -59,7 +60,7 @@ adb logcat -d -t 2000 | grep -iE "AudioTrack|underrun|MediaCodec.*error" | sed -
 
 | Symptom | Look at |
 |---|---|
-| Video black in a **screenshot** | Normal: the video layer isn't captured. Check `state=PLAYING` and for a `c2.amlogic` decoder |
+| Video black in a **screenshot** | Normal: the video layer isn't captured. Press Down twice, 5 s apart: the time on the player's line should move |
 | Judder on slow pans | `frame rate` lines: no switch, or "no matching TV mode" |
 | Drops every few seconds | `dropped` lines with `lights=true`: the lights are reading the picture |
 | First seconds silent | `first sound after` and SoundbarWake; is `audio_format` `auto`? |
