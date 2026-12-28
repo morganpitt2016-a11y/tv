@@ -227,7 +227,8 @@ object RingBell {
         Diag.send(app, "ring", "bell: alert ${kind.substringAfterLast('.')}, ${age / 1000} s old")
         if (kind != "com.ring.pn.live-event.ding" || age > 90_000L) return           // motion isn't a visitor; an old press is nobody at the door now
         val id = dev?.optLong("id") ?: 0L
-        main.post { show(app, id, dev?.optString("name").orEmpty().ifBlank { Ring.main(app)?.second ?: "Doorbell" }) }
+        val photo = part("img").optString("snapshot_uuid")
+        main.post { show(app, id, dev?.optString("name").orEmpty().ifBlank { Ring.main(app)?.second ?: "Doorbell" }, photo = photo, pressed = if (sent > 0) sent else System.currentTimeMillis()) }
     }
 
     // ---------- The card ----------
@@ -240,9 +241,11 @@ object RingBell {
     private val away = Runnable { hide() }
 
     /** "Someone's at the door", over whatever is on. Main thread. */
-    fun show(app: Context, camera: Long, name: String, test: Boolean = false) {
+    fun show(app: Context, camera: Long, name: String, test: Boolean = false, photo: String = "", pressed: Long = 0L) {
         val s = HomeRedirectService.instance ?: return
         if ((!test && Prefs.bool(app, "dnd", false)) || !s.getSystemService(android.os.PowerManager::class.java).isInteractive) return
+        // Ring often sends one press twice, a few seconds apart.
+        if (!test && !isTest && camera == forCamera && shownAt > 0 && android.os.SystemClock.uptimeMillis() - shownAt < 10_000) return
         hide(now = true)
         val wm = s.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val box = LinearLayout(s).apply { gravity = Gravity.CENTER_VERTICAL; background = GlassUi.panel(s, 24f, 0xE6); setPadding(dp(s, 10f), dp(s, 10f), dp(s, 20f), dp(s, 10f)) }
@@ -267,7 +270,7 @@ object RingBell {
             val b = BitmapFactory.decodeFile(Ring.picture(app, id).path, BitmapFactory.Options().apply { inSampleSize = 2 }) ?: return
             main.post { if (card === holder) { pic.scaleType = ImageView.ScaleType.CENTER_CROP; pic.setImageBitmap(b) } } }
         // Who it is: a new picture (the press has woken the doorbell already), never an old one passed off as now.
-        Bg.run { try { Ring.cameras(app).firstOrNull { it.id == camera || camera == 0L }?.let { if (Ring.snapshot(app, it, wake = !test)) put() } } catch (_: Exception) {} }
+        Bg.run { try { Ring.cameras(app).firstOrNull { it.id == camera || camera == 0L }?.let { if (if (test) Ring.snapshot(app, it, wake = false) else Ring.pressPicture(app, it, photo, pressed)) put() } } catch (_: Exception) {} }
     }
 
     private fun hide(now: Boolean = false) {

@@ -185,6 +185,22 @@ object Ring {
         return true
     }
 
+    /** The picture from a press at [pressed]: Ring's own for it if the alert named one ([uuid]), or else a new one. False if there's only an older one. */
+    fun pressPicture(c: Context, cam: Camera, uuid: String, pressed: Long): Boolean {
+        if (cam.offline) return false
+        val named = uuid.substringBefore(':').takeIf { u -> u.length in 8..64 && u.all { it.isLetterOrDigit() || it == '-' } && u.any { it != '0' && it != '-' } }
+        for (ask in listOfNotNull(named?.let { "?uuid=$it" }, "?extras=force", "?extras=force")) {
+            val r = try { call(c, "GET", "https://app-snaps.ring.com/snapshots/next/${cam.id}$ask", headers = mapOf("Accept" to "image/jpeg"), wait = 10_000) }
+                catch (e: SignedOut) { throw e } catch (e: Exception) { continue }
+            val now = System.currentTimeMillis()
+            val mine = ask.startsWith("?uuid")
+            val good = r.code in 200..299 && r.body.size >= 1000 && (r.takenAt >= pressed - 5_000 || (mine && r.takenAt == 0L))
+            Diag.send(c, "ring", "bell: picture ${if (mine) "named" else "new"}, ${r.code}, ${if (r.takenAt > 0) "taken ${(r.takenAt - pressed) / 1000} s after the press" else "no time"}${if (good) "" else ", not used"}")
+            if (good) { savePicture(c, cam.id, r.body, if (r.takenAt in 1..now) r.takenAt else now); return true }
+        }
+        return false
+    }
+
     /** A one-time ticket to start a live call. */
     fun ticket(c: Context): String =
         call(c, "POST", "https://prd-api-us.prd.rings.solutions/api/v1/clap/ticket/request/signalsocket").ok("ticket").json().optString("ticket").ifBlank { throw java.io.IOException("no ticket") }
