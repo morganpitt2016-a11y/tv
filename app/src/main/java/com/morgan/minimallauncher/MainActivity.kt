@@ -315,7 +315,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (VoiceActivity.isVoiceKey(event)) { if (event.action == KeyEvent.ACTION_UP) VoiceActivity.open(this); return true }
+        if (VoiceActivity.isVoiceKey(event)) return VoiceActivity.key(this, event)
         if (Coach.onKey(this, event) { coachTarget(it) }) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
             val wasDim = resting || (idleDim.visibility == View.VISIBLE && idleDim.alpha > 0.08f)

@@ -335,7 +335,7 @@ class WatchActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (VoiceActivity.isVoiceKey(event)) { if (event.action == KeyEvent.ACTION_UP) VoiceActivity.open(this); return true }
+        if (VoiceActivity.isVoiceKey(event)) return VoiceActivity.key(this, event)
         // A glass pop-up is open: it gets the keys (Back closes it).
         if (popMenu != null) { popMenuKey(event)?.let { return it }; return super.dispatchKeyEvent(event) }
         // Screensaver up: any button puts it away (OK on a show you're watching carries on with it).

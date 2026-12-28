@@ -19,6 +19,32 @@ class VoiceActivity : AppCompatActivity() {
         fun isVoiceKey(e: android.view.KeyEvent) = e.keyCode == android.view.KeyEvent.KEYCODE_SEARCH ||
             e.keyCode == android.view.KeyEvent.KEYCODE_ASSIST || e.keyCode == android.view.KeyEvent.KEYCODE_VOICE_ASSIST
 
+        /** The card on screen now, if there is one. */
+        private var showing: java.lang.ref.WeakReference<VoiceActivity>? = null
+        private var pressedAt = 0L
+        @Volatile private var held = false
+        private const val HOLD_MS = 600L
+
+        /**
+         * The black button, from anywhere (our own screens, or another app through the open-on-Home service). The card
+         * opens as you press. Tap: it listens until you stop talking. Hold: it listens until you let go. Pressing it
+         * again while it listens means you've finished. Main thread. Always takes the key.
+         */
+        fun key(c: Context, e: android.view.KeyEvent): Boolean {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (e.action == android.view.KeyEvent.ACTION_DOWN && e.repeatCount == 0) {
+                pressedAt = now; held = true
+                val up = showing?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+                if (up != null) up.ears?.finish() else open(c)
+            } else if (e.action == android.view.KeyEvent.ACTION_UP && held) {
+                held = false
+                val ms = now - pressedAt
+                if (ms >= HOLD_MS) showing?.get()?.ears?.finish()
+                Diag.send(c, "voice", "black button ${android.view.KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_")}, ${if (ms >= HOLD_MS) "held $ms ms" else "tapped"}")
+            }
+            return true
+        }
+
         private const val EXTRA_HINT = "hint"
         private var waiting: ((String?) -> Unit)? = null
 
@@ -44,6 +70,7 @@ class VoiceActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        showing = java.lang.ref.WeakReference(this)
         val c = this
         val hint = intent.getStringExtra(EXTRA_HINT)
         if (hint != null) { reply = waiting; waiting = null }
@@ -94,6 +121,7 @@ class VoiceActivity : AppCompatActivity() {
                     "error" -> GlassUi.toast(this, "Voice can’t run on this TV")
                 }
             } },
+            held = { held },
             onHeard = { said -> runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 if (said.isNullOrBlank()) { finish(); return@runOnUiThread }
@@ -107,8 +135,12 @@ class VoiceActivity : AppCompatActivity() {
         ears?.start()
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        if (isVoiceKey(event)) key(this, event) else super.dispatchKeyEvent(event)
+
     override fun onDestroy() {
         ears?.stop()
+        if (showing?.get() === this) showing = null
         reply?.let { reply = null; it(null) }                   // closed, or nothing heard
         if (PlayerActivity.onScreen?.get() != null) Bg.run { Brain.stop() }      // back to the film: give the memory back
         super.onDestroy()

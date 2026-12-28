@@ -102,7 +102,7 @@ class HomeRedirectService : AccessibilityService() {
 
     private var lastAssistantTakeover = 0L
     private var lastKeyLog = 0L
-    private val VOICE_KEYS = listOf(android.view.KeyEvent.KEYCODE_SEARCH, android.view.KeyEvent.KEYCODE_ASSIST, android.view.KeyEvent.KEYCODE_VOICE_ASSIST)
+    private val ODD_KEYS = setOf(android.view.KeyEvent.KEYCODE_UNKNOWN, 313, 314, 315, 316)        // unknown, and the four macro keys
     private val ASSISTANT = "com.google.android.katniss"
 
     /**
@@ -116,16 +116,12 @@ class HomeRedirectService : AccessibilityService() {
         // Hold Home: the launcher's Control Centre (a quick press still goes Home).
         if (event.keyCode == android.view.KeyEvent.KEYCODE_HOME && !(TiviTuner.busy || TiviTuner.covering)) return homeKey(event)
         // The remote's mic button: the launcher's own voice control (unless switched back to Google in Settings).
-        if (event.keyCode in VOICE_KEYS && event.action == android.view.KeyEvent.ACTION_DOWN) {
+        // It works the same in every app: this service sees the button before the app does.
+        if (VoiceActivity.isVoiceKey(event) && Prefs.bool(this, "voice_launcher", true) && !(TiviTuner.busy || TiviTuner.covering)) return VoiceActivity.key(this, event)
+        // A button Android has no name for (never letters or numbers): noted, in case it's a remote whose mic button is wired differently.
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode in ODD_KEYS) {
             val t = android.os.SystemClock.uptimeMillis()
-            if (t - lastKeyLog > 5000) { lastKeyLog = t; Diag.send(this, "voice", "button reached the launcher: ${android.view.KeyEvent.keyCodeToString(event.keyCode)} in ${rootInActiveWindow?.packageName}") }
-        }
-        if (event.keyCode in listOf(android.view.KeyEvent.KEYCODE_SEARCH, android.view.KeyEvent.KEYCODE_ASSIST, android.view.KeyEvent.KEYCODE_VOICE_ASSIST) &&
-            Prefs.bool(this, "voice_launcher", true) && !(TiviTuner.busy || TiviTuner.covering)) {
-            if (event.action == android.view.KeyEvent.ACTION_UP) {
-                try { startActivity(Intent(this, VoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-            }
-            return true
+            if (t - lastKeyLog > 5000) { lastKeyLog = t; Diag.send(this, "voice", "unnamed button ${event.keyCode} (scan ${event.scanCode}) from ${event.device?.name}") }
         }
         // While a channel is being found, the remote is held back so a stray press can't
         // send TiviMate somewhere else. Back stops the search and returns to the guide.
