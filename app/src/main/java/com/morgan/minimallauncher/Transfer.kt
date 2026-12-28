@@ -64,19 +64,19 @@ object Transfer {
         val prefsDir = File(app.applicationInfo.dataDir, "shared_prefs")
         val prefs = data.getJSONObject("prefs")
         prefsDir.mkdirs()
-        prefsDir.listFiles()?.forEach { it.delete() }
+        prefsDir.listFiles()?.forEach { if (it.name != RING_PREFS) it.delete() }
         for (name in prefs.keys()) {
-            if (name.contains('/') || !name.endsWith(".xml")) continue
+            if (name.contains('/') || !name.endsWith(".xml") || name == RING_PREFS) continue
             var xml = prefs.getString(name)
             if (name == "launcher_settings.xml") xml = withKept(xml, keepPrefs)
             File(prefsDir, name).writeText(xml)
         }
         val files = data.getJSONObject("files")
-        app.filesDir.listFiles()?.forEach { it.deleteRecursively() }
+        app.filesDir.listFiles()?.forEach { if (it.name != RING_DIR) it.deleteRecursively() }
         val root = app.filesDir.canonicalPath
         for (rel in files.keys()) {
             val f = File(app.filesDir, rel)
-            if (!f.canonicalPath.startsWith("$root/")) continue
+            if (!f.canonicalPath.startsWith("$root/") || f.canonicalPath.startsWith("$root/$RING_DIR/")) continue
             f.parentFile?.mkdirs()
             f.writeBytes(Base64.decode(files.getString(rel), Base64.NO_WRAP))
         }
@@ -90,17 +90,21 @@ object Transfer {
 
     // ---------- Packing ----------
 
+    // The doorbell's sign-in and pictures never leave the TV they're on (and a copy arriving doesn't wipe them).
+    private const val RING_PREFS = "ring.xml"
+    private const val RING_DIR = "ring"
+
     private fun pack(app: Context): ByteArray {
         val prefs = JSONObject()
         File(app.applicationInfo.dataDir, "shared_prefs").listFiles()?.forEach { f ->
-            if (f.isFile && f.name.endsWith(".xml")) prefs.put(f.name, strip(f.readText()))
+            if (f.isFile && f.name.endsWith(".xml") && f.name != RING_PREFS) prefs.put(f.name, strip(f.readText()))
         }
         val files = JSONObject()
         var total = 0L
         app.filesDir.walkTopDown().filter { it.isFile }.sortedBy { it.length() }.forEach { f ->
             val len = f.length()
             val path = f.relativeTo(app.filesDir).path.lowercase()
-            if (len > MAX_FILE || total + len > MAX_TOTAL || f.name.startsWith("guide") ||
+            if (path.startsWith("$RING_DIR/") || len > MAX_FILE || total + len > MAX_TOTAL || f.name.startsWith("guide") ||
                 listOf("brain", "model", "speech", "vosk", "whisper", "llama", "cache", "recordings", "downloads").any { it in path }) return@forEach
             total += len
             files.put(f.relativeTo(app.filesDir).path, Base64.encodeToString(f.readBytes(), Base64.NO_WRAP))

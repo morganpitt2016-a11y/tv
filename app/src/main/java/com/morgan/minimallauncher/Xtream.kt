@@ -462,11 +462,18 @@ object Xtream {
             .sortedByDescending { it.sure }.distinctBy { it.title }.take(n)
         val films = vodByKey(c); val shows = seriesByKey(c)
         return found.flatMap { g ->
-            val f = films[g.title]?.maxByOrNull { it.id }; val v = shows[g.title]?.maxByOrNull { it.id }
-            listOfNotNull(v?.let { Heard(clean(it.name), g.sure, null, it) }, f?.let { Heard(clean(it.name), g.sure, it, null) })
+            // Two films with one name (Extraction, 2015 and 2020) are both offered; copies of the same film aren't.
+            fun <T> each(all: List<T>?, name: (T) -> String, id: (T) -> Int): List<T> {
+                val years = all.orEmpty().groupBy { year.findAll(name(it)).lastOrNull()?.value }
+                return years.filterKeys { it != null }.ifEmpty { years }.values.map { same -> same.maxByOrNull(id)!! }
+            }
+            each(shows[g.title], { it.name }, { it.id }).map { Heard(clean(it.name), g.sure, null, it) } +
+                each(films[g.title], { it.name }, { it.id }).map { Heard(clean(it.name), g.sure, it, null) }
         }.take(n)
     }
-    fun certain(h: List<Heard>) = SpokenWords.certain(h.map { SpokenWords.Guess(it.name, it.sure) })
+    private val year = Regex("(?<=[(\\[])(19|20)\\d{2}(?=[)\\]])")
+    /** [run]: what was heard, when it had no "play" in it. */
+    fun certain(h: List<Heard>, run: String? = null) = h.map { SpokenWords.Guess(it.name, it.sure) }.let { if (run == null) SpokenWords.certain(it) else SpokenWords.certain(it, SpokenWords.need(run)) }
 
     /** Same word give or take a slip: one letter wrong, missing or extra (two for long words); also a prefix of it. */
     private fun near(word: String, typed: String): Boolean {

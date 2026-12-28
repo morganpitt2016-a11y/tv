@@ -201,7 +201,7 @@ class VoiceActivity : AppCompatActivity() {
             heading.text = "Finding it…"
             Bg.run {
                 val found = if (s.length > 60 || !Xtream.isSetUp(app)) emptyList() else try { Xtream.heard(app, s, run = true) } catch (e: Exception) { emptyList() }
-                val clear = Xtream.certain(found)
+                val clear = Xtream.certain(found, run = s)
                 if (clear) Diag.send(app, "voice", "\"$s\" → plays ${found.first().name} ${(found.first().sure * 100).toInt()}")
                 runOnUiThread { if (!isFinishing && !isDestroyed) when { clear -> put(found.first()); Brain.supported(app) -> { heading.text = "“${raw.trim().trimEnd('.')}”"; understand(raw) }; else -> find(raw, what) } }
             }
@@ -222,7 +222,7 @@ class VoiceActivity : AppCompatActivity() {
             val t0 = android.os.SystemClock.uptimeMillis()
             val found = try { Xtream.heard(app, what, run = cw == null && pw == null) } catch (e: Exception) { emptyList() }
             val exact = (found.firstOrNull()?.sure ?: 0f) > 1f
-            val clear = Xtream.certain(found)
+            val clear = Xtream.certain(found, run = what.takeIf { cw == null && pw == null })
             // "Put BBC One on" is a channel first; "Play Friends" is the series, even if a channel has that name too.
             val channel = (if (cw != null || (!exact && (pw != null || what.split(' ').size <= 3))) findChannel(app, what, bySound = cw != null) else null)
                 // A film or series that's clearly the one beats a channel that only has those words in its name.

@@ -46,6 +46,7 @@ object TextMatch {
     fun vodKey(s: String): String = s.lowercase()
         .replace(vodPrefix, "")
         .replace(bracketYear, " ")
+        .replace("²", " 2").replace("³", " 3")          // "The Accountant²" is the second one
         .replace("&", "and")
         .replace(nonWord, " ")
         .replace(vodNoise, " ")

@@ -139,7 +139,14 @@ internal object SpokenWords {
     }
 
     /** Clearly the first of these: near enough to what was said, and nothing else is about as near. */
-    fun certain(g: List<Guess>): Boolean = g.isNotEmpty() && g[0].sure >= 0.8f && (g.size < 2 || g[0].sure - g[1].sure >= 0.08f)
+    fun certain(g: List<Guess>, need: Float = SURE): Boolean = g.isNotEmpty() && g[0].sure >= need && (g.size < 2 || g[0].sure - g[1].sure >= 0.08f)
+
+    private const val SURE = 0.8f
+    /**
+     * How sure to be when no "play" was heard. If it starts like one ("Place low horses", "Played a hurt locker") the usual
+     * will do; if not ("They do, sir" was "Play Luther"), more of it was misheard than it looks, so only a near-perfect match.
+     */
+    fun need(heard: String): Float = if (sounds(TextMatch.vodKey(heard)).startsWith("pl")) SURE else 0.95f
 
     /** The same words with their numbers as figures ("Twelve Strong" -> "12 Strong"), or null if there are none. */
     fun figures(s: String): String? {

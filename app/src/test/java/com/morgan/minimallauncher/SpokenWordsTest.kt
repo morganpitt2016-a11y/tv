@@ -1,7 +1,9 @@
 package com.morgan.minimallauncher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpokenWordsTest {
@@ -40,6 +42,17 @@ class SpokenWordsTest {
         assertEquals("the hurt locker", plays("Played a hurt locker."))
         assertEquals("the mentalist", plays("The Mentalist"))               // and said without "play"
     }
+
+    @Test fun noPlayHeardNeedsANearPerfectMatch() {
+        val more = library + listOf("theodosia", "late night", "slow horses")
+        fun plays(heard: String) = SpokenWords.certain(SpokenWords.rank(heard, more, more.map { SpokenWords.sounds(it) }, run = true), SpokenWords.need(heard))
+        assertFalse(plays("They do, sir."))                 // Luther
+        assertFalse(plays("Late in it."))                   // Tenet
+        assertTrue(plays("Late night"))                     // said just like that
+        assertTrue(plays("Place low horses."))
+    }
+
+    @Test fun aSmallTwoIsTheSecondOne() = assertEquals("the accountant 2", TextMatch.vodKey("The Accountant² (2025)"))
 
     @Test fun whatWasSaidExactlyAlwaysWins() {
         assertEquals("gladiator", plays("Gladiator"))

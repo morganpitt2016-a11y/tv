@@ -93,8 +93,9 @@ internal object VoiceEngine {
             val ms = SystemClock.uptimeMillis() - t
             val t2 = SystemClock.uptimeMillis()
             val plain = SpokenWords.tidy(said.replace(Regex("(?i)^play[-,:]+ ?"), "Play "))
-            val found = try { Xtream.heard(c, plain, run = plain.length >= said.trimEnd('.', '!', '?', ',', ' ').length) } catch (e: Exception) { emptyList() }
-            "${f.nameWithoutExtension}: \"$said\" in $ms ms → ${if (Xtream.certain(found)) "plays" else "asks"} " +
+            val run = plain.length >= said.trimEnd('.', '!', '?', ',', ' ').length
+            val found = try { Xtream.heard(c, plain, run = run) } catch (e: Exception) { emptyList() }
+            "${f.nameWithoutExtension}: \"$said\" in $ms ms → ${if (Xtream.certain(found, run = plain.takeIf { run })) "plays" else "asks"} " +
                 found.joinToString(" / ") { "${it.name} ${(it.sure * 100).toInt()}" } + " in ${SystemClock.uptimeMillis() - t2} ms"
         } } finally { other?.release() }
     }
