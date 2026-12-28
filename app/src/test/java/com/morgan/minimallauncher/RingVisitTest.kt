@@ -8,14 +8,14 @@ import org.junit.Test
 
 class RingVisitTest {
     private val visit = RingVisit("a-device") { n -> ByteArray(n) { it.toByte() } }
-    private val state = Regex("state=([^&]+)").find(visit.page)!!.groupValues[1]
+    private val state = Regex("&s=([^&]+)").find(visit.phone)!!.groupValues[1]
 
-    @Test fun theSecretMatchesWhatThePageWasShown() {
+    @Test fun theSecretMatchesWhatThePhoneWasGiven() {
         val secret = Regex("code_verifier=([^&]+)").find(visit.swap("x"))!!.groupValues[1]
         val shown = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()))
-        assertTrue(visit.page.startsWith("https://oauth.ring.com/oauth/v2/authorize?"))
-        assertTrue(visit.page.contains("code_challenge=$shown&"))
-        assertFalse(visit.page.contains(secret))
+        assertTrue(visit.phone.startsWith("&c=$shown&s="))
+        assertTrue(visit.phone.endsWith("&h=a-device"))
+        assertFalse(visit.phone.contains(secret))
         assertEquals(43, secret.length)
     }
 
@@ -28,5 +28,5 @@ class RingVisitTest {
         assertFalse(visit.isBack("https://ring.com/signin/callbacks?code=abc"))
     }
 
-    @Test fun everyVisitIsDifferent() = assertFalse(RingVisit("a").page == RingVisit("a").page)
+    @Test fun everyVisitIsDifferent() = assertFalse(RingVisit("a").phone == RingVisit("a").phone)
 }

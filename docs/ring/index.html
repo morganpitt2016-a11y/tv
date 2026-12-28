@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-Xm5LAToT4QAQ1NggQWxHUe4h4rHq1IhaJQWDjN2NzOA='; connect-src https://ligqohydmupgahmlxqvy.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-kFbkMQYwdXLBMK9lQEEXGyXmURCB1UrBm7pxFAeK/iA='; connect-src https://ligqohydmupgahmlxqvy.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
@@ -24,28 +24,30 @@
   button { width: 100%; height: 52px; border: 0; border-radius: 26px; background: #fff; color: #000; font: 600 17px -apple-system, system-ui, sans-serif; }
   button:disabled { opacity: .55; } button:focus-visible { outline: 3px solid #0a84ff; outline-offset: 3px; }
   small { display: block; margin: 22px 4px 0; font-size: 13px; color: rgba(235,235,245,.6); }
-  #code { font-size: 28px; letter-spacing: .22em; padding-bottom: 14px; }
+  ol { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+  li { counter-increment: step; position: relative; padding: 0 0 26px 44px; }
+  li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 28px; height: 28px; border-radius: 14px; background: #2c2c2e; text-align: center; font: 600 15px/28px -apple-system, system-ui, sans-serif; }
+  li b { display: block; font-weight: 600; } li span { display: block; margin-top: 4px; font-size: 15px; color: rgba(235,235,245,.68); }
+  li .fields, .button { margin-top: 12px; }
+  .button { display: block; height: 48px; border-radius: 24px; background: #2c2c2e; color: #fff; text-align: center; text-decoration: none; font: 600 17px/48px -apple-system, system-ui, sans-serif; }
+  .button:focus-visible { outline: 3px solid #0a84ff; outline-offset: 3px; }
 </style>
 </head>
 <body>
 <main>
   <form id="form" hidden novalidate>
     <h1>Sign in to Ring on your TV</h1>
-    <p>Use the same email and password as the Ring app.</p>
-    <div class="fields">
-      <div><label for="email">Email</label><input id="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
-      <div><label for="password">Password</label><input id="password" type="password" autocomplete="current-password"></div>
-    </div>
+    <p>You sign in on Ring’s own website. Your TV never sees your email or password.</p>
+    <ol>
+      <li><b>Open Ring and sign in.</b><a class="button" id="ring" target="_blank" rel="noopener noreferrer">Open Ring</a></li>
+      <li><b>Copy the address of the last page.</b><span>Ring finishes on a page that says “Unsupported Browser”. That’s meant to happen: it means you’re in. Tap the address bar there and copy the whole address.</span></li>
+      <li><b>Come back here and paste it.</b>
+        <div class="fields"><label for="back">Address</label><input id="back" type="url" inputmode="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="https://ring.com/signin/callback…"></div>
+      </li>
+    </ol>
     <div class="bad" id="problem" role="alert"></div>
-    <button id="signin">Sign In</button>
-    <small>This page belongs to your TV’s home screen app. It isn’t made by Ring. What you type is locked on this phone so that only your TV can open it, and the TV passes it to Ring without keeping it.</small>
-  </form>
-  <form id="codeform" hidden novalidate>
-    <h1>Enter the code</h1>
-    <p id="how"></p>
-    <div class="fields"><div><label for="code">Code from Ring</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></div></div>
-    <div class="bad" id="codeProblem" role="alert"></div>
-    <button id="send">Continue</button>
+    <button id="signin">Finish on the TV</button>
+    <small>This page belongs to your TV’s home screen app. It isn’t made by Ring. The address you paste works once, and is locked on this phone so that only your TV can open it.</small>
   </form>
   <section id="end" hidden><h1 id="endTitle"></h1><p id="endWords"></p></section>
   <noscript><h1>Turn on JavaScript</h1><p>This page needs it to lock what you type.</p></noscript>
@@ -61,16 +63,20 @@
   const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   const join = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
   const wait = ms => new Promise(r => setTimeout(r, ms));
-  const show = id => { for (const s of ['form', 'codeform', 'end']) $(s).hidden = s !== id; };
+  const show = id => { for (const s of ['form', 'end']) $(s).hidden = s !== id; };
   const end = (title, words) => { $('endTitle').textContent = title; $('endWords').textContent = words; show('end'); };
 
   // What the QR code said: the letterbox, and the TV's lock. Neither is ever sent to this website.
   const q = new URLSearchParams(location.hash.slice(1));
-  const box = q.get('b') || '', tv = q.get('k') || '';
+  const box = q.get('b') || '', tv = q.get('k') || '', lock = q.get('c') || '', state = q.get('s') || '', device = q.get('h') || '';
   if (top !== self || !/^[\w-]{22}$/.test(box) || !/^[\w-]{87}$/.test(tv)) return end('Scan the code on your TV', 'Open the doorbell on your TV and point this phone’s camera at the code there.');
-  if (!(window.crypto && crypto.subtle)) return end('This browser is too old', 'Try the code with a newer phone, or sign in with the TV’s remote.');
+  if (!/^[\w-]{43}$/.test(lock) || !/^[\w-]{22}$/.test(state) || !/^[\w-]{8,64}$/.test(device)) return end('Update your TV first', 'This TV’s app is too old for signing in this way. Update it, open the doorbell again and scan the new code.');
+  if (!(window.crypto && crypto.subtle)) return end('This browser is too old', 'Try the code with a newer phone.');
 
-  let key, mine, sent = 0, heard = 0, kept = null;
+  const BACK = 'https://ring.com/signin/callback';
+  $('ring').href = 'https://oauth.ring.com/oauth/v2/authorize?' + new URLSearchParams({ client_id: 'ring_official_android', response_type: 'code', scope: 'client', redirect_uri: BACK, state, prompt: 'login', code_challenge: lock, code_challenge_method: 'S256', hardware_id: device, app_brand: 'ring', device_model: 'MinimalTVLauncher' });
+
+  let key, mine, sent = 0, heard = 0;
   const ready = (async () => {
     const theirs = bytes(tv);
     const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
@@ -105,32 +111,31 @@
     throw new Error('quiet');
   }
 
-  async function go(button, problem, message) {
-    const label = button.textContent;
-    button.disabled = true; button.textContent = 'Signing in…'; problem.textContent = '';
-    try {
-      const said = await tell(message);
-      if (said.done) { kept = null; $('password').value = ''; end('You’re signed in', 'Your doorbell is on the TV now. You can close this page.'); }
-      else if (said.code) { $('how').textContent = said.code; $('codeProblem').textContent = message.code ? said.code : ''; if (message.code) $('how').textContent = ''; $('code').value = ''; show('codeform'); $('code').focus(); }
-      else { show('form'); $('problem').textContent = said.problem || 'Something went wrong. Try again.'; }
-    } catch (e) {
-      if (e.message === 'gone') { kept = null; end('This code has run out', 'On the TV, go back and open the doorbell again, then scan the new code.'); }
-      else problem.textContent = 'The TV isn’t answering. Check it’s still showing the doorbell, then try again.';
-    }
-    button.disabled = false; button.textContent = label;
+  /** What's wrong with a pasted address, or nothing if it looks right. (The TV checks it again.) */
+  function wrong(address) {
+    if (!address) return 'Paste the address first.';
+    let u; try { u = new URL(address); } catch (e) { return 'That isn’t a web address. Copy the whole address of Ring’s last page.'; }
+    if (u.origin + u.pathname !== BACK || !u.searchParams.get('code')) return 'That isn’t Ring’s last page. It starts with ring.com/signin/callback and says “Unsupported Browser”.';
+    if (u.searchParams.get('state') !== state) return 'That address is from an earlier try. Tap Open Ring and sign in again.';
+    return '';
   }
 
-  $('form').addEventListener('submit', e => {
+  $('form').addEventListener('submit', async e => {
     e.preventDefault();
-    kept = { email: $('email').value.trim(), password: $('password').value };
-    if (!kept.email || !kept.password) { $('problem').textContent = 'Type your email and password first.'; return; }
-    go($('signin'), $('problem'), kept);
-  });
-  $('codeform').addEventListener('submit', e => {
-    e.preventDefault();
-    const code = $('code').value.replace(/\D/g, '');
-    if (!code || !kept) { $('codeProblem').textContent = 'Type the code Ring sent you.'; return; }
-    go($('send'), $('codeProblem'), { ...kept, code });
+    const button = $('signin'), problem = $('problem'), back = $('back').value.trim();
+    problem.textContent = wrong(back);
+    if (problem.textContent) return;
+    button.disabled = true; button.textContent = 'Signing in…';
+    try {
+      const said = await tell({ back });
+      $('back').value = '';
+      if (said.done) end('You’re signed in', 'Your doorbell is on the TV now. You can close this page.');
+      else problem.textContent = said.problem || 'Something went wrong. Try again.';
+    } catch (e) {
+      if (e.message === 'gone') end('This code has run out', 'On the TV, go back and open the doorbell again, then scan the new code.');
+      else problem.textContent = 'The TV isn’t answering. Check it’s still showing the doorbell, then try again.';
+    }
+    button.disabled = false; button.textContent = 'Finish on the TV';
   });
   show('form');
 })();

@@ -13,16 +13,16 @@ import java.security.GeneralSecurityException
  * TV can open it; the relay in between (`tv-note`) only ever holds scrambled text, and is emptied when this ends.
  *
  * [answer] gets each message, off the main thread, and says what to tell the phone; "done" in that ends it. [ended] is
- * called on that same thread if the code ran out or the line couldn't be opened.
+ * called on that same thread if the code ran out or the line couldn't be opened. [more] goes on the end of the link.
  */
-internal class PhoneNote(private val answer: (JSONObject) -> JSONObject, private val ended: (opened: Boolean) -> Unit) {
+internal class PhoneNote(more: String, private val answer: (JSONObject) -> JSONObject, private val ended: (opened: Boolean) -> Unit) {
     private val keys = PushCodec.newKeys()
     private val boxBytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
     private val box = text(boxBytes)
     @Volatile private var over = false
 
     /** What the QR code says. The part after the # stays on the phone: it's never sent to the website. */
-    val link = "$PAGE#b=$box&k=${text(keys.pub)}"
+    val link = "$PAGE#b=$box&k=${text(keys.pub)}$more"
 
     fun start() = apply { kotlin.concurrent.thread(isDaemon = true, name = "phone-note") { run() } }
 

@@ -8,17 +8,17 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * One visit to Ring's own sign-in page. The TV opens [page]; you sign in there; Ring then sends the page on to an address
- * holding a code that works once, and only together with the secret made here (that's what stops anyone else using it).
- * Ring turns away sign-ins sent any other way ("406"). The order of things comes from the ring-client-api project.
+ * One sign-in to Ring, done on your phone. The phone opens Ring's own page in its browser, you sign in there, and Ring then
+ * sends the browser on to an address holding a code that works once, and only together with the secret made here (that's
+ * what stops anyone else using it). That address is all the TV is given: never your email or password. Ring refuses
+ * sign-ins from inside other apps, a page shown on the TV included ("406"), so it has to be a real browser.
  */
 internal class RingVisit(private val device: String, random: (Int) -> ByteArray = { n -> ByteArray(n).also { SecureRandom().nextBytes(it) } }) {
     private val secret = text(random(32))
     private val state = text(random(16))
 
-    val page = "$SITE/oauth/v2/authorize?" + form("client_id" to APP, "response_type" to "code", "scope" to "client", "redirect_uri" to BACK,
-        "state" to state, "prompt" to "login", "code_challenge" to text(MessageDigest.getInstance("SHA-256").digest(secret.toByteArray())),
-        "code_challenge_method" to "S256", "hardware_id" to device, "app_brand" to "ring", "device_model" to "MinimalTVLauncher")
+    /** What the phone's page (docs/ring) needs to open Ring's page for this visit. Nothing in it is secret. */
+    val phone = "&c=${text(MessageDigest.getInstance("SHA-256").digest(secret.toByteArray()))}&s=$state&h=${URLEncoder.encode(device, "UTF-8")}"
 
     /** The address Ring sends you to once you're in. */
     fun isBack(url: String) = url == BACK || url.startsWith("$BACK?")

@@ -21,9 +21,8 @@ import javax.crypto.spec.GCMParameterSpec
  * their own app does. Ring doesn't support it and could change it any day. How it all works comes from ring-client-api
  * by Dusty Greif and contributors (MIT licence, github.com/dgreif/ring).
  *
- * You sign in on Ring's own page, shown on the TV ([RingPage]). The email, password and code go straight to Ring and are
- * never kept, logged or shared. What stays is the pass Ring hands back, locked with a key that can't leave this TV; Sign
- * Out throws it away.
+ * You sign in on Ring's own page on your phone ([RingVisit]), so the TV never sees your email or password. What it keeps
+ * is the pass Ring hands back, locked with a key that can't leave this TV; Sign Out throws it away.
  *
  * Everything here blocks: call it off the main thread.
  */
@@ -111,10 +110,10 @@ object Ring {
         } finally { conn.disconnect() }
     }
 
-    /** A fresh visit to Ring's sign-in page for this TV. */
+    /** A fresh sign-in for this TV. */
     internal fun visit(c: Context) = RingVisit(device(c))
 
-    /** You're in: swap the code Ring's page came back with for this TV's pass. */
+    /** You're in: swap the code Ring gave your phone for this TV's pass. */
     internal fun finish(c: Context, visit: RingVisit, code: String) {
         val r = ask("POST", "${RingVisit.SITE}/oauth/token", null, mapOf("hardware_id" to device(c)), form = visit.swap(code))
         if (r.code !in 200..299) throw Problem("Ring let you in, but then wouldn’t finish (${r.code}). Try again in a few minutes.")
