@@ -196,7 +196,7 @@ class XboxPlayActivity : AppCompatActivity() {
             }
         }
         root.addView(w, 0, FrameLayout.LayoutParams(-1, -1))
-        w.loadDataWithBaseURL("https://localhost/", assets.open("xbox.html").use { String(it.readBytes()) }, "text/html", "utf-8", null)
+        w.loadDataWithBaseURL("https://localhost/", assets.open("xbox.html").use { String(it.readBytes()) }.replace("const CAP = 0", "const CAP = ${XboxPlay.picture(this).second}"), "text/html", "utf-8", null)
         main.postDelayed({ if (mine == go && !playing) failed(XboxPlay.Problem("Your Xbox answered, but no picture came. Press OK to try again.", "no picture after 40 s")) }, 40_000)
     }
 

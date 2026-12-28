@@ -209,17 +209,21 @@ internal object XboxPlay {
     class Session internal constructor(internal val base: String, internal val path: String)
 
     private fun gs(c: Context, method: String, url: String, body: String? = null) = home(c).let { h ->
-        ask(method, url, body, mapOf("Authorization" to "Bearer ${h.key}", "X-Gssv-Client" to "XboxComBrowser", "X-MS-Device-Info" to about()))
+        ask(method, url, body, mapOf("Authorization" to "Bearer ${h.key}", "X-Gssv-Client" to "XboxComBrowser", "X-MS-Device-Info" to about(picture(c).first)))
     }
 
     /** What this is. The system named here is how you ask for the size of the picture: 1080 for "windows", 720 for "android". */
-    private fun about(): String = JSONObject()
+    private fun about(size: String): String = JSONObject()
         .put("appInfo", JSONObject().put("env", JSONObject().put("clientAppId", "www.xbox.com").put("clientAppType", "browser").put("clientAppVersion", "21.1.98")
             .put("clientSdkVersion", "8.5.3").put("httpEnvironment", "prod").put("sdkInstallId", "")))
         .put("dev", JSONObject().put("hw", JSONObject().put("make", Build.MANUFACTURER).put("model", Build.MODEL).put("sdktype", "web"))
-            .put("os", JSONObject().put("name", SIZE).put("ver", Build.VERSION.RELEASE).put("platform", "desktop"))
+            .put("os", JSONObject().put("name", size).put("ver", Build.VERSION.RELEASE).put("platform", "desktop"))
             .put("displayInfo", JSONObject().put("dimensions", JSONObject().put("widthInPixels", 1920).put("heightInPixels", 1080)).put("pixelDensity", JSONObject().put("dpiX", 1).put("dpiY", 1)))).toString()
-    private const val SIZE = "windows"
+    /** Which system to name, and the most the picture may use in kbps. Kept for this TV. */
+    fun picture(c: Context): Pair<String, Int> = (Prefs.string(c, NAME) ?: "windows") to Prefs.int(c, CAP, 10_000)
+    fun setPicture(c: Context, name: String?, kbps: Int) { Prefs.setString(c, NAME, name?.filter { it.isLetter() }?.ifEmpty { null }); Prefs.setInt(c, CAP, kbps.coerceIn(0, 40_000)) }
+    const val NAME = "xbox_name"
+    const val CAP = "xbox_kbps"
 
     /** Asks your Xbox to start sending. It wakes if it's asleep, which can take most of a minute: see [state]. */
     fun start(c: Context): Session {
@@ -233,7 +237,7 @@ internal object XboxPlay {
         val r = gs(c, "POST", "$base/v5/sessions/home/play", JSONObject().put("clientSessionId", "").put("titleId", "").put("systemUpdateGroup", "").put("serverId", id)
             .put("fallbackRegionNames", JSONArray()).put("settings", JSONObject().put("nanoVersion", "V3;WebrtcTransport.dll").put("enableOptionalDataCollection", false)
                 .put("enableTextToSpeech", false).put("highContrast", 0).put("locale", java.util.Locale.getDefault().toLanguageTag()).put("useIceConnection", false)
-                .put("timezoneOffsetMinutes", java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000).put("sdkType", "web").put("osName", SIZE)).toString()).ok("play")
+                .put("timezoneOffsetMinutes", java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000).put("sdkType", "web").put("osName", picture(c).first)).toString()).ok("play")
         val path = r.json().optString("sessionPath").trim('/')
         if (!path.startsWith("v5/sessions/home/")) throw Problem("Xbox didn’t answer properly. Try again.", "play: no session")
         return Session(base, path)

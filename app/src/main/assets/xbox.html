@@ -118,13 +118,13 @@ function sayFrame() {
   const each = (t, m) => { v.requestVideoFrameCallback(each); shown++; first(); const r = m.receiveTime || t; frames.push([m.rtpTimestamp || 0, r, r, m.expectedDisplayTime, m.expectedDisplayTime]) };
   v.requestVideoFrameCallback(each);
 }
-function first() { if (!said && v.videoWidth) { said = true; tv.playing(v.videoWidth, v.videoHeight); setTimeout(health, 15000); setTimeout(health, 60000) } }
+function first() { if (!said && v.videoWidth) { said = true; tv.playing(v.videoWidth, v.videoHeight); setTimeout(health, 15000); setTimeout(health, 60000); setTimeout(health, 180000) } }
 let then = { t: 0, n: 0 };
 async function health() {
-  const s = await pc.getStats(); let r = {}, pair = {};
+  const s = await pc.getStats(); let r = {}, pair = {}; const by = id => (s.get(id) || {}).candidateType;
   s.forEach(x => { if (x.type === 'inbound-rtp' && x.kind === 'video') r = x; if (x.type === 'candidate-pair' && x.nominated) pair = x });
   const t = now() / 1000, fps = then.t ? (shown - then.n) / (t - then.t) : 0; then = { t, n: shown };
-  tv.health(`${r.frameWidth}x${r.frameHeight} · arriving ${r.framesPerSecond} fps · shown ${fps.toFixed(0)} fps · dropped ${r.framesDropped} of ${r.framesReceived} · lost ${r.packetsLost} · waiting ${(1000 * r.jitterBufferDelay / r.jitterBufferEmittedCount).toFixed(0)} ms · decoding ${(1000 * r.totalDecodeTime / r.framesDecoded).toFixed(1)} ms · there and back ${(1000 * (pair.currentRoundTripTime || 0)).toFixed(0)} ms · ${(r.bytesReceived * 8 / 1e6 / (t - began)).toFixed(1)} Mbps · ${r.decoderImplementation || ''} ${r.powerEfficientDecoder ? 'on the chip' : ''}`);
+  tv.health(`${r.frameWidth}x${r.frameHeight} · arriving ${r.framesPerSecond} fps · shown ${fps.toFixed(0)} fps · dropped ${r.framesDropped} of ${r.framesReceived} · lost ${r.packetsLost} · waiting ${(1000 * r.jitterBufferDelay / r.jitterBufferEmittedCount).toFixed(0)} ms · decoding ${(1000 * r.totalDecodeTime / r.framesDecoded).toFixed(1)} ms · there and back ${(1000 * (pair.currentRoundTripTime || 0)).toFixed(0)} ms · ${(r.bytesReceived * 8 / 1e6 / (t - began)).toFixed(1)} Mbps · ${by(pair.localCandidateId)}>${by(pair.remoteCandidateId)} · freezes ${r.freezeCount} · limit ${CAP} · ${r.decoderImplementation || ''} ${r.powerEfficientDecoder ? 'on the chip' : ''}`);
 }
 
 // ---------- Making the call ----------
@@ -145,5 +145,8 @@ function ways(theirs) {
     add(c.candidate.replace(/^a=/, '').trim(), c);
   }
 }
-pc.createOffer().then(async o => { o = { type: 'offer', sdp: o.sdp.replace(/useinbandfec=1/g, 'useinbandfec=1;stereo=1') }; await pc.setLocalDescription(o); tv.offer(o.sdp) }).catch(e => end('offer ' + e.name));
+/** The most the picture may use, in kbps. Without it the Xbox starts at 1440p, more than a small TV box can unpack in time, then stalls and drops to 720p. */
+const CAP = 0;
+const capped = sdp => CAP ? sdp.replace(/(m=video[^]*?\r\nc=[^\r\n]*\r\n)/, `$1b=AS:${CAP}\r\n`) : sdp;
+pc.createOffer().then(async o => { o = { type: 'offer', sdp: capped(o.sdp.replace(/useinbandfec=1/g, 'useinbandfec=1;stereo=1')) }; await pc.setLocalDescription(o); tv.offer(o.sdp) }).catch(e => end('offer ' + e.name));
 </script></body></html>
