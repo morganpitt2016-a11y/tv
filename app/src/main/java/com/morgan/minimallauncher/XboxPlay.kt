@@ -275,6 +275,8 @@ internal object XboxPlay {
     private const val NO_ANSWER = "Your Xbox didn’t answer. On the Xbox, open Settings, General, Power options and choose Sleep, and turn on Remote features under Devices & connections."
     internal fun failed(why: String) = when {
         why.contains("WaitingForServerToRegister", true) || why.contains("WNS", true) -> NO_ANSWER
+        why.contains("NeverRegistered", true) || why.contains("ProvisioningTimedOut", true) ->
+            "Your Xbox is on, but it isn’t letting other screens play. On the Xbox, sign in, open Settings, Devices & connections, Remote features and turn them on."
         why.contains("InUse", true) || why.contains("Conflict", true) -> "Your Xbox is already playing on another screen. Stop it there first."
         else -> "Your Xbox couldn’t start. Press OK to try again."
     }
