@@ -92,7 +92,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         UiSounds.attach(dialog)
         GlassUi.blurBehind(activity, true)
         widgets.start()
-        dialog.setOnDismissListener { widgets.stop(); GlassUi.blurBehind(activity, false); onClose?.invoke() }
+        dialog.setOnDismissListener { widgets.stop(); live?.end(); live = null; GlassUi.blurBehind(activity, false); onClose?.invoke() }
 
         scroll.translationX = dp(c, 120f).toFloat()
         val ease = DecelerateInterpolator(2.2f)
@@ -348,8 +348,11 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
     }
 
     private var stillAsked = false
+    private var live: RingLive? = null
+    /** The doorbell: its last picture, and live while it's highlighted (for a minute, to spare its battery). OK makes it full screen. */
     private fun doorbellCard(): View {
-        val watch = { open(Intent(c, RingActivity::class.java), inApp = true) }
+        live?.end(); live = null
+        val watch = { live?.let { RingLive.hand(it) }; live = null; open(Intent(c, RingActivity::class.java), inApp = true) }
         val (id, name) = Ring.main(c) ?: (0L to "Doorbell")
         val round = dp(c, 18f).toFloat()
         val card = FrameLayout(c).apply {
@@ -366,25 +369,53 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         card.addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(label); addView(age, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 1f) }) },
             FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(c, 13f), 0, dp(c, 13f), dp(c, 10f)) })
         val edge = View(c); card.addView(edge, FrameLayout.LayoutParams(-1, -1))
+        var begin = Runnable {}; var finish = Runnable {}; var draw: () -> Unit = {}
         card.setOnFocusChangeListener { v, has ->
             Motion.spring(v, if (has) 1.02f else 1f)
             edge.background = if (has) GradientDrawable().apply { cornerRadius = round; setStroke(dp(c, 2.5f), -1) } else null
+            v.removeCallbacks(begin); v.removeCallbacks(finish)
+            v.postDelayed(if (has) begin else finish, if (has) 350L else 1_500L)
         }
-        fun draw() = Bg.run {
+        begin = Runnable { if (live == null && card.isFocused) goLive(card, age) { draw() } }
+        finish = Runnable { live?.end(); live = null; draw() }
+        draw = fun() { Bg.run {
             val f = Ring.picture(c, id)
             val b = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 1 })
             val mins = (System.currentTimeMillis() - f.lastModified()) / 60_000L
             card.post {
+                if (live != null) return@post
                 if (b != null) pic.setImageBitmap(b)
                 age.text = when { b == null -> "Press OK to watch live"; mins < 2 -> "Just now"; mins < 60 -> "$mins min ago"; mins < 1440 -> "${mins / 60} hr ago"; else -> "Press OK to watch live" }
             }
-        }
+        } }
         draw()
         if (!stillAsked) {
             stillAsked = true
             Bg.run { try { Ring.cameras(c).firstOrNull()?.let { if (Ring.snapshot(c.applicationContext, it)) card.post { draw() } } } catch (_: Exception) {} }
         }
         return card
+    }
+
+    private fun goLive(card: FrameLayout, says: android.widget.TextView, after: () -> Unit) {
+        val app = c.applicationContext
+        says.text = "Connecting…"
+        Bg.run {
+            val cam = try { Ring.cameras(app).firstOrNull()?.takeIf { !it.offline && !it.liveOff } } catch (_: Exception) { null }
+            card.post {
+                if (cam == null || live != null || !card.isFocused || !dialog.isShowing) { if (live == null) after(); return@post }
+                val l = try { RingLive(app, cam, null) } catch (_: Exception) { after(); return@post }
+                live = l
+                card.addView(l.view, 1, FrameLayout.LayoutParams(-1, -1))
+                l.fill(true)
+                l.watchedBy(object : RingLive.Events {
+                    override fun onPlaying(width: Int, height: Int) {
+                        l.fill(true); l.view.animate().alpha(1f).setDuration(260).start(); says.text = "Live"
+                        card.postDelayed({ if (live === l) { l.end(); live = null; after() } }, 60_000)
+                    }
+                    override fun onOver(e: Exception?, log: String) { if (live === l) live = null; Diag.send(app, "ring", "tile: $log"); after() }
+                })
+            }
+        }
     }
 
     private fun recentCard(app: AppEntry): View {

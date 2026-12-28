@@ -1,6 +1,5 @@
 package com.morgan.minimallauncher
 
-import android.annotation.SuppressLint
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -8,12 +7,9 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -36,13 +32,11 @@ class RingActivity : AppCompatActivity() {
     private lateinit var name: TextView
     private lateinit var status: TextView
     private lateinit var bar: LinearLayout
-    private var web: WebView? = null
-    private var call: RingCall? = null
+    private var live: RingLive? = null
     private var camera: Ring.Camera? = null
     private var all: List<Ring.Camera> = emptyList()
     private var playing = false
     private var go = 0                        // which attempt this is, so a late answer to an old one is ignored
-    private var startedAt = 0L
     private var focus: AudioFocusRequest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,61 +125,32 @@ class RingActivity : AppCompatActivity() {
         runOnUiThread { if (!isDestroyed && !playing) still.setImageBitmap(b) }
     }
 
-    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     private fun watch(cam: Ring.Camera) {
-        hangUp()
-        val mine = ++go
+        hangUp(); ++go
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        camera = cam; name.text = cam.name; playing = false; startedAt = android.os.SystemClock.uptimeMillis()
+        camera = cam; name.text = cam.name; playing = false
         bar.animate().cancel(); shade.animate().cancel(); bar.alpha = 1f; shade.alpha = 1f
-        say("Connecting…"); showStill(cam.id)
         quietOthers()
-        // The TV's own web engine plays the call; the page is ours, and it only ever sees the video, never the sign-in.
-        val w = try { WebView(this) } catch (e: Exception) { stopped("This TV can’t play live video from Ring."); return }
-        web = w
-        w.isFocusable = false; w.isFocusableInTouchMode = false
-        w.setBackgroundColor(0); w.alpha = 0f
-        w.settings.javaScriptEnabled = true
-        w.settings.mediaPlaybackRequiresUserGesture = false
-        w.addJavascriptInterface(Page(mine, cam), "tv")
-        w.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { if (mine == go) stopped("The picture stopped. Press OK to start it again."); return true }
-        }
-        root.addView(w, 1, FrameLayout.LayoutParams(-1, -1))
-        w.loadDataWithBaseURL("https://localhost/", PAGE, "text/html", "utf-8", null)
-        main.postDelayed({ if (mine == go && !playing) stopped("${cam.name} didn’t answer. Press OK to try again.", "no picture after 25 s") }, 25_000)
+        // Already playing in Control Centre: that one carries on here.
+        val l = RingLive.take(cam.id) ?: try { RingLive(this, cam, null) } catch (e: Exception) { stopped("This TV can’t play live video from Ring."); return }
+        if (!l.playing) { say("Connecting…"); showStill(cam.id) }
+        live = l
+        l.fill(false)
+        root.addView(l.view, 1, FrameLayout.LayoutParams(-1, -1))
+        l.watchedBy(object : RingLive.Events {
+            override fun onPlaying(width: Int, height: Int) { if (live === l) started(l) }
+            override fun onOver(e: Exception?, log: String) {
+                if (live !== l) return
+                if (e is Ring.SignedOut) { hangUp(); go++; askPhone(problem = "Ring has signed this TV out. Scan this with your phone to sign in again."); return }
+                stopped((e as? Ring.Refused)?.message ?: when { playing -> "Live view ended. Press OK to start it again."; e != null -> "Ring didn’t answer. Press OK to try again."; else -> "${cam.name} didn’t answer. Press OK to try again." }, log)
+            }
+        })
     }
 
-    /** What the page can tell us. Called off the main thread. */
-    private inner class Page(private val mine: Int, private val cam: Ring.Camera) {
-        private fun ui(block: () -> Unit) = main.post { if (mine == go && !isDestroyed) block() }
-
-        @JavascriptInterface fun offer(sdp: String) = Bg.run {
-            val ticket = try { Ring.ticket(applicationContext) } catch (e: Exception) {
-                ui { if (e is Ring.SignedOut) { hangUp(); go++; askPhone(problem = "Ring has signed this TV out. Scan this with your phone to sign in again.") } else stopped((e as? Ring.Refused)?.message ?: "Ring didn’t answer. Press OK to try again.", "ticket: ${e.message}") }
-                return@run
-            }
-            ui {
-                call = RingCall(ticket, cam.id, sdp, object : RingCall.Events {
-                    override fun onAnswer(sdp: String) { if (mine == go) web?.evaluateJavascript("answer(${JSONObject.quote(sdp)})", null) }
-                    override fun onIce(candidate: String, line: Int) { if (mine == go) web?.evaluateJavascript("ice(${JSONObject.quote(candidate)},$line)", null) }
-                    override fun onEnd(why: String?) { if (mine == go) stopped(if (playing) "Live view ended. Press OK to start it again." else "${cam.name} didn’t answer. Press OK to try again.", "ended: $why") }
-                }).also { it.start() }
-                early.forEach { (c, l) -> call?.ice(c, l) }; early.clear()
-            }
-        }
-        private val early = ArrayList<Pair<String, Int>>()
-        @JavascriptInterface fun ice(candidate: String, line: Int) { ui { call?.ice(candidate, line) ?: early.add(candidate to line) } }
-        @JavascriptInterface fun playing(w: Int, h: Int) { ui { if (!playing) started(w, h) } }
-        @JavascriptInterface fun picture(jpg: String) = Bg.run { Ring.savePicture(applicationContext, cam.id, Base64.decode(jpg.substringAfter(','), Base64.DEFAULT)) }
-        @JavascriptInterface fun lost(state: String) { ui { stopped("The picture stopped. Press OK to start it again.", "page: $state") } }
-    }
-
-    private fun started(w: Int, h: Int) {
+    private fun started(l: RingLive) {
         playing = true
-        Diag.send(this, "ring", "live: first picture after ${android.os.SystemClock.uptimeMillis() - startedAt} ms, ${w}x$h")
-        web?.evaluateJavascript("sound(${Ring.soundOn(this)})", null)
-        web?.animate()?.alpha(1f)?.setDuration(260)?.start()
+        l.sound(Ring.soundOn(this))
+        l.view.animate().alpha(1f).setDuration(260).start()
         say("Live  ·  Press OK for options")
         val mine = go
         main.postDelayed({ if (mine == go && playing) stopped("Live view stopped to save the doorbell’s battery. Press OK to carry on.", "stopped after 10 min") }, 10 * 60_000L)
@@ -203,8 +168,7 @@ class RingActivity : AppCompatActivity() {
     }
 
     private fun hangUp() {
-        call?.stop(); call = null
-        web?.let { w -> root.removeView(w); w.loadUrl("about:blank"); w.destroy() }; web = null
+        live?.end(); live = null
         playing = false
     }
 
@@ -219,7 +183,7 @@ class RingActivity : AppCompatActivity() {
     private fun options() {
         val d = GlassDialog(this).title(camera?.name ?: "Doorbell")
         if (!playing) d.button("Try Again", GlassDialog.Style.BOLD) { find() }
-        d.toggle("Sound", Ring.soundOn(this)) { val on = !Ring.soundOn(this); Ring.setSound(this, on); web?.evaluateJavascript("sound($on)", null) }
+        d.toggle("Sound", Ring.soundOn(this)) { val on = !Ring.soundOn(this); Ring.setSound(this, on); live?.sound(on) }
         d.toggle("Show Me When Someone Rings", Ring.bellOn(this)) { val on = !Ring.bellOn(this); Ring.setBell(this, on); if (on) RingBell.start(applicationContext) else RingBell.stop() }
         for (o in all) if (o.id != camera?.id) d.button("Show ${o.name}") { intent.removeExtra(EXTRA_CAMERA); camera = o; find() }
         d.button("Sign Out of Ring", GlassDialog.Style.DESTRUCTIVE) { hangUp(); go++; Bg.run { Ring.signOut(applicationContext) }; GlassUi.toast(this, "Signed out of Ring"); finish() }
@@ -230,7 +194,7 @@ class RingActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (VoiceActivity.isVoiceKey(event)) return VoiceActivity.key(this, event)
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
-            if (event.action == KeyEvent.ACTION_UP) { if (playing || web != null) options() else if (Ring.signedIn(this)) find() else askPhone() }
+            if (event.action == KeyEvent.ACTION_UP) { if (playing || live != null) options() else if (Ring.signedIn(this)) find() else askPhone() }
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -253,20 +217,4 @@ class RingActivity : AppCompatActivity() {
         if ((Ring.signedIn(this) || signingIn) && !isFinishing) finish()
     }
 
-    /** The whole page: one video, and a call that only receives. */
-    private val PAGE = """<!doctype html><html><body style="margin:0;background:#000;overflow:hidden">
-<video id="v" autoplay playsinline muted style="width:100vw;height:100vh;object-fit:contain"></video><script>
-const v=document.getElementById('v'),ms=new MediaStream(),late=[];let said=false;
-const pc=new RTCPeerConnection({iceServers:['stun:stun.kinesisvideo.us-east-1.amazonaws.com:443','stun:stun.kinesisvideo.us-east-2.amazonaws.com:443','stun:stun.kinesisvideo.us-west-2.amazonaws.com:443','stun:stun.l.google.com:19302'].map(u=>({urls:u}))});
-pc.addTransceiver('audio',{direction:'recvonly'});pc.addTransceiver('video',{direction:'recvonly'});
-pc.ontrack=e=>{ms.addTrack(e.track);if(v.srcObject!==ms)v.srcObject=ms;v.play().catch(()=>{})};
-pc.onicecandidate=e=>{if(e.candidate&&e.candidate.candidate)tv.ice(e.candidate.candidate,e.candidate.sdpMLineIndex||0)};
-pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')tv.lost('failed')};
-function shot(){if(!v.videoWidth)return;const c=document.createElement('canvas');c.width=Math.min(1280,v.videoWidth);c.height=Math.round(c.width*v.videoHeight/v.videoWidth);c.getContext('2d').drawImage(v,0,0,c.width,c.height);tv.picture(c.toDataURL('image/jpeg',.85))}
-v.addEventListener('timeupdate',()=>{if(!said&&v.videoWidth){said=true;tv.playing(v.videoWidth,v.videoHeight);setTimeout(shot,1500);setInterval(shot,20000)}});
-function sound(on){v.muted=!on;v.play().catch(()=>{})}
-function ice(c,i){const x={candidate:c,sdpMLineIndex:i};if(pc.remoteDescription)pc.addIceCandidate(x).catch(()=>{});else late.push(x)}
-function answer(s){pc.setRemoteDescription({type:'answer',sdp:s}).then(()=>late.splice(0).forEach(x=>pc.addIceCandidate(x).catch(()=>{}))).catch(e=>tv.lost('answer '+e.name))}
-pc.createOffer().then(o=>pc.setLocalDescription(o).then(()=>tv.offer(o.sdp))).catch(e=>tv.lost('offer '+e.name));
-</script></body></html>"""
 }

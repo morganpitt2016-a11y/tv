@@ -56,7 +56,7 @@ object Ring {
 
     // ---------- Asking Ring ----------
 
-    private class Reply(val code: Int, val body: ByteArray) {
+    private class Reply(val code: Int, val body: ByteArray, val takenAt: Long = 0L) {
         val text get() = String(body)
         fun json() = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
     }
@@ -77,7 +77,7 @@ object Ring {
             if (body != null) conn.outputStream.use { it.write(body.toByteArray()) } else if (method != "GET") conn.outputStream.close()
             val code = conn.responseCode
             if (code == 406) throw Refused(Xtream.vpnOn(c))
-            return Reply(code, (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() } ?: ByteArray(0))
+            return Reply(code, (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() } ?: ByteArray(0), conn.getHeaderField("X-Time-Millis")?.toLongOrNull() ?: 0L)
         } finally { conn.disconnect() }
     }
 
@@ -165,10 +165,11 @@ object Ring {
     private fun dir(c: Context) = File(c.filesDir, "ring").apply { mkdirs() }
     /** The last picture seen from it (kept inside the app, where nothing else can look). */
     fun picture(c: Context, id: Long) = File(dir(c), "$id.jpg")
-    fun savePicture(c: Context, id: Long, jpg: ByteArray) {
-        if (jpg.size < 1000) return
+    /** [at] is when it was taken: Ring's own can be from hours ago, and never replaces a newer one. */
+    @Synchronized fun savePicture(c: Context, id: Long, jpg: ByteArray, at: Long = System.currentTimeMillis()) {
+        if (jpg.size < 1000 || at < picture(c, id).lastModified()) return
         val tmp = File(dir(c), "$id.${Thread.currentThread().id}.part")
-        try { tmp.writeBytes(jpg); tmp.renameTo(picture(c, id)) } catch (_: Exception) { tmp.delete() }
+        try { tmp.writeBytes(jpg); tmp.setLastModified(at); tmp.renameTo(picture(c, id)) } catch (_: Exception) { tmp.delete() }
     }
 
     /** A new still from the camera: true if one came. A battery doorbell isn't woken for it unless [wake]. */
@@ -177,7 +178,7 @@ object Ring {
         val r = try { call(c, "GET", "https://app-snaps.ring.com/snapshots/next/${cam.id}" + if (wake) "?extras=force" else "", headers = mapOf("Accept" to "image/jpeg"), wait = 16_000) }
             catch (e: SignedOut) { throw e } catch (e: Exception) { return false }
         if (r.code !in 200..299 || r.body.size < 1000) return false
-        savePicture(c, cam.id, r.body)
+        savePicture(c, cam.id, r.body, if (r.takenAt in 1..System.currentTimeMillis()) r.takenAt else if (wake) System.currentTimeMillis() else 1L)
         return true
     }
 
