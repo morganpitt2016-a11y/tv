@@ -316,6 +316,9 @@ internal class TileView(c: Context, private val round: Float = TileArt.ROUND) : 
     var corner: String? = null; set(v) { if (v != field) { field = v; invalidate() } }
     /** How far through you are (0 to 1); less than 0 = no line. */
     var progress = -1f; set(v) { if (v != field) { field = v; invalidate() } }
+    /** Its name, written small until the picture arrives. */
+    var waiting: String? = null; set(v) { if (v != field) { field = v?.let { TextUtils.ellipsize(it, namePaint, 138f * d, TextUtils.TruncateAt.END).toString() }; invalidate() } }
+    private val namePaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); textSize = 12f * c.resources.displayMetrics.density; typeface = GlassUi.font(c, R.font.inter_medium) }
     /** Words in the middle instead of a picture ("See More"). */
     var words: String? = null
 
@@ -361,6 +364,7 @@ internal class TileView(c: Context, private val round: Float = TileArt.ROUND) : 
         val b = picture
         if (b == null || art.alpha < 255) { flat.color = if (words != null) 0x24FFFFFF else 0xFF1B1C20.toInt(); canvas.drawRoundRect(box, r, r, flat) }
         if (b != null) canvas.drawBitmap(b, null, box, art)
+        else if (words == null) waiting?.let { canvas.drawText(it, 11f * d, height - 12f * d, namePaint) }
         words?.let {
             label.textSize = 12.5f * d
             canvas.drawText(it, (width - label.measureText(it)) / 2f, height / 2f - (label.ascent() + label.descent()) / 2f, label)
@@ -430,7 +434,7 @@ internal fun tileFocus(h: TileHolder, onFocus: () -> Unit) {
 
 /** A film or show from the catalogue on a tile. */
 internal fun WatchActivity.bindFilm(h: TileHolder, t: WatchCatalog.Title) {
-    h.label.text = t.name
+    h.label.text = t.name; h.tile.waiting = t.name
     h.about.text = (if (h.rank != null) t.genres.take(2) else listOfNotNull(t.year.takeIf { it > 0 }?.toString(), t.imdb?.let { "IMDb %.1f".format(it) }, t.genres.firstOrNull())).joinToString(" · ")
     h.root.contentDescription = t.name
     TileArt.load(h.tile, Film(t))

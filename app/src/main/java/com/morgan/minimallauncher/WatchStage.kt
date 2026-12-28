@@ -461,6 +461,8 @@ internal fun WatchActivity.stageKey(event: KeyEvent): Boolean {
             if (onPill && onStage && stage.on) { stage.play.requestFocus(); return true }
             if (onPill && tab == "search" && searchKeys != null) { searchKeys?.focusKeys(); return true }
             if (onPill || stage.has(f)) { enterRows(); return true }
+            // The bottom of the page: stay, instead of scrolling on into empty space.
+            if (row != null && android.view.FocusFinder.getInstance().findNextFocus(rows, f, View.FOCUS_DOWN) == null) return true
         }
     }
     return false

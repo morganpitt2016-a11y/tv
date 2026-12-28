@@ -98,7 +98,7 @@ internal fun WatchActivity.bindVod(h: Holder, v: Xtream.Vod) {
     val name = Xtream.clean(v.name)
     h.label.text = name
     h.root.contentDescription = name
-    if (h is TileHolder) dressLibrary(h, name, v.icon, "film") else ImageLoader.load(h.image, v.icon)
+    if (h is TileHolder) { h.tile.waiting = name; dressLibrary(h, name, v.icon, "film") } else ImageLoader.load(h.image, v.icon)
     h.root.setOnClickListener { openLibraryFilm(v) }
     h.root.setOnLongClickListener {
         val t = resumeTitles[name]
@@ -116,7 +116,7 @@ internal fun WatchActivity.bindSeries(h: Holder, s: Xtream.Series) {
     val name = Xtream.clean(s.name)
     h.label.text = name
     h.root.contentDescription = name
-    if (h is TileHolder) dressLibrary(h, name, s.cover, "episode") else ImageLoader.load(h.image, s.cover)
+    if (h is TileHolder) { h.tile.waiting = name; dressLibrary(h, name, s.cover, "episode") } else ImageLoader.load(h.image, s.cover)
     h.root.setOnClickListener { openLibrarySeries(s) }
     val rest: () -> Unit = {
         showPlainHero("DODGY BOX  ·  SERIES", name, "Press OK for the episodes."); setHeroImage(resumeTitles[name]?.backdrop ?: s.cover)

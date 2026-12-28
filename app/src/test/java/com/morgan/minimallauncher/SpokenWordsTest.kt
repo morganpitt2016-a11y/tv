@@ -13,6 +13,14 @@ class SpokenWordsTest {
         assertEquals("Find", SpokenWords.tidy("Find"))
     }
 
+    @Test fun misheardTitlesAreFoundByTheirSound() {
+        val titles = listOf("lone star", "lone survivor", "the ivory game", "peaky blinders", "eight below", "blinded by the light", "fury", "the covenant")
+        assertEquals("lone survivor", SpokenWords.closest("Loans of Iver", titles.asSequence()))
+        assertEquals("peaky blinders", SpokenWords.closest("Eighty blinders", titles.asSequence()))
+        assertNull(SpokenWords.closest("Oppenheimer", titles.asSequence()))
+        assertNull(SpokenWords.closest("Furry", titles.asSequence()))
+    }
+
     @Test fun numbersAsTheyreWrittenInTitles() {
         assertEquals("12 Strong", SpokenWords.figures("Twelve Strong"))
         assertEquals("13 Hours", SpokenWords.figures("Thirteen Hours"))

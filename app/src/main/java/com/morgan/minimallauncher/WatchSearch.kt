@@ -98,11 +98,15 @@ internal fun WatchActivity.showSearchBar(focus: Boolean) {
 private fun WatchActivity.searchSaid(said: String) {
     val q = SpokenWords.tidy(said)
     val figures = SpokenWords.figures(q)
-    if (figures == null || !Xtream.isSetUp(this)) { search(q); return }
+    if (!Xtream.isSetUp(this)) { search(q); return }
     val app = applicationContext
     Bg.run {
         fun finds(s: String) = try { Xtream.searchLibrary(app, s, 1).let { it.first.isNotEmpty() || it.second.isNotEmpty() } } catch (e: Exception) { false }
-        val best = if (!finds(q) && finds(figures)) figures else q
+        val best = when {
+            finds(q) -> q
+            figures != null && finds(figures) -> figures
+            else -> try { Xtream.soundsLike(app, q)?.replaceFirstChar { it.uppercase() } } catch (e: Exception) { null } ?: q
+        }
         runOnUiThread { if (!isDestroyed) search(best) }
     }
 }

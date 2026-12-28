@@ -437,6 +437,10 @@ object Xtream {
         return rank(vodByKey(c)) { it.id } to rank(seriesByKey(c)) { it.id }
     }
 
+    /** Heard slightly wrong ("Loans of Iver"): the title in your library that sounds like it, or null. */
+    fun soundsLike(c: Context, heard: String): String? =
+        SpokenWords.closest(TextMatch.vodKey(heard), vodByKey(c).keys.asSequence() + seriesByKey(c).keys.asSequence())
+
     /** Same word give or take a slip: one letter wrong, missing or extra (two for long words); also a prefix of it. */
     private fun near(word: String, typed: String): Boolean {
         if (word.startsWith(typed)) return true
