@@ -200,7 +200,7 @@ object Ring {
         val address = try { kept(c, "line")?.let { JSONObject(it).optString("address") } } catch (e: Exception) { null }.orEmpty()
         val full = { about().put("pn_dict_version", "2.0.0").put("pn_service", "fcm") }
         fun go(what: String, method: String, path: String, device: JSONObject) = try {
-            val r = call(c, method, API + path, JSONObject().put("device", device)); "$what: ${r.code} ${r.why()}"
+            val r = call(c, method, API + path, JSONObject().put("device", device)); "$what: ${r.code} ${if (r.code in 200..299) "" else r.why()}"
         } catch (e: Exception) { "$what: ${e.javaClass.simpleName} ${e.message}" }
         return listOf("address: ${if (address.isBlank()) "none" else "${address.length} letters"}",
             go("session", "POST", "session", JSONObject().put("hardware_id", device(c)).put("metadata", about()).put("os", "android")),
