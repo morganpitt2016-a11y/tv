@@ -154,11 +154,6 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             true
         }
         tiles += nightTile
-        val cinema = Prefs.cinemaOn(c)
-        tiles += tile(R.drawable.ic_lucide_film, "Cinema", if (cinema) "On" else "Off", active = cinema) {
-            dialog.dismiss()
-            (activity as? MainActivity)?.let { CinemaMode.toggle(it) }
-        }
         tiles += tile(R.drawable.ic_lucide_clock, "Sleep Timer", SleepTimer.label()) {
             SleepTimer.next(activity); refocusAfterRebuild("Sleep Timer")
         }
@@ -175,14 +170,11 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             host.nextWallpaper()
             dialog.dismiss()
         }
-        tiles += tile(R.drawable.ic_lucide_mountain, "Aerial", "Start now") {
-            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.AERIAL)
-        }
-        tiles += tile(R.drawable.ic_lucide_frame, "Ambient", "Picture frame") {
-            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.AMBIENT)
-        }
-        tiles += tile(R.drawable.ic_lucide_clock, "Sleep Clock", "Dark display") {
-            dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.SLEEP)
+        tiles += tile(R.drawable.ic_lucide_mountain, "Screen Saver", "Start now") {
+            val d = GlassDialog(activity).title("Screen Saver")
+            for ((label, mode) in listOf("Landscapes" to AmbientActivity.AERIAL, "Picture Frame" to AmbientActivity.AMBIENT, "Dark Clock" to AmbientActivity.SLEEP))
+                d.button(label) { dialog.dismiss(); AmbientActivity.start(activity, mode) }
+            d.button("Cancel").show()
         }
         if (!ring && !Kids.isOn(c)) tiles += tile(R.drawable.ic_lucide_bell, "Doorbell", "Sign in to Ring") { open(Intent(c, RingActivity::class.java), inApp = true) }
         for (light in host.lights()) {
@@ -201,11 +193,10 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
 
         // ---- Round shortcuts ----
         val buttons = LinearLayout(c).apply { gravity = Gravity.CENTER; clipChildren = false }
-        val shortcuts = listOf(
+        val shortcuts = listOfNotNull(
             Triple(R.drawable.ic_lucide_search, "Voice") { dialog.dismiss(); activity.startActivity(Intent(c, VoiceActivity::class.java)) },
             Triple(R.drawable.ic_lucide_grid, "Apps") { open(Intent(c, AllAppsActivity::class.java), inApp = true) },
-            Triple(R.drawable.ic_lucide_sparkle, "Profiles") { open(Intent(c, WhoActivity::class.java), inApp = true) },
-            Triple(R.drawable.ic_lucide_monitor, "Display & Sound") { openSettings(Settings.ACTION_DISPLAY_SETTINGS) },
+            if (people.size > 1) null else Triple(R.drawable.ic_lucide_sparkle, "Profiles") { open(Intent(c, WhoActivity::class.java), inApp = true) },
             Triple(R.drawable.ic_lucide_tv, "All TV Settings") { openSettings(Settings.ACTION_SETTINGS) },
             Triple(R.drawable.ic_lucide_settings, "Launcher Settings") { open(Intent(c, SettingsActivity::class.java), inApp = true) },
             Triple(R.drawable.ic_lucide_power, "Power Off") {

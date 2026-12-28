@@ -65,88 +65,93 @@ class RingActivity : AppCompatActivity() {
 
     // ---------- Signing in ----------
 
-    /** Sign in on your phone: a QR code opens a page there, and what you type comes back locked (see [PhoneNote]). */
+    /** Sign in on your phone: a QR code opens a page there, what you type comes back locked (see [PhoneNote]) and is filled in on Ring's page here. */
     private var note: PhoneNote? = null
+    private var page: RingPage? = null
+    private var tellPhone: ((JSONObject) -> Unit)? = null
+    private var finishing = false
 
     private fun askPhone(problem: String? = null) {
-        note?.stop()
+        note?.stop(); closePage()
         say("")
         var next = false
         var shown: android.app.Dialog? = null
         lateinit var mine: PhoneNote
         fun ui(block: () -> Unit) = runOnUiThread { if (!isDestroyed && !isFinishing && note === mine) block() }
-        fun typing(s: String) = ui { next = true; shown?.dismiss(); say(s) }
         mine = PhoneNote(answer = { m ->
             val code = m.optString("code").takeIf { it.isNotBlank() }
-            typing("Signing in…")
             val email = m.optString("email").trim(); val password = m.optString("password")
-            val result = if (!email.contains('@') || password.isEmpty()) Ring.Problem("That doesn’t look like an email address and password.")
-                else try { Ring.signIn(applicationContext, email, password, code); null } catch (e: Exception) { e }
-            Diag.send(applicationContext, "ring", "phone sign-in: " + when (result) { null -> "done"; is Ring.NeedsCode -> "code asked for"; is Ring.Problem -> result.message; else -> result.javaClass.simpleName })
-            when (result) {
-                null -> { ui { note = null; RingBell.start(applicationContext); find() }; JSONObject().put("done", true) }
-                is Ring.NeedsCode -> { typing("Now type Ring’s code on your phone."); JSONObject().put("code", result.how) }
-                is Ring.Problem -> {
-                    typing("${result.message} Try again on your phone.")
-                    if (code != null && result.message!!.startsWith("That code")) JSONObject().put("code", result.message) else JSONObject().put("problem", result.message)
-                }
-                else -> { typing("Couldn’t reach Ring. Try again on your phone."); JSONObject().put("problem", "The TV couldn’t reach Ring. Try again.") }
+            if (!email.contains('@') || password.isEmpty()) JSONObject().put("problem", "That doesn’t look like an email address and password.")
+            else if (note !== mine) JSONObject().put("done", Ring.signedIn(applicationContext))          // finished here in the meantime
+            else {
+                val said = java.util.concurrent.ArrayBlockingQueue<JSONObject>(1)
+                ui { next = true; shown?.dismiss(); tellPhone = { said.offer(it) }; codeSent = code != null; openPage(); page?.fill(email, password, code) }
+                // Waiting for you to press OK on Ring's page. The phone gives up a little after this does.
+                said.poll(45, java.util.concurrent.TimeUnit.SECONDS)
+                    ?: JSONObject().put("code", "Press OK on the TV’s remote to carry on there. When Ring sends you a code, type it here.")
             }
         }, ended = { opened -> ui {
             note = null; next = true; shown?.dismiss()
-            if (opened) say("That code has run out. Press OK for a new one.") else askEmail(problem = "The phone sign-in isn’t answering, so sign in here instead.")
+            if (page != null) return@ui
+            if (opened) say("That code has run out. Press OK for a new one.") else openPage()
         } })
         note = mine
         shown = GlassDialog(this).title("Sign In to Ring")
-            .message(problem ?: "Point your phone’s camera at this code and sign in there. Only this TV can read what you type.")
+            .message(problem ?: "Point your phone’s camera at this code and type your details there. Then press OK on the remote.")
             .image(RemoteService.qr(mine.link, 480))
-            .button("Use the Remote", GlassDialog.Style.BOLD) { next = true; note = null; mine.stop(); askEmail() }
+            .button("Use the Remote", GlassDialog.Style.BOLD) { next = true; note = null; mine.stop(); openPage() }
             .show().also { it.whenClosed { if (!next) finish() } }
         mine.start()
     }
 
-    private fun askEmail(at: String = "", problem: String? = null) {
-        var next = false
-        val d = GlassDialog(this)
-        d.title("Sign In to Ring").message(problem ?: "Use the same email and password as the Ring app. They go straight to Ring and aren’t kept on the TV.")
-            .input("Email", at, secret = true).guarded()
-            .button("Next", GlassDialog.Style.BOLD) { next = true; val e = d.inputText; if (e.contains('@')) askPassword(e) else askEmail(e, "That doesn’t look like an email address.") }
-        d.show().whenClosed { if (!next) finish() }
-    }
-
-    private fun askPassword(email: String) {
-        var next = false
-        val d = GlassDialog(this)
-        d.title("Password").message(email).input("Ring password", secret = true).guarded(dots = true)
-            .button("Sign In", GlassDialog.Style.BOLD) { next = true; val p = d.inputRaw; if (p.isEmpty()) askPassword(email) else signIn(email, p, null) }
-            .toggle("Show Password", false) { d.flipDots() }
-        d.show().whenClosed { if (!next) askEmail(email) }
-    }
-
-    private fun askCode(email: String, password: String, how: String) {
-        var next = false
-        val d = GlassDialog(this)
-        d.title("Enter the Code").message(how).input("Code", secret = true).guarded(numbers = true)
-            .button("Continue", GlassDialog.Style.BOLD) { next = true; val k = d.inputText; if (k.isEmpty()) askCode(email, password, how) else signIn(email, password, k) }
-        d.show().whenClosed { if (!next) finish() }
-    }
-
-    private fun signIn(email: String, password: String, code: String?) {
-        say("Signing in…")
-        Bg.run {
-            val result = try { Ring.signIn(applicationContext, email, password, code); null } catch (e: Exception) { e }
-            Diag.send(applicationContext, "ring", "sign-in: " + when (result) { null -> "done"; is Ring.NeedsCode -> "code asked for"; is Ring.Problem -> result.message; else -> result.javaClass.simpleName })
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                when (result) {
-                    null -> { RingBell.start(applicationContext); find() }
-                    is Ring.NeedsCode -> askCode(email, password, result.how)
-                    is Ring.Problem -> if (code != null && result.message!!.startsWith("That code")) askCode(email, password, result.message!!) else askEmail(email, result.message)
-                    else -> askEmail(email, "Couldn’t reach Ring. Check the TV’s Wi-Fi and try again.")
+    /** Ring's own sign-in page, here on the TV. */
+    private fun openPage() {
+        if (page != null || finishing) return
+        say("Opening Ring…")
+        val visit = Ring.visit(applicationContext)
+        page = try { RingPage(this, root, root.indexOfChild(bar), visit, object : RingPage.Events {
+            override fun onStep(step: String, problem: String) {
+                Diag.send(applicationContext, "ring", "sign-in page: ${step.ifEmpty { "something else" }}" + if (problem.isNotEmpty() && problem.none { it == '@' || it.isDigit() }) ", says: $problem" else "")
+                val phone = note != null
+                say(when {
+                    step == "code" && phone -> "Type Ring’s code on your phone, then press OK here"
+                    step.isEmpty() -> ""
+                    phone -> "Press OK to carry on"
+                    else -> "Press OK on the box to type"
+                })
+                if (problem.isNotEmpty()) tell(JSONObject().put(if (step == "code") "code" else "problem", problem))
+                else if (step == "code") tell(JSONObject().put("code", "Ring has sent you a code. Type it here, then press OK on the TV’s remote."), unlessSent = true)
+            }
+            override fun onBack(code: String?) {
+                closePage(); finishing = true; say("Signing in…")
+                Bg.run {
+                    val result = try { Ring.finish(applicationContext, visit, code ?: throw Ring.Problem("Ring’s answer didn’t make sense. Try again.")); null } catch (e: Exception) { e }
+                    Diag.send(applicationContext, "ring", "sign-in: " + when (result) { null -> "done"; is Ring.Problem -> result.message; else -> result.javaClass.simpleName })
+                    runOnUiThread {
+                        finishing = false
+                        if (isDestroyed) return@runOnUiThread
+                        val sorry = (result as? Ring.Problem)?.message ?: "The TV couldn’t reach Ring. Try again."
+                        tell(if (result == null) JSONObject().put("done", true) else JSONObject().put("problem", sorry))
+                        if (result == null) { note = null; RingBell.start(applicationContext); find() } else say("$sorry Press OK to start again.")
+                    }
                 }
             }
-        }
+            override fun onBroken(why: String) {
+                Diag.send(applicationContext, "ring", "sign-in page: broken, $why")
+                closePage(); tell(JSONObject().put("problem", "Ring’s page didn’t open on the TV. Try again."))
+                say("Ring’s page didn’t open. Press OK to try again.")
+            }
+        }) } catch (e: Exception) { say("This TV can’t show Ring’s sign-in page."); null }
     }
+
+    /** Answer the phone, if it's waiting. A code it has already sent isn't asked for again ([unlessSent]). */
+    private fun tell(o: JSONObject, unlessSent: Boolean = false) {
+        if (unlessSent && codeSent) return
+        tellPhone?.invoke(o); tellPhone = null
+    }
+    private var codeSent = false
+
+    private fun closePage() { page?.close(); page = null; root.requestFocus() }
 
     /** GlassDialog uses the close listener for its blur, so this adds to it rather than replacing it. */
     private fun android.app.Dialog.whenClosed(block: () -> Unit) = setOnDismissListener { GlassUi.blurBehind(this@RingActivity, false); if (!isFinishing && !isDestroyed) block() }
@@ -280,8 +285,14 @@ class RingActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (VoiceActivity.isVoiceKey(event)) return VoiceActivity.key(this, event)
+        if (page != null) {          // the page has the remote; Back leaves
+            if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+            if (event.action == KeyEvent.ACTION_UP) finish()
+            return true
+        }
+        if (finishing && event.keyCode != KeyEvent.KEYCODE_BACK) return true
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
-            if (event.action == KeyEvent.ACTION_UP) { if (playing || web != null) options() else if (Ring.signedIn(this)) find() else if (note == null) askPhone() }
+            if (event.action == KeyEvent.ACTION_UP) { if (playing || web != null) options() else if (Ring.signedIn(this)) find() else askPhone() }
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -299,8 +310,8 @@ class RingActivity : AppCompatActivity() {
         // Never left running where you can't see it: it uses the doorbell's battery.
         hangUp(); go++
         focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }; focus = null
-        val signingIn = note != null
-        note?.stop(); note = null
+        val signingIn = note != null || page != null
+        note?.stop(); note = null; tellPhone = null; closePage()
         if ((Ring.signedIn(this) || signingIn) && !isFinishing) finish()
     }
 

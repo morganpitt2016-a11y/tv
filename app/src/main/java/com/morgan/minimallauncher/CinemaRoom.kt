@@ -1,5 +1,6 @@
 package com.morgan.minimallauncher
 
+import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -19,6 +20,27 @@ import android.os.HandlerThread
  */
 class CinemaRoom(private val app: Context, lights: PhilipsLights.Room) {
     companion object {
+        /**
+         * Do Not Disturb on (remembering how it was under [key]) or back as it was. Returns true if it was already on
+         * before turning it on (so the caller shouldn't turn it off afterwards).
+         */
+        fun setDnd(c: android.content.Context, on: Boolean, key: String): Boolean {
+            val nm = c.getSystemService(NotificationManager::class.java)
+            if (!nm.isNotificationPolicyAccessGranted) return true
+            try {
+                if (on) {
+                    val now = nm.currentInterruptionFilter
+                    Prefs.setInt(c, key, now)
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                    return now != NotificationManager.INTERRUPTION_FILTER_ALL && now != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+                } else {
+                    val before = Prefs.int(c, key, NotificationManager.INTERRUPTION_FILTER_ALL)
+                    nm.setInterruptionFilter(if (before == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) NotificationManager.INTERRUPTION_FILTER_ALL else before)
+                }
+            } catch (e: Exception) {}
+            return false
+        }
+
         fun enabled(c: Context) = PhilipsLights.room(c) != null && Prefs.bool(c, "cinema_room", true) && PhilipsLights.allowed(c) &&
             Prefs.string(c, "lights_mode").let { it == null || it == LightsMode.TV }      // a picked colour / Off: films leave the lights alone
         private val HOUSE = intArrayOf(255, 170, 95)      // warm white, as the LEDs show it
@@ -44,7 +66,7 @@ class CinemaRoom(private val app: Context, lights: PhilipsLights.Room) {
             link.before?.let { cur = floatArrayOf(it[0].toFloat(), it[1].toFloat(), it[2].toFloat()) }
             fadeTo(scaled(palette, 0.45f), 3000)
         }, "fade", android.os.SystemClock.uptimeMillis() + 500)
-        dndWasOn = CinemaMode.setDnd(app, true, "film_dnd_before")
+        dndWasOn = setDnd(app, true, "film_dnd_before")
     }
 
     /** TV Colour Lights off: a dim glow in the film's colour for the whole film. */
@@ -62,7 +84,7 @@ class CinemaRoom(private val app: Context, lights: PhilipsLights.Room) {
         ended = true
         bg.removeCallbacksAndMessages(null)
         link.end(LightsMode.afterFilm(app))
-        if (!dndWasOn) CinemaMode.setDnd(app, false, "film_dnd_before")
+        if (!dndWasOn) setDnd(app, false, "film_dnd_before")
         thread.quitSafely()
     }
 

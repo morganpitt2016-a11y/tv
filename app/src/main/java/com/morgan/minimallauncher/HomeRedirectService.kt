@@ -83,7 +83,7 @@ class HomeRedirectService : AccessibilityService() {
         // The remote's black Assistant button goes straight to Google (it never arrives as a key press), so when
         // Google Assistant's panel opens, ours takes its place - unless our own listener just asked Google to hear
         // you (it uses Google's speech recogniser), or voice has been switched back to Google in Settings.
-        if (pkg == ASSISTANT && Prefs.bool(this, "voice_launcher", true) && !(TiviTuner.busy || TiviTuner.covering) &&
+        if (pkg == ASSISTANT && !(TiviTuner.busy || TiviTuner.covering) &&
             android.os.SystemClock.uptimeMillis() - VoiceActivity.listeningSince > 20_000) {
             val now = android.os.SystemClock.uptimeMillis()
             if (now - lastAssistantTakeover > 3000) {
@@ -122,7 +122,7 @@ class HomeRedirectService : AccessibilityService() {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_HOME && !(TiviTuner.busy || TiviTuner.covering)) return homeKey(event)
         // The remote's mic button: the launcher's own voice control (unless switched back to Google in Settings).
         // It works the same in every app: this service sees the button before the app does.
-        if (VoiceActivity.isVoiceKey(event) && Prefs.bool(this, "voice_launcher", true) && !(TiviTuner.busy || TiviTuner.covering)) return VoiceActivity.key(this, event)
+        if (VoiceActivity.isVoiceKey(event) && !(TiviTuner.busy || TiviTuner.covering)) return VoiceActivity.key(this, event)
         // A button Android has no name for (never letters or numbers): noted, in case it's a remote whose mic button is wired differently.
         if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode in ODD_KEYS) {
             val t = android.os.SystemClock.uptimeMillis()

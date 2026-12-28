@@ -37,7 +37,7 @@ object Coach {
         Step("home", "rails", "Every app",
             "Press Down from the dock to see all your apps, what you were watching, and apps you can download."),
         Step("home", "clock", "Control Centre",
-            "Press Up from the dock to reach your picture and the clock, and Up again to see the film full screen. OK on the clock opens Control Centre: who's watching, weather, music, cinema mode, night mode and lights. Holding Home opens it from anywhere."),
+            "Press Up from the dock to reach your picture and the clock, and Up again to see the film full screen. OK on the clock opens Control Centre: who's watching, weather, music, Night Mode and lights. Holding Home opens it from anywhere."),
         Step("home", "watchTile", "Try it: open Watch",
             "Watch finds films and shows across all your apps and your Dodgy Box library. Press OK on Watch to open it.", TRY),
         Step("watch", "stage", "Tonight's pick",

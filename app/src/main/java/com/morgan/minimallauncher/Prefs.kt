@@ -41,9 +41,5 @@ object Prefs {
     fun showLocation(c: Context) = bool(c, "show_location", true)
     fun visualiser(c: Context) = bool(c, "visualiser", true)
 
-    // Cinema
-    fun cinemaApp(c: Context) = string(c, "cinema_app")
-    fun cinemaLights(c: Context) = bool(c, "cinema_lights", true)
-    fun cinemaDnd(c: Context) = bool(c, "cinema_dnd", true)
-    fun cinemaOn(c: Context) = bool(c, "cinema_on", false)
+    fun cinemaLights(c: Context) = bool(c, "cinema_lights", true)          // Lights Down in Night Mode
 }

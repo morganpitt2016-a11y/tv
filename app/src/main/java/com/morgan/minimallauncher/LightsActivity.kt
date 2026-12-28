@@ -165,7 +165,7 @@ class LightsActivity : Activity() {
 
     private fun statusLine(): String {
         if (PhilipsLights.room(this) == null) return "No lights found - set them up in Settings › Philips Lights"
-        if (RoomLights.isDown(this)) return "Switched off for Cinema Mode / Night Mode - they come back when that ends"
+        if (RoomLights.isDown(this)) return "Switched off for Night Mode - they come back when that ends"
         if (reachable == false) return "Can't reach the lights - check they're switched on at the wall"
         val now = when (LightsMode.mode(this)) {
             LightsMode.TV -> "TV mode: the lights follow the picture during films, and the wallpaper on the home screen"

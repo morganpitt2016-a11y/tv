@@ -252,7 +252,6 @@ class RemoteServer(private val context: Context) {
                     AmbientActivity.AMBIENT, AmbientActivity.AERIAL, AmbientActivity.SLEEP ->
                         start(Intent(context, AmbientActivity::class.java).putExtra("mode", m))
                     "home" -> start(Intent(context, MainActivity::class.java))
-                    "cinema" -> start(Intent(context, MainActivity::class.java).putExtra(EXTRA_CINEMA, true))
                     "claude" -> start(Intent(context, ClaudeActivity::class.java))
                     else -> false
                 }
@@ -470,7 +469,6 @@ class RemoteServer(private val context: Context) {
     }
 }
 
-const val EXTRA_CINEMA = "cinema"
 
 /** Remembers which of the launcher's screens is in front (for the remote's fallback). */
 object Foreground : Application.ActivityLifecycleCallbacks {

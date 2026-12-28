@@ -4,9 +4,9 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * Lights Down, for Night Mode and Cinema Mode: the Philips lights switch off and the Govee strip behind the TV
- * drops to its lowest glow. They come back as they were only when neither mode is on any more.
- * (Settings › Cinema Mode › Lights Down turns this off.)
+ * Lights Down, for Night Mode: the Philips lights switch off and the Govee strip behind the TV
+ * drops to its lowest glow. They come back as they were when it goes off.
+ * (Settings › Philips Lights › Lights Down at Night turns this off.)
  */
 object RoomLights {
     private const val DOWN = "lights_down"
@@ -14,7 +14,7 @@ object RoomLights {
 
     fun isDown(c: Context) = Prefs.bool(c, DOWN, false)
 
-    /** Night Mode or Cinema Mode came on. */
+    /** Night Mode came on. */
     fun down(c: Context) {
         val app = c.applicationContext
         if (!Prefs.cinemaLights(app) || isDown(app)) return
@@ -34,10 +34,10 @@ object RoomLights {
         }
     }
 
-    /** Night Mode or Cinema Mode went off: back up, unless the other one is still on. */
+    /** Night Mode went off: back up. */
     fun up(c: Context) {
         val app = c.applicationContext
-        if (!isDown(app) || Prefs.cinemaOn(app) || NightDim.isOn(app)) return
+        if (!isDown(app) || NightDim.isOn(app)) return
         Prefs.setBool(app, DOWN, false)
         PhilipsLights.switchBackOn(app)
         val saved = try { JSONObject(Prefs.string(app, GOVEE) ?: return) } catch (e: Exception) { return }

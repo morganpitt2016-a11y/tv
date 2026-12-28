@@ -85,7 +85,7 @@ object PhilipsLights {
 
     fun syncOn(c: Context) = Prefs.bool(c, KEY_SYNC, false) && room(c) != null
     fun setSync(c: Context, on: Boolean) = Prefs.setBool(c, KEY_SYNC, on)
-    /** Cinema Mode has switched the lights off: nothing turns them back on until it ends. */
+    /** Night Mode has switched the lights off: nothing turns them back on until it ends. */
     fun allowed(c: Context) = !RoomLights.isDown(c)
 
     // ---------- My Room (the page on the Mac) ----------

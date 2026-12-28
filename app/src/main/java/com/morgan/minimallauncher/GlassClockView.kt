@@ -20,7 +20,7 @@ import android.widget.TextView
  * bright rim catching the light along its top edge and a soft shadow lifting it off the picture.
  *
  * Still a TextView, so text, typeface, font axes, colour and fades all work as before; only the drawing is custom.
- * Without a wallpaper yet (or in cinema mode) it draws as plain text in its own colour.
+ * Without a wallpaper yet it draws as plain text in its own colour.
  */
 class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? = null) : TextView(c, attrs) {
 
@@ -40,9 +40,6 @@ class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? 
     private var stageH = 0
     private var shadowAlpha = 70
 
-    /** Plain text instead of glass (cinema mode's thin warm clock). */
-    var plain = false
-        set(v) { field = v; invalidate() }
 
     /** The wallpaper now showing, and the size of the stage it fills (the clock sits on the same stage). */
     fun setBackdrop(src: Bitmap?, stageWidth: Int, stageHeight: Int) {
@@ -79,7 +76,7 @@ class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? 
 
     override fun onDraw(canvas: Canvas) {
         if (width == 0 || height == 0 || text.isNullOrEmpty()) return
-        val key = listOf(text.toString(), width, height, left, top, translationX, translationY, currentTextColor, plain, shadowAlpha,
+        val key = listOf(text.toString(), width, height, left, top, translationX, translationY, currentTextColor, shadowAlpha,
             glass, stageW, stageH, textSize, typeface, fontVariationSettings, letterSpacing, layout == null)
         if (key != artKey) {
             art = try {
@@ -132,7 +129,7 @@ class GlassClockView @JvmOverloads constructor(c: Context, attrs: AttributeSet? 
         val shadow = Color.argb(shadowAlpha * textAlpha / 255, 0, 0, 0)
 
         val shader = glassShader
-        if (plain || shader == null || stageW == 0) {
+        if (shader == null || stageW == 0) {
             p.color = currentTextColor
             p.setShadowLayer(16f * d, 0f, 5f * d, shadow)
             canvas.drawText(text, x, y, p)

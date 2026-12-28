@@ -48,7 +48,7 @@ object SelfEnable {
      * Never while another assistant holds it, or when voice is set back to Google in Settings.
      */
     fun takeVoiceButton(c: Context) {
-        if (!canSelfEnable(c) || !Prefs.bool(c, "voice_launcher", true)) return
+        if (!canSelfEnable(c)) return
         try {
             if (!Settings.Secure.getString(c.contentResolver, "assistant").isNullOrBlank()) return
             // Only on a TV whose Google Assistant is there but switched off.

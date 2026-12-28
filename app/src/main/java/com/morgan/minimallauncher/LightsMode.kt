@@ -78,7 +78,7 @@ object LightsMode {
     /** One line for the Control Centre tile. */
     fun summary(c: Context): String = when {
         PhilipsLights.room(c) == null -> "Not set up"
-        RoomLights.isDown(c) -> "Off for Cinema/Night"
+        RoomLights.isDown(c) -> "Off for Night Mode"
         else -> when (mode(c)) { TV -> "TV mode"; COLOUR -> colourName(c) + " · " + brightness(c) + "%"; ROOM -> "Set in My Room"; else -> "Off" }
     }
 

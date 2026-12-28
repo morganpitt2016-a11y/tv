@@ -21,14 +21,13 @@ import javax.crypto.spec.GCMParameterSpec
  * their own app does. Ring doesn't support it and could change it any day. How it all works comes from ring-client-api
  * by Dusty Greif and contributors (MIT licence, github.com/dgreif/ring).
  *
- * You sign in on the TV. The email, password and code go straight to Ring and are never kept, logged or shared. What
- * stays is the pass Ring hands back, locked with a key that can't leave this TV; Sign Out throws it away.
+ * You sign in on Ring's own page, shown on the TV ([RingPage]). The email, password and code go straight to Ring and are
+ * never kept, logged or shared. What stays is the pass Ring hands back, locked with a key that can't leave this TV; Sign
+ * Out throws it away.
  *
  * Everything here blocks: call it off the main thread.
  */
 object Ring {
-    /** Ring wants the code it has just sent; [how] says where it went. */
-    class NeedsCode(val how: String) : Exception("code needed")
     /** Something to tell the person, in plain words. */
     class Problem(message: String) : Exception(message)
     class SignedOut : Exception("signed out")
@@ -93,45 +92,33 @@ object Ring {
         fun json() = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
     }
 
-    private fun ask(method: String, url: String, json: JSONObject?, headers: Map<String, String>, wait: Int = 20_000): Reply {
+    private fun ask(method: String, url: String, json: JSONObject?, headers: Map<String, String>, wait: Int = 20_000, form: String? = null): Reply {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
             conn.connectTimeout = 10_000; conn.readTimeout = wait
             conn.setRequestProperty("User-Agent", AGENT)
+            conn.setRequestProperty("Accept", "application/json")          // Ring turns some requests away without it
             headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-            if (json != null) {
+            val body = form ?: json?.toString()
+            if (body != null) {
                 conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(json.toString().toByteArray()) }
+                conn.setRequestProperty("Content-Type", if (form != null) "application/x-www-form-urlencoded" else "application/json")
+                conn.outputStream.use { it.write(body.toByteArray()) }
             } else if (method != "GET") { conn.doOutput = true; conn.setFixedLengthStreamingMode(0); conn.outputStream.close() }
             val code = conn.responseCode
-            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() } ?: ByteArray(0)
-            return Reply(code, body)
+            return Reply(code, (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() } ?: ByteArray(0))
         } finally { conn.disconnect() }
     }
 
-    /**
-     * Sign in. The first time Ring sends a code and this throws [NeedsCode]: ask for it and call again with it.
-     * Nothing typed is kept.
-     */
-    fun signIn(c: Context, email: String, password: String, code: String? = null) {
-        val r = ask("POST", "https://oauth.ring.com/oauth/token", JSONObject().put("client_id", "ring_official_android").put("scope", "client")
-            .put("grant_type", "password").put("username", email).put("password", password),
-            mapOf("2fa-support" to "true", "2fa-code" to code.orEmpty(), "hardware_id" to device(c)))
-        val j = r.json()
-        when {
-            r.code in 200..299 -> { take(c, j); cams = null; return }
-            r.code == 412 -> throw NeedsCode(when {
-                j.optString("tsv_state") == "totp" -> "It’s in your authenticator app."
-                j.optString("phone").isNotBlank() -> "Ring has sent it to ${j.optString("phone")}."
-                else -> "Ring has sent it by text or email."
-            })
-            r.code == 400 && j.optString("error").startsWith("Verification Code") -> throw Problem("That code wasn’t right. Check it and try again.")
-            r.code == 429 || j.optString("error_description").contains("too many") -> throw Problem("Ring has sent too many codes. Wait ten minutes, then try again.")
-            r.code in listOf(400, 401, 403) -> throw Problem("Ring didn’t accept that email and password.")
-            else -> throw Problem("Ring isn’t answering properly right now (${r.code}). Try again later.")
-        }
+    /** A fresh visit to Ring's sign-in page for this TV. */
+    internal fun visit(c: Context) = RingVisit(device(c))
+
+    /** You're in: swap the code Ring's page came back with for this TV's pass. */
+    internal fun finish(c: Context, visit: RingVisit, code: String) {
+        val r = ask("POST", "${RingVisit.SITE}/oauth/token", null, mapOf("hardware_id" to device(c)), form = visit.swap(code))
+        if (r.code !in 200..299) throw Problem("Ring let you in, but then wouldn’t finish (${r.code}). Try again in a few minutes.")
+        take(c, r.json()); cams = null
     }
 
     private fun take(c: Context, j: JSONObject) {

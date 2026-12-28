@@ -71,11 +71,10 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(this, WhoActivity::class.java).putExtra(WhoActivity.EXTRA_MODE, WhoActivity.ACCOUNTS))
             }
             vrow("Profile Style", { "" }, chevron = true) { startActivity(Intent(this, ProfileStyleActivity::class.java)) }
-            vrow("Remote Mic Button", { if (Prefs.bool(this, "voice_launcher", true)) "Launcher Voice" else "Google Assistant" }) {
-                Prefs.setBool(this, "voice_launcher", !Prefs.bool(this, "voice_launcher", true)); refreshValues()
-            }
-            vrow("Who’s Watching at Start", { if (Prefs.bool(this, "who_at_start", true)) "On" else "Off" }) {
-                Prefs.setBool(this, "who_at_start", !Prefs.bool(this, "who_at_start", true)); refreshValues()
+            vrow("Ask Who’s Watching", { whoAsks().second }) {
+                choose("Ask Who’s Watching", WHO_ASKS, whoAsks().first) {
+                    Prefs.setBool(this, "who_at_start", it == "both" || it == "start"); Prefs.setBool(this, "who_on_wake", it == "both" || it == "wake")
+                }
             }
             // A thick outline round whatever is selected, for anyone who finds it hard to see (per profile).
             vrow("Focus Highlight", { if (FocusRing.mode(this) != "off") "On" else "Off" }) {
@@ -93,14 +92,6 @@ class SettingsActivity : AppCompatActivity() {
             a11y("Bold Text", "a11y_bold", "heavier writing everywhere")
             a11y("Larger Text", "a11y_large", "bigger writing everywhere")
             a11y("Reduce Transparency", "a11y_solid", "solid panels instead of see-through glass")
-            vrow("Subtitle Style", { when (Prefs.string(this, ProfileManager.scope(this, "sub_style"))) { "large" -> "Large"; "box" -> "Large on a Dark Box"; else -> "Standard" } }) {
-                val k = ProfileManager.scope(this, "sub_style")
-                val next = when (Prefs.string(this, k)) { "large" -> "box"; "box" -> "standard"; else -> "large" }
-                Prefs.setString(this, k, next); refreshValues()
-            }
-            vrow("Who’s Watching on Wake", { if (Prefs.bool(this, "who_on_wake", true)) "On" else "Off" }) {
-                Prefs.setBool(this, "who_on_wake", !Prefs.bool(this, "who_on_wake", true)); refreshValues()
-            }
             profileRow = row("Profile") { showProfilePicker() }
             dockRow = row("Dock Apps") { showDockAppsPicker() }
             vrow("Arrange Dock", { "" }, chevron = true) { arrangeDock() }
@@ -114,6 +105,7 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
             vrow("Wallpaper", { WallpaperLibrary.describe(this) }) { pickWallpaper() }
+            vrow("Darker Wallpaper at Night", { onOff(Prefs.ambientLight(this)) }) { Prefs.setBool(this, "ambient_light", !Prefs.ambientLight(this)); refreshValues() }
         }
         footnote("Each person has their own dock, favourites, wallpaper, watch history and recommendations. Tip: hold OK on any app to favourite it or move it in the dock.")
 
@@ -135,11 +127,6 @@ class SettingsActivity : AppCompatActivity() {
         footnote("Calendar: paste your calendar’s private iCal link (easiest from the iPhone remote’s More tab). Now Playing needs Notification Access for Minimal Launcher.")
 
         section("Ambient & Screen Saver")
-        group {
-            vrow("Start Ambient", { "" }, chevron = true) { AmbientActivity.start(this, AmbientActivity.AMBIENT) }
-            vrow("Start Aerial", { "" }, chevron = true) { AmbientActivity.start(this, AmbientActivity.AERIAL) }
-            vrow("Sleep Clock", { "" }, chevron = true) { AmbientActivity.start(this, AmbientActivity.SLEEP) }
-        }
         group {
             vrow("Ambient Sound", { Soundscape.title(this) }) {
                 choose("Ambient Sound", Soundscape.KINDS, Soundscape.kind(this)) { Prefs.setString(this, "soundscape", it) }
@@ -183,25 +170,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         footnote("Landscapes and artwork download once over Wi-Fi (Wikimedia Commons featured pictures; public-domain paintings from the Art Institute of Chicago). The visualiser sways gently with the music. The microphone is only used after you press the mic button or choose Speak.")
 
-        section("Cinema Mode")
-        group {
-            vrow("Do Not Disturb", {
-                when {
-                    !Prefs.cinemaDnd(this) -> "Off"
-                    CinemaMode.hasDndAccess(this) -> "On"
-                    else -> "Needs Access"
-                }
-            }) {
-                if (Prefs.cinemaDnd(this) && !CinemaMode.hasDndAccess(this)) {
-                    open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), "Do Not Disturb access settings")
-                } else {
-                    Prefs.setBool(this, "cinema_dnd", !Prefs.cinemaDnd(this)); refreshValues()
-                }
-            }
-            vrow("Lights Down", { onOff(Prefs.cinemaLights(this)) }) { Prefs.setBool(this, "cinema_lights", !Prefs.cinemaLights(this)); refreshValues() }
-        }
-        footnote("The film button on the home screen dims everything, silences notifications, dims your lights to 12%, shows a cinema clock and opens Watch on All Films. Press it again to undo.")
-
         section("Live TV")
         group {
             vrow("Share with Claude", { onOff(Diag.enabled(this)) }) {
@@ -214,18 +182,9 @@ class SettingsActivity : AppCompatActivity() {
                     .button("Clear", GlassDialog.Style.DESTRUCTIVE) { val n = ResumeStore.clearLiveEverywhere(this); GlassUi.toast(this, if (n > 0) "Live TV history cleared" else "Nothing to clear") }
                     .button("Cancel").show()
             }
-            vrow("Speed Log", { "" }, chevron = true) {
-                GlassDialog(this).title("Speed Log").message(Perf.text().takeLast(3500))
-                    .button("Done", GlassDialog.Style.BOLD).show()
-            }
             vrow("Dodgy Box Login", { if (Xtream.isSetUp(this)) "Signed In" else "Not Set Up" }) { editProviderLogin() }
             vrow("Recordings", { Recordings.shown(this).size.let { if (it == 0) "" else "$it" } }, chevron = true) { manageRecordings() }
             vrow("TV Guide", { if (LiveGuide.customUrl(this) != null) "Your Guide Link" else "Freeview" }) { editGuide() }
-            vrow("TiviMate Tuning Log", { "" }, chevron = true) {
-                GlassDialog(this).title("TiviMate Tuning Log")
-                    .message(TiviTuner.logText().takeLast(9000).let { if (it.length < 300) it + "\n\n(Long logs scroll - use Up/Down.)" else it })
-                    .button("Done", GlassDialog.Style.BOLD).show()
-            }
         }
         footnote("Share with Claude: while it’s on, the tuning log and a snapshot of TiviMate’s screen are sent to a private mailbox so Claude can see what’s going wrong and try channel picks for you. Nothing from other apps and never any passwords. Turn it off and nothing is sent.")
         footnote("Sign in with your TV provider’s login (server, username, password - the same as in TiviMate › Settings › Playlists) and channels, films and series play straight away in the app. The login stays on this TV. Without it, the app works through TiviMate.")
@@ -251,6 +210,12 @@ class SettingsActivity : AppCompatActivity() {
             }
             vrow("Audio Output", { audioOutput() }, chevron = true) { pickAudioOutput() }
             vrow("Morgan's Subtitles", { onOff(Prefs.bool(this, "our_subs", true)) }) { Prefs.setBool(this, "our_subs", !Prefs.bool(this, "our_subs", true)); refreshValues() }
+            vrow("Auto Subtitles", { onOff(Prefs.bool(this, "auto_subs", true)) }) { Prefs.setBool(this, "auto_subs", !Prefs.bool(this, "auto_subs", true)); refreshValues() }
+            vrow("Subtitle Style", { when (Prefs.string(this, ProfileManager.scope(this, "sub_style"))) { "large" -> "Large"; "box" -> "Large on a Dark Box"; else -> "Standard" } }) {
+                val k = ProfileManager.scope(this, "sub_style")
+                val next = when (Prefs.string(this, k)) { "large" -> "box"; "box" -> "standard"; else -> "large" }
+                Prefs.setString(this, k, next); refreshValues()
+            }
             vrow("Audio Format", { formatName(Prefs.string(this, "audio_format") ?: "auto") }, chevron = true) { pickAudioFormat() }
             vrow("Speakers", { when (Prefs.string(this, "speakers")) { "tv" -> "TV Speakers"; "projector" -> "Projector"; else -> "Soundbar (Surround)" } }, chevron = true) { pickSpeakers() }
             row("Equalizer", chevron = true) { startActivity(Intent(this, EqActivity::class.java)) }
@@ -258,10 +223,14 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Reduce Loud Sounds", { onOff(SoundProfile.get(this).level) }) {
                 SoundProfile.save(this, SoundProfile.get(this).let { it.copy(level = !it.level) }); refreshValues()
             }
+            vrow("Night Sound", { onOff(Prefs.bool(this, "night_sound", true)) }) { Prefs.setBool(this, "night_sound", !Prefs.bool(this, "night_sound", true)); VirtualSurround.nightAllowed = Prefs.bool(this, "night_sound", true); refreshValues() }
+            vrow("Still Watching?", { onOff(Prefs.bool(this, "sleep_check", true)) }) { Prefs.setBool(this, "sleep_check", !Prefs.bool(this, "sleep_check", true)); refreshValues() }
             vrow("Sound Check", { if (SoundProfile.calibrated(this)) "Tuned" else "Not set up" }, chevron = true) { soundCheckInfo() }
             vrow("Audio Language", { langName(Prefs.string(this, "audio_lang") ?: "auto") }, chevron = true) { pickLanguage() }
         }
         footnote("Like Apple TV. Auto sends Dolby surround straight to a soundbar that supports it. Enhance Dialogue, Reduce Loud Sounds and Sound Check shape everything the TV decodes itself - choose “Decode on TV” to use them on Dolby programmes too. These apply to films, episodes and live TV in the built-in player, for this profile.")
+        footnote("Morgan's Subtitles: when a film or episode has no subtitles in its file, the TV makes them itself from the film's own dialogue, as you watch (turn them on in the player's Subtitles menu). Nothing leaves the TV. The speech model (about 100 MB, free and open-source) downloads the first time; a finished film is kept in your shared library, so every TV has it straight away next time.")
+        footnote("Auto Subtitles: when music or explosions drown out the voices (in 5.1 films and shows with subtitles), the subtitles appear for that line, then fade away. Night Sound: from 10 pm to 7 am loud bangs are evened out and quiet voices lifted. Still Watching?: late at night, after 90 minutes with nothing pressed, the TV checks - if you've nodded off, sound and lights fade over a minute, it pauses where you were, and the lights switch off.")
         group {
             vrow("Navigation Clicks", { onOff(Prefs.bool(this, "nav_clicks", true)) }) { Prefs.setBool(this, "nav_clicks", !Prefs.bool(this, "nav_clicks", true)); refreshValues() }
             vrow("Sound Effects", { onOff(Prefs.sounds(this)) }) { Prefs.setBool(this, "sounds", !Prefs.sounds(this)); refreshValues() }
@@ -276,30 +245,20 @@ class SettingsActivity : AppCompatActivity() {
                 if (now) Prefs.setBool(this, "match_frame_rate", true)     // smooth 24p films matter most on a big image
                 refreshValues(); recreate()
             }
-            vrow("Edge Softening (Vignette)", { if (!Prefs.bool(this, "projector_mode", false)) "Projector Mode off" else lvlName(Prefs.int(this, "proj_vignette", 3)) }) {
-                if (!Prefs.bool(this, "projector_mode", false)) { GlassUi.toast(this, "Turn Projector Mode on first"); return@vrow }
+            if (!Prefs.bool(this, "projector_mode", false)) return@group
+            vrow("Edge Softening (Vignette)", { lvlName(Prefs.int(this, "proj_vignette", 3)) }) {
                 Prefs.setInt(this, "proj_vignette", (Prefs.int(this, "proj_vignette", 3) + 2) % 8); refreshValues(); recreate()
             }
-            vrow("Safe-Area Margin", { if (!Prefs.bool(this, "projector_mode", false)) "Projector Mode off" else Prefs.int(this, "proj_margin", 0).toString() + "%" }) {
-                if (!Prefs.bool(this, "projector_mode", false)) { GlassUi.toast(this, "Turn Projector Mode on first"); return@vrow }
+            vrow("Safe-Area Margin", { Prefs.int(this, "proj_margin", 0).toString() + "%" }) {
                 Prefs.setInt(this, "proj_margin", (Prefs.int(this, "proj_margin", 0) + 2) % 8); refreshValues(); recreate()
             }
-            // The projector's own picture/resolution/HDR screen (DroidLogic firmware - the only picture controls it exposes).
-            row("Picture & Display", chevron = true) { open(Intent("android.settings.DISPLAY_SETTINGS"), "Display settings") }
             // The projector's own sound screen.
             row("Projector Sound Output", chevron = true) {
                 try { startActivity(Intent().setClassName("com.droidlogic.tv.settings", "com.droidlogic.tv.settings.SoundActivity")) }
                 catch (e: Exception) { open(Intent(Settings.ACTION_SOUND_SETTINGS), "Sound settings") }
             }
-            row("Firmware Update", chevron = true) { open(Intent(Settings.ACTION_SETTINGS), "TV settings") }
         }
         footnote("For the best picture on a projector: use a matte screen rather than a wall, watch in a dark room, square the projector up and turn keystone correction off (autofocus on), keep the firmware updated, and wire it with Ethernet for steady streaming. The laser shimmer (speckle) is a property of the laser itself - a matte screen reduces it; no setting removes it. Set Speakers to Projector above for clear sound from its built-in speakers.")
-
-        section("Feel")
-        group {
-            vrow("Ambient Lighting", { onOff(Prefs.ambientLight(this)) }) { Prefs.setBool(this, "ambient_light", !Prefs.ambientLight(this)); refreshValues() }
-        }
-        footnote("Ambient lighting makes the wallpaper a little darker in the evening and at night. Haptic feedback isn’t possible: TV remotes have no vibration motor.")
 
         section("Open Automatically")
         group {
@@ -322,9 +281,8 @@ class SettingsActivity : AppCompatActivity() {
         section("Claude")
         group {
             claudeKeyRow = row("API Key") { showClaudeKeyDialog() }
-            row("Open Claude", chevron = true) { startActivity(Intent(this, ClaudeActivity::class.java)) }
         }
-        footnote("Ask Claude questions on your TV with the remote or your voice. Uses your own Anthropic API key, billed per question.")
+        footnote("Open Claude from Control Centre. Ask questions on your TV with the remote or your voice. Uses your own Anthropic API key, billed per question.")
 
         section("Govee Lights")
         group {
@@ -343,8 +301,14 @@ class SettingsActivity : AppCompatActivity() {
             }
             vrow("Cinema Room", { onOff(CinemaRoom.enabled(this)) }) {
                 if (PhilipsLights.room(this) == null) findLights(thenTurnOn = false)
-                else { Prefs.setBool(this, "cinema_room", !Prefs.bool(this, "cinema_room", true)); refreshValues() }
+                else {
+                    Prefs.setBool(this, "cinema_room", !Prefs.bool(this, "cinema_room", true)); refreshValues()
+                    // Keeping other apps' pop-ups quiet during a film needs a yes from the TV, once.
+                    if (CinemaRoom.enabled(this) && !getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted)
+                        open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS), "Do Not Disturb access settings")
+                }
             }
+            vrow("Lights Down at Night", { onOff(Prefs.cinemaLights(this)) }) { Prefs.setBool(this, "cinema_lights", !Prefs.cinemaLights(this)); refreshValues() }
             vrow("Wallpaper Lights", { onOff(Prefs.bool(this, "wallpaper_lights", true)) }) { Prefs.setBool(this, "wallpaper_lights", !Prefs.bool(this, "wallpaper_lights", true)); refreshValues() }
             vrow("Calibrate Lights", { "" }, chevron = true) { startActivity(android.content.Intent(this, CalibrateActivity::class.java)) }
             vrow("Lights Brightness", { arrayOf("Low", "Medium", "High")[Prefs.int(this, "lights_bright", 1).coerceIn(0, 2)] }) {
@@ -353,17 +317,12 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Lights Style", { arrayOf("Calm", "Balanced", "Intense")[Prefs.int(this, "lights_style", 1).coerceIn(0, 2)] }) {
                 Prefs.setInt(this, "lights_style", (Prefs.int(this, "lights_style", 1) + 1) % 3); refreshValues()
             }
-            vrow("Auto Subtitles", { onOff(Prefs.bool(this, "auto_subs", true)) }) { Prefs.setBool(this, "auto_subs", !Prefs.bool(this, "auto_subs", true)); refreshValues() }
-            vrow("Night Sound", { onOff(Prefs.bool(this, "night_sound", true)) }) { Prefs.setBool(this, "night_sound", !Prefs.bool(this, "night_sound", true)); VirtualSurround.nightAllowed = Prefs.bool(this, "night_sound", true); refreshValues() }
-            vrow("Still Watching?", { onOff(Prefs.bool(this, "sleep_check", true)) }) { Prefs.setBool(this, "sleep_check", !Prefs.bool(this, "sleep_check", true)); refreshValues() }
             vrow("4D Mode", { onOff(Prefs.bool(this, "fourd_mode", true)) }) { Prefs.setBool(this, "fourd_mode", !Prefs.bool(this, "fourd_mode", true)); refreshValues() }
             vrow("Lights", { PhilipsLights.summary(this) }) { findLights(thenTurnOn = false) }
         }
         footnote("Wallpaper Lights: on the home screen the room slowly takes on the colours of the photo showing. Pausing a film brings the lights up to a soft warm glow; pressing play lets the film's colours back in.")
-        footnote("Morgan's Subtitles: when a film or episode has no subtitles in its file, the TV makes them itself from the film's own dialogue, as you watch (turn them on in the player's Subtitles menu). Nothing leaves the TV. The speech model (about 100 MB, free and open-source) downloads the first time; a finished film is kept in your shared library, so every TV has it straight away next time.")
-        footnote("Auto Subtitles: when music or explosions drown out the voices (in 5.1 films and shows with subtitles), the subtitles appear for that line, then fade away. Night Sound: from 10 pm to 7 am loud bangs are evened out and quiet voices lifted. Still Watching?: late at night, after 90 minutes with nothing pressed, the TV checks - if you've nodded off, sound and lights fade over a minute, it pauses where you were, and the lights switch off.")
         footnote("Calibrate Lights: the screen turns white and the lights show their white beside it - make them match with the remote (the wall's paint and the bulbs themselves tint the light). Films the TV can't read the picture of (10-bit, or ones that would drop frames) get lights that follow the soundtrack in the film's colour instead.")
-        footnote("Lights Down: in Night Mode and Cinema Mode the Philips lights switch off and the Govee strip drops to its lowest glow; they come back as they were when both are off.")
+        footnote("Lights Down at Night: in Night Mode the Philips lights switch off and the Govee strip drops to its lowest glow; they come back as they were when it goes off.")
         footnote("Lights Style: Calm drifts gently and only reacts to big moments; Balanced follows the film and catches flashes like police lights; Intense reacts to every flicker.")
         footnote("Cinema Room: when a film starts the lights glide into its colours under a \"Now Showing\" card, notifications go quiet, and at the credits the house lights come up - then everything goes back as it was.")
         footnote("While a film, show or channel plays in the launcher, your Philips lights take on the colours on screen, then go back to how they were. Works with the launcher's own player (Dodgy Box, live TV, recordings) - Netflix and other apps don't let any app see their picture.")
@@ -1058,6 +1017,13 @@ class SettingsActivity : AppCompatActivity() {
 
     /** A list of choices with a tick on the current one. */
     private fun hdmi(id: String?) = if (id.isNullOrEmpty()) "Automatic" else id.replace('_', ' ')
+
+    private val WHO_ASKS = listOf("both" to "At Start and on Wake", "start" to "At Start", "wake" to "On Wake", "off" to "Never")
+    private fun whoAsks(): Pair<String, String> {
+        val start = Prefs.bool(this, "who_at_start", true); val wake = Prefs.bool(this, "who_on_wake", true)
+        val now = if (start && wake) "both" else if (start) "start" else if (wake) "wake" else "off"
+        return WHO_ASKS.first { it.first == now }
+    }
 
     private fun choose(title: String, options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
         val d = GlassDialog(this).title(title)

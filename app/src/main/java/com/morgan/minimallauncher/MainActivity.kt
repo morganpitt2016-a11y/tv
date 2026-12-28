@@ -213,11 +213,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // "Cinema" from the iPhone remote.
-        if (intent.getBooleanExtra(EXTRA_CINEMA, false) && !Prefs.cinemaOn(this)) {
-            handler.postDelayed({ CinemaMode.toggle(this) }, 400)
-        }
-        else if (!intent.hasExtra(EXTRA_CINEMA)) goToTop()
+        goToTop()
     }
 
     /** The Home button: back up to the dock from anywhere further down (or the icons along the top). */
@@ -253,8 +249,8 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION") overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
         }
         Accounts.askWho = false
-        // Back home from cinema mode: cinema mode is over.
-        if (Prefs.cinemaOn(this) && System.currentTimeMillis() - CinemaMode.startedAt > 4_000L) CinemaMode.turnOff(this)
+        // Cinema Mode is gone (Night Mode does its job): if it was on when this update arrived, let the lights back up.
+        if (Prefs.bool(this, "cinema_on", false)) { Prefs.setBool(this, "cinema_on", false); RoomLights.up(this) }
         RedirectDiag.launcherShown(this)
         AppWatchService.startIfNeeded(this)
         RemoteService.startIfEnabled(this)
@@ -477,7 +473,7 @@ class MainActivity : AppCompatActivity() {
             .button("Later").show()
     }
 
-    // ---------- Night mode, cinema mode, ambient lighting, idle ----------
+    // ---------- Night mode, ambient lighting, idle ----------
 
     fun isNightMode() = NightDim.isOn(this)
 
@@ -486,18 +482,10 @@ class MainActivity : AppCompatActivity() {
         applyDimming(animate = true)
     }
 
-    /** Night mode and cinema mode both darken the scene, fading in and out. */
+    /** Night mode darkens the scene, fading in and out. */
     fun applyDimming(animate: Boolean) {
-        val cinema = Prefs.cinemaOn(this)
-        // Cinema mode: a thin, warm, cinema-style clock.
-        clockText.setFontVariationSettings(if (cinema) "'wdth' 60, 'wght' 170, 'opsz' 144, 'YTFI' 788" else CLOCK_AXES)
-        (clockText as? GlassClockView)?.plain = cinema
-        clockText.setTextColor(if (cinema) 0xE6F2E6D0.toInt() else clockColour())
-        // The thin cinema digits change the clock's width: measure it again so no digit is cut off.
-        clockText.text = clockText.text
-        clockText.requestLayout()
+        clockText.setTextColor(clockColour())
         val target = when {
-            cinema -> 0.72f
             isNightMode() && !NightDim.covering() -> 0.55f   // the whole-screen dimmer does it when it can
             else -> 0f
         }
