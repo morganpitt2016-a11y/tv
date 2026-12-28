@@ -108,6 +108,17 @@
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
+        <!-- Your Xbox over Wi-Fi, on a TV it isn't plugged into -->
+        <activity
+            android:name=".XboxPlayActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout"
+            android:theme="@style/Theme.MinimalLauncher" />
+
         <activity
             android:name=".XboxActivity"
             android:taskAffinity=""

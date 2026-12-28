@@ -19,6 +19,8 @@ class XboxActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        // On any TV but the one it's plugged into, it plays here over Wi-Fi instead.
+        if (XboxPlay.overWifi(this)) { gone = true; startActivity(android.content.Intent(this, XboxPlayActivity::class.java)); finish(); return }
         title = GlassUi.text(this, "Opening your Xbox", 24f, R.font.inter_semibold).apply { gravity = Gravity.CENTER }
         note = GlassUi.text(this, "", 14f, R.font.inter_regular, 0x99FFFFFF.toInt()).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.25f) }
         val d = resources.displayMetrics.density
@@ -73,7 +75,7 @@ class XboxActivity : Activity() {
         const val BY_HAND = "If the TV hasn’t switched, press the input button on its own remote and choose the Xbox."
     }
 
-    private class Mark(c: Context) : View(c) {
+    internal class Mark(c: Context) : View(c) {
         private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1 }
         private val shape = BrandTiles.shape(Xbox.PKG)
         override fun onDraw(canvas: Canvas) {

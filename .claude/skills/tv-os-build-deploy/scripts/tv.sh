@@ -19,7 +19,7 @@ adbt() { [ -n "$TV_ADDR" ] || { echo "no TV"; return 1; }; "$ADB" -s "$TV_ADDR" 
 tv_on() { [ "$(adbt shell 'dumpsys hdmi_control 2>/dev/null | grep -c "isActiveSource(): true"; dumpsys power | grep -c "mWakefulness=Awake"' | tr -d '\r\n')" = 11 ] || { echo "STOP: no TV, or it is asleep or on another input"; return 1; }; }
 # Our own player has no media session, so it is recognised by its screen.
 tv_free() { tv_on || return 1; case "$(where)" in *PlayerActivity*|*LiveGuideActivity*|*RingActivity*) echo "STOP: $(where) is open"; return 1;; esac; [ "$(adbt shell dumpsys media_session | grep -c 'state=PLAYING')" = 0 ] || { echo "STOP: something is playing"; return 1; }; }
-tv_install() { tv_free || return 1; adbt install -r "$1" | tail -1; adbt shell dumpsys package $TV_APP | grep -m1 versionName; }
+tv_install() { tv_free || return 1; adbt install -r "$1" | tail -1; adbt shell dumpsys package $TV_APP | grep -m1 versionName; sleep 4; adbt shell input keyevent 3; }
 
 where() { adbt shell dumpsys activity activities | grep -m1 topResumed | sed 's/.*u0 //; s/ .*//'; }
 key() { tv_on || return 1; local k; for k in "$@"; do adbt shell input keyevent "$k"; sleep 0.35; done; }

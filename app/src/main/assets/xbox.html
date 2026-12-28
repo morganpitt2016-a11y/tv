@@ -1,0 +1,149 @@
+<!doctype html>
+<!--
+The Xbox's picture and sound, and the controller going back. The messages follow Greenlight's player:
+
+Copyright (c) UnknownSKL (Jim Kroon)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
+modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-->
+<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: mediastream:"></head>
+<body style="margin:0;background:#000;overflow:hidden">
+<video id="v" autoplay playsinline style="width:100vw;height:100vh;object-fit:contain"></video>
+<audio id="a" autoplay></audio>
+<script>
+'use strict';
+const v = document.getElementById('v'), a = document.getElementById('a'), now = () => performance.now();
+const pc = new RTCPeerConnection({});
+const ours = [];
+let gathered, said = false, over = false;
+const allGathered = new Promise(r => gathered = r);
+
+// ---------- Picture and sound ----------
+pc.addTransceiver('audio', { direction: 'sendrecv' });
+const video = pc.addTransceiver('video', { direction: 'recvonly' });
+{   // H.264 first, the kind the Xbox makes and the TV has a chip for
+  const all = RTCRtpReceiver.getCapabilities('video').codecs, is = p => c => c.mimeType === 'video/H264' && (c.sdpFmtpLine || '').includes('profile-level-id=' + p);
+  const first = [...all.filter(is('4d')), ...all.filter(is('42e')), ...all.filter(is('420'))];
+  if (first.length) video.setCodecPreferences([...first, ...all.filter(c => /rtx|red|ulpfec|flexfec/i.test(c.mimeType))]);
+}
+pc.ontrack = e => {
+  const el = e.track.kind === 'video' ? v : a;
+  el.srcObject = new MediaStream([e.track]); el.play().catch(() => {});
+  // As soon as it arrives: a game can't wait for a smooth-looking queue to build up.
+  try { e.receiver.jitterBufferTarget = 0 } catch (x) {} try { e.receiver.playoutDelayHint = 0 } catch (x) {}
+};
+pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) ours.push({ candidate: e.candidate.candidate, sdpMLineIndex: e.candidate.sdpMLineIndex, sdpMid: e.candidate.sdpMid }); else gathered() };
+let lost;
+pc.onconnectionstatechange = () => {
+  clearTimeout(lost);
+  if (pc.connectionState === 'failed') end('failed');
+  if (pc.connectionState === 'disconnected') lost = setTimeout(() => end('disconnected'), 8000);
+};
+function end(why) { if (!over) { over = true; tv.lost(why) } }
+
+// ---------- The four lines beside the picture ----------
+const line = (name, protocol) => { const c = pc.createDataChannel(name, { ordered: true, protocol }); c.binaryType = 'arraybuffer'; return c };
+line('chat', 'chatV1');
+const control = line('control', 'controlV1'), input = line('input', '1.0'), message = line('message', 'messageV1');
+const send = (c, d) => { if (c.readyState === 'open') c.send(typeof d === 'string' ? new TextEncoder().encode(d) : d) };
+const read = d => JSON.parse(typeof d === 'string' ? d : new TextDecoder().decode(d));
+const uuid = () => '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+const tell = (target, data) => send(message, JSON.stringify({ type: 'Message', content: JSON.stringify(data), id: uuid(), target, cv: '' }));
+
+message.onopen = () => send(message, JSON.stringify({ type: 'Handshake', version: 'messageV1', id: uuid(), cv: '0' }));
+message.onmessage = e => {
+  let m; try { m = read(e.data) } catch (x) { return }
+  if (m.type === 'HandshakeAck') return ready();
+  if (m.type !== 'TransactionStart' && m.type !== 'Message') return;
+  const done = r => send(message, JSON.stringify({ type: 'TransactionComplete', content: JSON.stringify(r), id: m.id, cv: '' }));
+  if (m.target === '/streaming/sessionLifetimeManagement/serverInitiatedDisconnect') { done(''); end('the Xbox ended it') }
+  else if (m.target === '/streaming/systemUi/messages/ShowMessageDialog') done({ Result: 0 });
+};
+function ready() {
+  send(control, JSON.stringify({ message: 'authorizationRequest', accessKey: '4BDB3609-C1F1-4195-9B37-FEFF45DA8B8E' }));   // the same in every copy of their page
+  for (const i of here) plug(i, true);
+  const hello = new DataView(new ArrayBuffer(15)); hello.setUint16(0, 8, true); hello.setFloat64(6, now(), true); hello.setUint8(14, 1); send(input, hello.buffer);
+  tell('/streaming/systemUi/configuration', { version: [0, 2, 0], systemUis: [] });
+  tell('/streaming/properties/clientappinstallidchanged', { clientAppInstallId: uuid() });
+  tell('/streaming/characteristics/orientationchanged', { orientation: 0 });
+  tell('/streaming/characteristics/touchinputenabledchanged', { touchInputEnabled: false });
+  tell('/streaming/characteristics/clientdevicecapabilities', {});
+  tell('/streaming/characteristics/dimensionschanged', { horizontal: 1920, vertical: 1080, preferredWidth: 1920, preferredHeight: 1080, safeAreaLeft: 0, safeAreaTop: 0, safeAreaRight: 1920, safeAreaBottom: 1080, supportsCustomResolution: true });
+  setInterval(flush, 16);
+  sayFrame();
+}
+
+// ---------- Controllers ----------
+const here = new Set([0]), pads = new Map();          // the first one is always there: it's the TV's remote too
+let turn = 0, frames = [];
+const plug = (i, on) => send(control, JSON.stringify({ message: 'gamepadChanged', gamepadIndex: i, wasAdded: on }));
+/** From the TV, whenever something's pressed or moved: the buttons, sticks (-32767 to 32767) and triggers (0 to 65535). */
+function pad(i, buttons, lx, ly, rx, ry, lt, rt) {
+  if (!here.has(i)) { here.add(i); plug(i, true) }
+  pads.set(i, [buttons, lx, ly, rx, ry, lt, rt]); flush();
+}
+function unplug(i) { if (i && here.delete(i)) { pads.delete(i); plug(i, false) } }
+function flush() {
+  if (!pads.size && !frames.length) return;
+  const f = frames.splice(0, 30), n = pads.size, d = new DataView(new ArrayBuffer(14 + (f.length ? 1 + f.length * 28 : 0) + (n ? 1 + n * 23 : 0)));
+  d.setUint16(0, (f.length ? 1 : 0) | (n ? 2 : 0), true); d.setUint32(2, ++turn, true); d.setFloat64(6, now(), true);
+  let o = 14;
+  if (f.length) { d.setUint8(o++, f.length); for (const x of f) { for (const y of x) { d.setUint32(o, y, true); o += 4 } d.setUint32(o, now(), true); d.setUint32(o + 4, now(), true); o += 8 } }
+  if (n) { d.setUint8(o++, n); for (const [i, p] of pads) {
+    d.setUint8(o, i); d.setUint16(o + 1, p[0], true); d.setInt16(o + 3, p[1], true); d.setInt16(o + 5, p[2], true); d.setInt16(o + 7, p[3], true); d.setInt16(o + 9, p[4], true);
+    d.setUint16(o + 11, p[5], true); d.setUint16(o + 13, p[6], true); d.setUint32(o + 15, 1, true); d.setUint32(o + 19, 1, false); o += 23;
+  } }
+  send(input, d.buffer);
+}
+input.onmessage = e => {
+  if (!(e.data instanceof ArrayBuffer) || e.data.byteLength < 13) return;
+  const d = new DataView(e.data); if (d.getUint8(0) !== 128) return;
+  tv.shake(d.getUint8(3), Math.max(d.getUint8(4), d.getUint8(5)), d.getUint16(8, true));
+};
+
+// ---------- Each frame, told to the Xbox so it can keep pace ----------
+let shown = 0;
+function sayFrame() {
+  if (!v.requestVideoFrameCallback) { v.addEventListener('timeupdate', first); return }
+  const each = (t, m) => { v.requestVideoFrameCallback(each); shown++; first(); const r = m.receiveTime || t; frames.push([m.rtpTimestamp || 0, r, r, m.expectedDisplayTime, m.expectedDisplayTime]) };
+  v.requestVideoFrameCallback(each);
+}
+function first() { if (!said && v.videoWidth) { said = true; tv.playing(v.videoWidth, v.videoHeight); setTimeout(health, 15000); setTimeout(health, 60000) } }
+let then = { t: 0, n: 0 };
+async function health() {
+  const s = await pc.getStats(); let r = {}, pair = {};
+  s.forEach(x => { if (x.type === 'inbound-rtp' && x.kind === 'video') r = x; if (x.type === 'candidate-pair' && x.nominated) pair = x });
+  const t = now() / 1000, fps = then.t ? (shown - then.n) / (t - then.t) : 0; then = { t, n: shown };
+  tv.health(`${r.frameWidth}x${r.frameHeight} · arriving ${r.framesPerSecond} fps · shown ${fps.toFixed(0)} fps · dropped ${r.framesDropped} of ${r.framesReceived} · lost ${r.packetsLost} · waiting ${(1000 * r.jitterBufferDelay / r.jitterBufferEmittedCount).toFixed(0)} ms · decoding ${(1000 * r.totalDecodeTime / r.framesDecoded).toFixed(1)} ms · there and back ${(1000 * (pair.currentRoundTripTime || 0)).toFixed(0)} ms · ${(r.bytesReceived * 8 / 1e6 / (t - began)).toFixed(1)} Mbps · ${r.decoderImplementation || ''} ${r.powerEfficientDecoder ? 'on the chip' : ''}`);
+}
+
+// ---------- Making the call ----------
+const began = now() / 1000;
+/** An old kind of address some Xboxes give, with the real one folded up inside it. */
+function unfold(ip) {
+  const g = ip.split(':'); if (g.length !== 8) return null;
+  const n = parseInt(g[6], 16) * 65536 + parseInt(g[7], 16), x = ~n >>> 0;
+  return { ip: [x >>> 24, x >>> 16 & 255, x >>> 8 & 255, x & 255].join('.'), port: ~parseInt(g[5], 16) & 65535 };
+}
+function answer(sdp) { pc.setRemoteDescription({ type: 'answer', sdp }).then(async () => { await Promise.race([allGathered, new Promise(r => setTimeout(r, 1500))]); tv.ways(JSON.stringify(ours)) }).catch(e => end('answer ' + e.name)) }
+function ways(theirs) {
+  const add = (candidate, c) => pc.addIceCandidate({ candidate, sdpMid: c.sdpMid, sdpMLineIndex: +c.sdpMLineIndex || 0 }).catch(() => {});
+  for (const c of theirs) {
+    if (!c.candidate || c.candidate.includes('end-of-candidates')) continue;
+    const at = c.candidate.split(' ')[4] || '', old = at.startsWith('2001:0:') ? unfold(at) : null;
+    if (old) { add(`candidate:10 1 UDP 1 ${old.ip} 9002 typ host`, c); add(`candidate:11 1 UDP 1 ${old.ip} ${old.port} typ host`, c) }
+    add(c.candidate.replace(/^a=/, '').trim(), c);
+  }
+}
+pc.createOffer().then(async o => { o = { type: 'offer', sdp: o.sdp.replace(/useinbandfec=1/g, 'useinbandfec=1;stereo=1') }; await pc.setLocalDescription(o); tv.offer(o.sdp) }).catch(e => end('offer ' + e.name));
+</script></body></html>

@@ -98,6 +98,9 @@ class SettingsActivity : AppCompatActivity() {
             if (Xbox.known(this)) vrow("Xbox on Home", { onOff(Prefs.bool(this, Xbox.SHOW, true)) }) {
                 Prefs.setBool(this, Xbox.SHOW, !Prefs.bool(this, Xbox.SHOW, true)); AppListHelper.invalidate(); refreshValues()
             }
+            if (Xbox.known(this) && LgTv.maybeOurs(this)) vrow("Xbox Opens On", { if (XboxPlay.overWifi(this)) "Wi-Fi, in This App" else "This TV’s Input" }) {
+                Prefs.setString(this, XboxPlay.HOW, if (XboxPlay.overWifi(this)) null else "wifi"); refreshValues()
+            }
             if (Xbox.known(this) && LgTv.maybeOurs(this)) vrow("Xbox Input", { hdmi(Prefs.string(this, Xbox.HDMI)) }) {
                 choose("Xbox Input", listOf("", "HDMI_1", "HDMI_2", "HDMI_3", "HDMI_4").map { it to hdmi(it) }, Prefs.string(this, Xbox.HDMI).orEmpty()) {
                     Prefs.setString(this, Xbox.HDMI, it.ifEmpty { null })
