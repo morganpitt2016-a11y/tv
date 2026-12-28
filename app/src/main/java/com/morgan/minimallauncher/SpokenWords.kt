@@ -88,6 +88,10 @@ internal object SpokenWords {
     private const val PLAY = "pla"
     private const val PLAY_WEIGHT = 2.45f
 
+    /** And "play the", for titles that start that way: "Plater sopranos" is "Play The Sopranos". */
+    private const val PLAY_THE = "pla0e"
+    private const val PLAY_THE_WEIGHT = 3.9f
+
     /** How alike two sets of [sounds] are, 0 to 1; 0 as soon as it's plain they're not. [free]: how much of both is only the word "play". */
     fun alike(a: String, b: String, free: Float = 0f): Float {
         val w = (weight(a) + weight(b)) / 2 - free
@@ -128,7 +132,8 @@ internal object SpokenWords {
                 t == said -> 1.1f
                 // "Lord of the Rings" for "The Lord of the Rings: The Two Towers": right as far as it goes.
                 named && t.length > said.length && t.startsWith(said) && t[said.length] == ' ' -> maxOf(0.9f, alike(mine, soundsOf[i]))
-                run -> maxOf(alike(mine, soundsOf[i]), alike(mine, PLAY + soundsOf[i], PLAY_WEIGHT))
+                run -> maxOf(alike(mine, soundsOf[i]), alike(mine, PLAY + soundsOf[i], PLAY_WEIGHT),
+                    if (titles[i].startsWith("the ")) alike(mine, PLAY_THE + soundsOf[i], PLAY_THE_WEIGHT) else 0f)
                 else -> alike(mine, soundsOf[i])
             }
             if (sure < LEAST || (best.size >= n && sure <= best.last().sure)) continue

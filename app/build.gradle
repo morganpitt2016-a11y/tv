@@ -15,6 +15,10 @@ android {
         versionName("1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0"))
     }
 
+    // Tests run on a computer, where Android's own parts are only stubs: let them do nothing instead of throwing, so
+    // plain functions can be tested even when the file they're in also starts something of Android's.
+    testOptions { unitTests.returnDefaultValues = true }
+
     // GitHub builds sign with one kept key (see .github/workflows/build.yml), so each
     // new APK installs over the last. Local builds use Android's usual debug key.
     signingConfigs {
