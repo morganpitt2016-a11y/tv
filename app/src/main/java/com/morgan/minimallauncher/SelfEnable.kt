@@ -43,6 +43,22 @@ object SelfEnable {
     }
 
     /**
+     * The black button on Google remotes never reaches an app as a key press: Android hands it to the TV's assistant.
+     * With Google's switched off that place is empty and the button does nothing, so the launcher's own voice takes it.
+     * Never while another assistant holds it, or when voice is set back to Google in Settings.
+     */
+    fun takeVoiceButton(c: Context) {
+        if (!canSelfEnable(c) || !Prefs.bool(c, "voice_launcher", true)) return
+        try {
+            if (!Settings.Secure.getString(c.contentResolver, "assistant").isNullOrBlank()) return
+            // Only on a TV whose Google Assistant is there but switched off.
+            if (c.packageManager.getApplicationInfo("com.google.android.katniss", 0).enabled) return
+            Settings.Secure.putString(c.contentResolver, "assistant", ComponentName(c, VoiceActivity::class.java).flattenToShortString())
+            Diag.send(c, "voice", "black button: the TV had no assistant, now ours")
+        } catch (_: Exception) {}
+    }
+
+    /**
      * Switched on but not running: on Fire TV an app update leaves the accessibility service listed as on but never
      * starts it again, so Home stays on Amazon's screen. Switching it off and on again in settings makes the system
      * start it. Only when it was already on (your choice) and the app has the ADB permission.

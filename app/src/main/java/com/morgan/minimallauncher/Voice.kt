@@ -74,6 +74,7 @@ class VoiceActivity : AppCompatActivity() {
         val c = this
         val hint = intent.getStringExtra(EXTRA_HINT)
         if (hint != null) { reply = waiting; waiting = null }
+        if (intent.action != null) Diag.send(applicationContext, "voice", "black button, from Android: ${intent.action?.substringAfterLast('.')}")
         val root = android.widget.FrameLayout(c)
         val card = android.widget.LinearLayout(c).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -95,6 +96,12 @@ class VoiceActivity : AppCompatActivity() {
         if (androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 41)
         } else startListening()
+    }
+
+    /** Pressed again while it listens (Android opens the card for that press too): that's all you're saying. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action != null) ears?.finish()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

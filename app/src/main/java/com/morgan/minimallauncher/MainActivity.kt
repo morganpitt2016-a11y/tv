@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         ui.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
             gridFocusMoved(now)
             ScoreOverlay.stepAside(now === clockPill)
+            sayUp()
         }
 
         addFocusScale(clockPill, 1.06f)
@@ -322,7 +323,7 @@ class MainActivity : AppCompatActivity() {
             wake()
             // The first press only wakes a dimmed screen (like tvOS).
             if (wasDim) return true
-            if (homeKey(event.keyCode)) return true
+            if (homeKey(event.keyCode, event.repeatCount > 0)) return true
         }
         return super.dispatchKeyEvent(event)
     }
@@ -620,11 +621,16 @@ class MainActivity : AppCompatActivity() {
                 lightRoomSoon()
             }
             override fun item(item: HomeHero.Item?) {
-                findViewById<TextView>(R.id.pressUpText).text = if (item != null) "Press up for full screen" else "Press up for Control Centre"
+                sayUp()
                 if (full) { if (item != null) fillFull(item) else closeFull() }
             }
         })
         buildFullButtons()
+    }
+
+    /** What Up does next, under the arrow. */
+    private fun sayUp() {
+        findViewById<TextView>(R.id.pressUpText).text = if (currentFocus === clockPill && ::hero.isInitialized && hero.showing != null) "Press up for full screen" else "Press up for Control Centre"
     }
 
     private fun shadePicture(paint: (android.graphics.Canvas, Float, Float) -> Unit): Drawable {
@@ -700,17 +706,18 @@ class MainActivity : AppCompatActivity() {
         lightRoomSoon()
     }
 
-    // ---------- A film full screen (press up) ----------
+    // ---------- Up: your picture and the clock (top right). Up again: the film full screen ----------
 
-    private fun homeKey(code: Int): Boolean {
+    private fun homeKey(code: Int, holding: Boolean): Boolean {
         val f = currentFocus ?: return false
         val inBar = f.parent === dock
         val inFull = f.parent === fullButtons
         return when (code) {
             KeyEvent.KEYCODE_DPAD_UP -> when {
-                inBar -> { if (hero.showing != null) openFull() else clockPill.requestFocus(); true }
+                inBar -> { clockPill.requestFocus(); true }
                 inFull -> { clockPill.requestFocus(); true }
-                f === clockPill -> true
+                // A held button stops at the clock.
+                f === clockPill -> { if (!full && !holding) openFull(); true }
                 else -> false
             }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BACK -> when {

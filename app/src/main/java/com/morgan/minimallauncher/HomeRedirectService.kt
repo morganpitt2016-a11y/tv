@@ -56,6 +56,7 @@ class HomeRedirectService : AccessibilityService() {
         addKeepAliveWindow()
         setNightDim(NightDim.isOn(this))
         RingBell.start(applicationContext)
+        SelfEnable.takeVoiceButton(applicationContext)
         mainHandler.removeCallbacks(minder); mainHandler.postDelayed(minder, 5_000)
         RedirectDiag.connected(this, keepAliveWindow != null)
         if (!wakeReceiverRegistered) {

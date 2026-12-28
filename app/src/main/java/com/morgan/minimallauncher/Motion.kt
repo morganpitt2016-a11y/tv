@@ -38,11 +38,28 @@ object Motion {
 
     /** Spring [v] to [scale] (and [lift] px of elevation). */
     fun spring(v: View, scale: Float, lift: Float = 0f) {
+        if (scale > 1f) roomToGrow(v)
         v.animate().cancel()
         val s = springs.getOrPut(v) { Springs(v) }
         s.sx.animateToFinalPosition(scale)
         s.sy.animateToFinalPosition(scale)
         s.z.animateToFinalPosition(0f)          // no lift shadow: on translucent glass it shows through as a ghost edge
+    }
+
+    /**
+     * Rows are only as tall as their buttons, and Android crops whatever pokes out: a round button that grew came out
+     * flat at the top and bottom. The row it's in (and what holds that row) lets it show; lists that scroll and shapes
+     * with cut corners still crop, as they should.
+     */
+    private fun roomToGrow(v: View) {
+        var p = v.parent
+        repeat(2) {
+            val g = p as? android.view.ViewGroup ?: return
+            if (g is android.widget.ScrollView || g is android.widget.HorizontalScrollView || g is androidx.core.view.ScrollingView || g.clipToOutline) return
+            if (g.clipChildren) g.clipChildren = false
+            if (g.clipToPadding) g.clipToPadding = false
+            p = g.parent
+        }
     }
 
     /**

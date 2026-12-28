@@ -66,6 +66,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         }
         panel = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false; clipToPadding = false             // the tile you're on grows a little past its row
             setPadding(dp(c, 16f), dp(c, 18f), dp(c, 16f), dp(c, 12f))
         }
         // The glass stays put with its round corners; what's on it scrolls inside, fading out at the edges.
@@ -190,7 +191,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             }
         }
         for (pair in tiles.chunked(2)) {
-            val row = LinearLayout(c)
+            val row = LinearLayout(c).apply { clipChildren = false }
             pair.forEachIndexed { i, t ->
                 row.addView(t, LinearLayout.LayoutParams(0, dp(c, 48f), 1f).apply { if (i == 1) marginStart = dp(c, 8f) })
             }
@@ -199,7 +200,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         }
 
         // ---- Round shortcuts ----
-        val buttons = LinearLayout(c).apply { gravity = Gravity.CENTER }
+        val buttons = LinearLayout(c).apply { gravity = Gravity.CENTER; clipChildren = false }
         val shortcuts = listOf(
             Triple(R.drawable.ic_lucide_search, "Voice") { dialog.dismiss(); activity.startActivity(Intent(c, VoiceActivity::class.java)) },
             Triple(R.drawable.ic_lucide_grid, "Apps") { open(Intent(c, AllAppsActivity::class.java), inApp = true) },
