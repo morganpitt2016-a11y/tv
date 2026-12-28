@@ -83,13 +83,31 @@ object PushCodec {
     private fun info(name: String, more: ByteArray = EMPTY) = "Content-Encoding: $name\u0000".toByteArray() + more
     private fun sized(b: ByteArray) = byteArrayOf((b.size shr 8).toByte(), b.size.toByte()) + b
 
-    /** Opens a locked message. [sender] is their public key (65 bytes); throws if it wasn't meant for these keys. */
-    fun open(raw: ByteArray, keys: Keys, sender: ByteArray, salt: ByteArray, record: Int = 4096): ByteArray {
+    /** What only the holders of these two locks can work out. */
+    private fun secret(keys: Keys, sender: ByteArray): ByteArray {
         require(sender.size == 65 && sender[0] == 4.toByte()) { "odd sender key" }
         val kf = KeyFactory.getInstance("EC")
         val theirs = kf.generatePublic(ECPublicKeySpec(ECPoint(BigInteger(1, sender.copyOfRange(1, 33)), BigInteger(1, sender.copyOfRange(33, 65))), curve))
         val mine = kf.generatePrivate(ECPrivateKeySpec(BigInteger(1, keys.priv), curve))
-        val secret = KeyAgreement.getInstance("ECDH").run { init(mine); doPhase(theirs, true); generateSecret() }
+        return KeyAgreement.getInstance("ECDH").run { init(mine); doPhase(theirs, true); generateSecret() }
+    }
+
+    /** One key for a whole conversation with [sender], for [seal] and [unseal]. */
+    fun sharedKey(keys: Keys, sender: ByteArray, salt: ByteArray, label: String): ByteArray =
+        expand(hmac(salt, secret(keys, sender)), label.toByteArray() + keys.pub + sender, 32)
+
+    /** Locks [plain]; [place] (who and which message) has to match when it's opened. The first 12 bytes are the nonce. */
+    fun seal(key: ByteArray, plain: ByteArray, place: String, nonce: ByteArray = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }): ByteArray =
+        nonce + Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce)); updateAAD(place.toByteArray()); doFinal(plain) }
+
+    fun unseal(key: ByteArray, locked: ByteArray, place: String): ByteArray {
+        require(locked.size >= 28) { "too short" }
+        return Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, locked, 0, 12)); updateAAD(place.toByteArray()); doFinal(locked, 12, locked.size - 12) }
+    }
+
+    /** Opens a locked message. [sender] is their public key (65 bytes); throws if it wasn't meant for these keys. */
+    fun open(raw: ByteArray, keys: Keys, sender: ByteArray, salt: ByteArray, record: Int = 4096): ByteArray {
+        val secret = secret(keys, sender)
         val context = "P-256\u0000".toByteArray() + sized(keys.pub) + sized(sender)
         val prk = hmac(salt, expand(hmac(keys.auth, secret), info("auth"), 32))
         val key = SecretKeySpec(expand(prk, info("aesgcm", context), 16), "AES")

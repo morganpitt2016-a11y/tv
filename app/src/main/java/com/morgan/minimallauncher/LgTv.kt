@@ -133,13 +133,16 @@ object LgTv {
 
         fun register(asking: () -> Unit): Boolean {
             val hello = JSONObject().put("forcePairing", false).put("pairingType", "PROMPT")
-                .put("manifest", JSONObject().put("manifestVersion", 1).put("appVersion", "1.0").put("permissions", JSONArray(WANTS)))
+                .put("manifest", JSONObject().put("manifestVersion", 1).put("appVersion", "1.0").put("permissions", JSONArray(WANTS))
+                    // Without a name the TV has nothing to put in its question, and never shows it.
+                    .put("appId", app.packageName).put("vendorId", "com.morgan")
+                    .put("localizedAppNames", JSONObject().put("", "TV Launcher")).put("localizedVendorNames", JSONObject().put("", "Home")))
             // Accepted for less than it needs now: ask again.
             if (Prefs.string(app, ALLOWED) == WANTS.toString()) Prefs.string(app, KEY)?.let { hello.put("client-key", it) }
             ws?.send(JSONObject().put("type", "register").put("id", "register").put("payload", hello).toString())
             val end = SystemClock.uptimeMillis() + 60_000
             while (true) {
-                val m = next(end) ?: return false
+                val m = next(end) ?: run { why = "register: no answer"; return false }
                 val p = m.optJSONObject("payload")
                 when (m.optString("type")) {
                     "registered" -> {

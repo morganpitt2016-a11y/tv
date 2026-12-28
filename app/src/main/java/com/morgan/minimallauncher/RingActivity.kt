@@ -60,10 +60,50 @@ class RingActivity : AppCompatActivity() {
         root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(c, 48f), 0, dp(c, 48f), dp(c, 34f)) })
         setContentView(root)
         root.requestFocus()
-        if (Ring.signedIn(this)) find() else askEmail()
+        if (Ring.signedIn(this)) find() else askPhone()
     }
 
     // ---------- Signing in ----------
+
+    /** Sign in on your phone: a QR code opens a page there, and what you type comes back locked (see [PhoneNote]). */
+    private var note: PhoneNote? = null
+
+    private fun askPhone(problem: String? = null) {
+        note?.stop()
+        say("")
+        var next = false
+        var shown: android.app.Dialog? = null
+        lateinit var mine: PhoneNote
+        fun ui(block: () -> Unit) = runOnUiThread { if (!isDestroyed && !isFinishing && note === mine) block() }
+        fun typing(s: String) = ui { next = true; shown?.dismiss(); say(s) }
+        mine = PhoneNote(answer = { m ->
+            val code = m.optString("code").takeIf { it.isNotBlank() }
+            typing("Signing in…")
+            val email = m.optString("email").trim(); val password = m.optString("password")
+            val result = if (!email.contains('@') || password.isEmpty()) Ring.Problem("That doesn’t look like an email address and password.")
+                else try { Ring.signIn(applicationContext, email, password, code); null } catch (e: Exception) { e }
+            Diag.send(applicationContext, "ring", "phone sign-in: " + when (result) { null -> "done"; is Ring.NeedsCode -> "code asked for"; is Ring.Problem -> result.message; else -> result.javaClass.simpleName })
+            when (result) {
+                null -> { ui { note = null; RingBell.start(applicationContext); find() }; JSONObject().put("done", true) }
+                is Ring.NeedsCode -> { typing("Now type Ring’s code on your phone."); JSONObject().put("code", result.how) }
+                is Ring.Problem -> {
+                    typing("${result.message} Try again on your phone.")
+                    if (code != null && result.message!!.startsWith("That code")) JSONObject().put("code", result.message) else JSONObject().put("problem", result.message)
+                }
+                else -> { typing("Couldn’t reach Ring. Try again on your phone."); JSONObject().put("problem", "The TV couldn’t reach Ring. Try again.") }
+            }
+        }, ended = { opened -> ui {
+            note = null; next = true; shown?.dismiss()
+            if (opened) say("That code has run out. Press OK for a new one.") else askEmail(problem = "The phone sign-in isn’t answering, so sign in here instead.")
+        } })
+        note = mine
+        shown = GlassDialog(this).title("Sign In to Ring")
+            .message(problem ?: "Point your phone’s camera at this code and sign in there. Only this TV can read what you type.")
+            .image(RemoteService.qr(mine.link, 480))
+            .button("Use the Remote", GlassDialog.Style.BOLD) { next = true; note = null; mine.stop(); askEmail() }
+            .show().also { it.whenClosed { if (!next) finish() } }
+        mine.start()
+    }
 
     private fun askEmail(at: String = "", problem: String? = null) {
         var next = false
@@ -123,7 +163,7 @@ class RingActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isDestroyed || mine != go) return@runOnUiThread
                 val e = got.exceptionOrNull()
-                if (e is Ring.SignedOut) { askEmail(problem = "Ring has signed this TV out. Sign in again to carry on."); return@runOnUiThread }
+                if (e is Ring.SignedOut) { askPhone(problem = "Ring has signed this TV out. Scan this with your phone to sign in again."); return@runOnUiThread }
                 if (e != null) { Diag.send(this, "ring", "cameras: ${e.javaClass.simpleName} ${e.message}"); stopped("Couldn’t reach Ring. Press OK to try again."); return@runOnUiThread }
                 all = got.getOrThrow()
                 val cam = all.firstOrNull { it.id == want } ?: all.firstOrNull()
@@ -173,7 +213,7 @@ class RingActivity : AppCompatActivity() {
 
         @JavascriptInterface fun offer(sdp: String) = Bg.run {
             val ticket = try { Ring.ticket(applicationContext) } catch (e: Exception) {
-                ui { if (e is Ring.SignedOut) { hangUp(); go++; askEmail(problem = "Ring has signed this TV out. Sign in again to carry on.") } else stopped("Ring didn’t answer. Press OK to try again.", "ticket: ${e.message}") }
+                ui { if (e is Ring.SignedOut) { hangUp(); go++; askPhone(problem = "Ring has signed this TV out. Scan this with your phone to sign in again.") } else stopped("Ring didn’t answer. Press OK to try again.", "ticket: ${e.message}") }
                 return@run
             }
             ui {
@@ -241,7 +281,7 @@ class RingActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (VoiceActivity.isVoiceKey(event)) return VoiceActivity.key(this, event)
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
-            if (event.action == KeyEvent.ACTION_UP) { if (playing || web != null) options() else if (Ring.signedIn(this)) find() }
+            if (event.action == KeyEvent.ACTION_UP) { if (playing || web != null) options() else if (Ring.signedIn(this)) find() else if (note == null) askPhone() }
             return true
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
@@ -259,7 +299,9 @@ class RingActivity : AppCompatActivity() {
         // Never left running where you can't see it: it uses the doorbell's battery.
         hangUp(); go++
         focus?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }; focus = null
-        if (Ring.signedIn(this) && !isFinishing) finish()
+        val signingIn = note != null
+        note?.stop(); note = null
+        if ((Ring.signedIn(this) || signingIn) && !isFinishing) finish()
     }
 
     /** The whole page: one video, and a call that only receives. */

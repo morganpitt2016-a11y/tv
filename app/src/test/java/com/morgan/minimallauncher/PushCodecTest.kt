@@ -24,6 +24,22 @@ class PushCodecTest {
 
     @Test fun newKeysAreTheRightShape() { val k = PushCodec.newKeys(); assertEquals(32, k.priv.size); assertEquals(65, k.pub.size); assertEquals(4, k.pub[0].toInt()); assertEquals(16, k.auth.size) }
 
+    // A phone's note, locked by the browser's own crypto the way docs/ring does it, with throwaway keys made for this test.
+    private val tv = PushCodec.Keys(b("jtPkCUMqFoQmopH9WwhfdGw2GllY7UVpb0mssHC9maI"), b("BBG_LFIPeyNzZRFW-u_xOQ8vVguAcBPJG8EDKnkvfhaLgzPiXSaHDXKH0reZ7qJ0Skthid02tarq3Y6M9sRf74E"), ByteArray(16))
+    private val phone = b("BOGCOiOCCS6U_ThUpC1HP_f7cTRAP44flC52wGFmFKO3xzHaEZ1DoRdL2xnIG5L1PDprd-W0eg7Ns9RIcRYyPkA")
+    private val note = b("fxBMUeHjuUE4_UR96FzuPYinmar12UB2Z6uM2FqRyaM-1FziSxXguvHtDGSztw")
+    private fun noteKey() = PushCodec.sharedKey(tv, phone, b("f58AtYvOG5MU8dlxZ9MchA"), "tv phone note 1")
+
+    @Test fun opensAPhonesNote() = assertEquals("{\"email\":\"nobody\"}", String(PushCodec.unseal(noteKey(), note, "phone1")))
+
+    /** The same words, lock and nonce make the same bytes, so the phone can open what the TV sends too. */
+    @Test fun locksExactlyAsThePhoneDoes() =
+        assertArrayEquals(note, PushCodec.seal(noteKey(), "{\"email\":\"nobody\"}".toByteArray(), "phone1", b("fxBMUeHjuUE4_UR9")))
+
+    @Test fun refusesANoteFromAnotherPlace() {
+        try { PushCodec.unseal(noteKey(), note, "phone2"); fail("opened a repeated note") } catch (e: java.security.GeneralSecurityException) {}
+    }
+
     @Test fun writesAndReadsBack() {
         val m = PushCodec.Out().int(1, 300).text(2, "hi").fixed64(7, -2L).bool(12, true).sub(8) { text(1, "new_vc"); text(2, "1") }.bytes()
         val f = PushCodec.read(m)
