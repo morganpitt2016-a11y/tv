@@ -55,6 +55,7 @@ class HomeRedirectService : AccessibilityService() {
         detector = HomeDetector(this).also { RedirectDiag.watching(this, it.describe()) }
         addKeepAliveWindow()
         setNightDim(NightDim.isOn(this))
+        RingBell.start(applicationContext)
         mainHandler.removeCallbacks(minder); mainHandler.postDelayed(minder, 5_000)
         RedirectDiag.connected(this, keepAliveWindow != null)
         if (!wakeReceiverRegistered) {
@@ -113,6 +114,8 @@ class HomeRedirectService : AccessibilityService() {
     override fun onKeyEvent(event: android.view.KeyEvent): Boolean {
         // The tuner's own presses (sent by Android for this service) always go through.
         if (event.deviceId == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+        // Someone's at the door: OK shows them, Back puts the card away.
+        if (RingBell.key(event)) return true
         // Hold Home: the launcher's Control Centre (a quick press still goes Home).
         if (event.keyCode == android.view.KeyEvent.KEYCODE_HOME && !(TiviTuner.busy || TiviTuner.covering)) return homeKey(event)
         // The remote's mic button: the launcher's own voice control (unless switched back to Google in Settings).

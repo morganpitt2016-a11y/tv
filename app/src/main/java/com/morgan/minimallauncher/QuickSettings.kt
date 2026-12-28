@@ -116,6 +116,10 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         } catch (e: Exception) { null }
         if (recent != null) panel.addView(recentCard(recent.app), LinearLayout.LayoutParams(-1, dp(c, 60f)).apply { topMargin = dp(c, 8f) })
 
+        // ---- The doorbell: its latest picture, live when you press OK ----
+        val ring = Ring.signedIn(c)
+        if (ring && !Kids.isOn(c)) panel.addView(doorbellCard(), LinearLayout.LayoutParams(-1, dp(c, 175f)).apply { topMargin = dp(c, 8f) })
+
         // ---- Tiles ----
         val tiles = mutableListOf<View>()
         if (PhilipsLights.room(c) != null) {
@@ -179,6 +183,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         tiles += tile(R.drawable.ic_lucide_clock, "Sleep Clock", "Dark display") {
             dialog.dismiss(); AmbientActivity.start(activity, AmbientActivity.SLEEP)
         }
+        if (!ring && !Kids.isOn(c)) tiles += tile(R.drawable.ic_lucide_bell, "Doorbell", "Sign in to Ring") { open(Intent(c, RingActivity::class.java), inApp = true) }
         for (light in host.lights()) {
             tiles += tile(R.drawable.ic_lucide_bulb, light.name, if (light.isOn) "On" else "Off", active = light.isOn) {
                 host.toggleLight(light) { refocusAfterRebuild(light.name) }
@@ -348,6 +353,46 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         setImageResource(res)
         imageTintList = GlassUi.primaryText()
         isDuplicateParentStateEnabled = true
+    }
+
+    private var stillAsked = false
+    private fun doorbellCard(): View {
+        val watch = { open(Intent(c, RingActivity::class.java), inApp = true) }
+        val (id, name) = Ring.main(c) ?: (0L to "Doorbell")
+        val round = dp(c, 18f).toFloat()
+        val card = FrameLayout(c).apply {
+            background = GradientDrawable().apply { cornerRadius = round; setColor(0x1AFFFFFF) }
+            outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true
+            isFocusable = true; isClickable = true; tag = "Doorbell"; contentDescription = "$name, watch live"
+            setOnClickListener { watch() }
+        }
+        val pic = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        val label = GlassUi.text(c, name, 12.5f, R.font.inter_semibold)
+        val age = GlassUi.text(c, "", 10.5f, R.font.inter_medium, 0xB3FFFFFF.toInt())
+        card.addView(pic, FrameLayout.LayoutParams(-1, -1))
+        card.addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0)) }, FrameLayout.LayoutParams(-1, dp(c, 66f), Gravity.BOTTOM))
+        card.addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(label); addView(age, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 1f) }) },
+            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(c, 13f), 0, dp(c, 13f), dp(c, 10f)) })
+        val edge = View(c); card.addView(edge, FrameLayout.LayoutParams(-1, -1))
+        card.setOnFocusChangeListener { v, has ->
+            Motion.spring(v, if (has) 1.02f else 1f)
+            edge.background = if (has) GradientDrawable().apply { cornerRadius = round; setStroke(dp(c, 2.5f), -1) } else null
+        }
+        fun draw() = Bg.run {
+            val f = Ring.picture(c, id)
+            val b = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 1 })
+            val mins = (System.currentTimeMillis() - f.lastModified()) / 60_000L
+            card.post {
+                if (b != null) pic.setImageBitmap(b)
+                age.text = when { b == null -> "Press OK to watch live"; mins < 2 -> "Just now"; mins < 60 -> "$mins min ago"; mins < 1440 -> "${mins / 60} hr ago"; else -> "Press OK to watch live" }
+            }
+        }
+        draw()
+        if (!stillAsked) {
+            stillAsked = true
+            Bg.run { try { Ring.cameras(c).firstOrNull()?.let { if (Ring.snapshot(c.applicationContext, it)) card.post { draw() } } } catch (_: Exception) {} }
+        }
+        return card
     }
 
     private fun recentCard(app: AppEntry): View {

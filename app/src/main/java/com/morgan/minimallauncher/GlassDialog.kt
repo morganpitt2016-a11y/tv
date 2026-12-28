@@ -59,6 +59,13 @@ class GlassDialog(private val context: Context) {
         inputHint = hint; inputValue = value; inputSecret = secret
     }
 
+    /** For a sign-in: nothing can photograph the box or remember what's typed. [dots] hides the letters. */
+    fun guarded(dots: Boolean = false, numbers: Boolean = false) = apply { guard = true; this.dots = dots; this.numbers = numbers }
+    private var guard = false; private var dots = false; private var numbers = false
+    fun flipDots() { input?.let { f -> dots = !dots; val at = f.selectionEnd; f.transformationMethod = if (dots) android.text.method.PasswordTransformationMethod.getInstance() else null; f.setSelection(at.coerceIn(0, f.text.length)) } }
+    /** Exactly as typed, spaces and all (a password). */
+    val inputRaw: String get() = input?.text?.toString().orEmpty()
+
     val inputText: String get() = input?.text?.toString()?.trim().orEmpty()
 
     fun button(label: String, style: Style = Style.NORMAL, action: () -> Unit = {}) = apply {
@@ -158,6 +165,7 @@ class GlassDialog(private val context: Context) {
                 imeOptions = EditorInfo.IME_ACTION_DONE
                 inputType = if (inputSecret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                             else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+                if (guard) { imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING; if (numbers) inputType = InputType.TYPE_CLASS_NUMBER; if (dots) transformationMethod = android.text.method.PasswordTransformationMethod.getInstance() }
                 setPadding(dp(c, 16f), dp(c, 12f), dp(c, 16f), dp(c, 12f))
                 background = android.graphics.drawable.StateListDrawable().apply {
                     addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
@@ -208,6 +216,7 @@ class GlassDialog(private val context: Context) {
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.2f)
+            if (guard) addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
         // Enter on the text field moves to the first button.
         input?.setOnEditorActionListener { _, actionId, event ->

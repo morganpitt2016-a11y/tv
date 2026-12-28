@@ -168,6 +168,16 @@
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
             android:theme="@style/Theme.MinimalLauncher" />
 
+        <!-- The Ring doorbell, live -->
+        <activity
+            android:name=".RingActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout"
+            android:theme="@style/Theme.MinimalLauncher" />
+
         <activity
             android:name=".ControlCentreActivity"
             android:exported="false"

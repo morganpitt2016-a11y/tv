@@ -83,6 +83,8 @@ dependencies {
     implementation 'androidx.leanback:leanback:1.0.0'
     // Claude (official Anthropic SDK)
     implementation 'com.anthropic:anthropic-java:3.2.0'
+    // Live calls to the doorbell (the same version the SDK above already brings, so it adds nothing to the download)
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     // QR code for pairing the iPhone remote
     implementation 'com.google.zxing:core:3.5.3'
     // Built-in player for your TV provider's channels, films and series
