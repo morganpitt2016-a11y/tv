@@ -277,7 +277,7 @@ internal fun WatchActivity.miniTable(path: String, g: SportTables.Group, showGro
             (v.background as? GradientDrawable)?.setStroke(dp(c, if (has) 2f else 1f), if (has) 0xE6FFFFFF.toInt() else 0x1AFFFFFF)
         }
     }
-    card.addView(View(c).apply { background = GradientDrawable().apply { cornerRadius = dp(c, 2f).toFloat(); setColor(theme.accent) } },
+    if (!theme.glass) card.addView(View(c).apply { background = GradientDrawable().apply { cornerRadius = dp(c, 2f).toFloat(); setColor(theme.accent) } },
         LinearLayout.LayoutParams(dp(c, 28f), dp(c, 4f)).apply { bottomMargin = dp(c, 10f) })
     card.addView(GlassUi.text(c, SportTables.nameOf(path), 16f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
     val sub = when {

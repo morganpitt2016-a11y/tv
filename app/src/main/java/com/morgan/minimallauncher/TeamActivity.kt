@@ -56,8 +56,9 @@ class TeamActivity : Activity() {
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; logo?.let { ImageLoader.crest(this, it) } }, LinearLayout.LayoutParams(dp(c, 92f), dp(c, 92f)))
         val names = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        names.addView(TextView(c).apply { text = "${SportTables.iconOf(path)}  ${SportTables.nameOf(path).uppercase()}"; setTextColor(theme.accent); textSize = 12f; letterSpacing = 0.18f; typeface = bold() })
-        names.addView(TextView(c).apply { text = team.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 34f; typeface = bold(Typeface.BOLD_ITALIC); includeFontPadding = false },
+        names.addView(TextView(c).apply { text = if (theme.glass) SportTables.nameOf(path) else "${SportTables.iconOf(path)}  ${SportTables.nameOf(path).uppercase()}"; setTextColor(if (theme.glass) 0x99FFFFFF.toInt() else theme.accent); textSize = 13f
+            if (!theme.glass) letterSpacing = 0.18f; typeface = GlassUi.font(c, R.font.inter_semibold) })
+        names.addView(TextView(c).apply { text = if (theme.glass) team else team.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 34f; typeface = if (theme.glass) GlassUi.font(c, R.font.inter_semibold) else bold(Typeface.BOLD_ITALIC); includeFontPadding = false },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) })
         info = TextView(c).apply { text = "Loading…"; setTextColor(0xCCFFFFFF.toInt()); textSize = 14f; typeface = GlassUi.font(c, R.font.inter_medium) }
         names.addView(info, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 6f) })
@@ -112,8 +113,8 @@ class TeamActivity : Activity() {
                 val mine = season.orEmpty().filter { isMe(it.home, it.homeId) || isMe(it.away, it.awayId) }
                 val upcoming = mine.filter { !it.finished }.take(4)
                 val results = mine.filter { it.finished }.sortedByDescending { it.start }.take(10)
-                section(if (upcoming.any { it.live }) "ON NOW & NEXT" else "NEXT MATCHES", upcoming)
-                section("RESULTS", results)
+                section(if (upcoming.any { it.live }) "On Now & Next" else "Next Matches", upcoming)
+                section("Results", results)
                 if (mine.isEmpty()) body.addView(TextView(this).apply { text = "No matches in the feed right now - it may be the off-season."; setTextColor(0x99FFFFFF.toInt()); textSize = 14f },
                     LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@TeamActivity, 24f) })
             }
@@ -125,7 +126,7 @@ class TeamActivity : Activity() {
     private fun section(title: String, list: List<SportTables.Fixture>) {
         if (list.isEmpty()) return
         val c = this
-        body.addView(TextView(c).apply { text = title; setTextColor(theme.accent); textSize = 13f; letterSpacing = 0.2f; typeface = bold() },
+        body.addView(TextView(c).apply { text = title; setTextColor(if (theme.glass) 0xFFFFFFFF.toInt() else theme.accent); textSize = 17f; typeface = GlassUi.font(c, R.font.inter_semibold) },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 26f); bottomMargin = dp(c, 10f) })
         for (pair in list.chunked(2)) {
             val r = LinearLayout(c).apply { clipChildren = false }
@@ -137,7 +138,7 @@ class TeamActivity : Activity() {
 
     private fun card(m: SportTables.Fixture): View {
         val c = this
-        val edge = (0x33 shl 24) or (theme.accent and 0xFFFFFF)
+        val edge = ((if (theme.glass) 0x14 else 0x33) shl 24) or (theme.accent and 0xFFFFFF)
         val homeSide = isMe(m.home, m.homeId)
         val opp = if (homeSide) m.away else m.home
         val oppLogo = if (homeSide) m.awayLogo else m.homeLogo

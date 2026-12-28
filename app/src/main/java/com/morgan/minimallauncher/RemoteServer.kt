@@ -494,7 +494,7 @@ class LauncherApp : Application() {
         ImageLoader.trim(all)
         if (all) { TileArt.trim(); AppCards.trim() }
         if (all) { AppTiles.clear(); TileRenderer.clear() }
-        Bg.run { LiveSubtitles.dropIfIdle(evenIfWarm = all); Brain.stop() }
+        Bg.run { LiveSubtitles.dropIfIdle(evenIfWarm = all); if (all) VoiceEngine.dropIfIdle(now = true); Brain.stop() }
     }
 
     override fun onCreate() {
@@ -566,7 +566,7 @@ class LauncherApp : Application() {
         main.postDelayed(object : Runnable {
             override fun run() {
                 if (PlayerActivity.onScreen?.get() != null) main.postDelayed(this, 600_000)
-                else Bg.run { SubtitleModel.upgrade(this@LauncherApp) }
+                else Bg.run { SubtitleModel.upgrade(this@LauncherApp); if (SubtitleModel.engineOk) SubtitleModel.ensureQuick(this@LauncherApp) }
             }
         }, 60_000)
         // A few seconds after start (not during it), get the TV guide and the streaming services

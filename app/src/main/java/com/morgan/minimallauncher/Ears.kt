@@ -10,7 +10,7 @@ import com.k2fsa.sherpa.onnx.VadModelConfig
 
 /**
  * The TV's own ears: listens through the remote's mic, notices when you've finished speaking (Silero VAD), and writes
- * down what you said with the same speech engine that makes Morgan's Subtitles (Moonshine, on the TV). Nothing is sent
+ * down what you said with a small speech engine of its own (see [VoiceEngine]). Nothing is sent
  * anywhere - no Google.
  *
  * [onLevel] gets how loud it is (0..1) as you speak; [onHeard] gets the words (or null: nothing said, or no mic).
@@ -25,27 +25,33 @@ class Ears(private val app: Context, private val onLevel: (Float) -> Unit, priva
     @Volatile private var running = true
     private var thread: Thread? = null
 
-    fun start() { thread = Thread({ listen() }, "ears").apply { start() } }
+    /** How long each part took, for the TV's log. */
+    @Volatile var timing = ""; private set
+
+    /** Call on the main thread. The microphone and the speech engine start together, so it's ready by the time you've finished. */
+    fun start() { VoiceEngine.warm(app); thread = Thread({ listen() }, "ears").apply { start() } }
     fun stop() { running = false }
 
     private fun listen() {
+        val opened = android.os.SystemClock.uptimeMillis()
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {
-            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE))
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2 * 4))       // four seconds of room: nothing said while the rest gets ready is lost
         } catch (e: SecurityException) { onState("no-permission"); onHeard(null); return }
         if (rec.state != AudioRecord.STATE_INITIALIZED) { onState("no-mic"); onHeard(null); return }
+        try { rec.startRecording() } catch (e: Exception) { rec.release(); onState("no-mic"); onHeard(null); return }
+        val micMs = android.os.SystemClock.uptimeMillis() - opened
         val vad = try {
             Vad(app.assets, VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
                 model = "silero_vad.onnx", threshold = 0.5f, minSilenceDuration = 0.7f, minSpeechDuration = 0.2f, maxSpeechDuration = 12f),
                 sampleRate = RATE, numThreads = 1))
-        } catch (e: Throwable) { rec.release(); onState("error"); onHeard(null); return }
+        } catch (e: Throwable) { try { rec.stop() } catch (_: Exception) {}; rec.release(); onState("error"); onHeard(null); return }
         val all = ArrayList<Float>(RATE * 12)
         var speechStart = -1L; var speechEnd = -1L
         var pend = FloatArray(0)
         val buf = ShortArray(512)
         val t0 = android.os.SystemClock.uptimeMillis()
         try {
-            rec.startRecording()
             while (running) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) continue
@@ -73,11 +79,10 @@ class Ears(private val app: Context, private val onLevel: (Float) -> Unit, priva
         val to = (if (speechEnd > 0) speechEnd + RATE / 4 else all.size.toLong()).toInt().coerceIn(from, all.size)
         val clip = FloatArray(to - from) { all[from + it] }
         val text = try {
-            val engine = LiveSubtitles.borrowEngine(app)
-            try {
-                val s = engine.createStream()
-                try { s.acceptWaveform(clip, RATE); engine.decode(s); engine.getResult(s).text.trim() } finally { s.release() }
-            } finally { LiveSubtitles.returnEngine() }
+            val t = android.os.SystemClock.uptimeMillis()
+            VoiceEngine.hear(app, clip).also {
+                timing = "mic on after $micMs ms, words ${android.os.SystemClock.uptimeMillis() - t} ms after you stopped (engine load ${VoiceEngine.loadMs} ms)"
+            }
         } catch (e: Throwable) { Diag.send(app, "voice", "ears: ${e.javaClass.simpleName}: ${e.message}"); null }
         onHeard(text?.takeIf { it.isNotBlank() })
     }

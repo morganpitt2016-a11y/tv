@@ -15,6 +15,7 @@ import java.security.MessageDigest
  *    film sound ("enginine", "inin"). Fewer wrong words than the one before it (measured on real films, tools/subs-test
  *    on the test/subtitle-accuracy branch).
  *  - Moonshine Base (English, MIT licence): the one before, used until Parakeet has arrived, or if it's too slow here.
+ *  - Moonshine Tiny (English, MIT licence): for a few spoken words, see [VoiceEngine] - never for subtitles.
  * Downloaded once (about 100 MB) the first time it's needed, checked against its published SHA-256 fingerprint while it
  * downloads, and thrown away if it doesn't match - nothing unchecked is ever used.
  */
@@ -23,6 +24,8 @@ object SubtitleModel {
         PARAKEET("sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8", "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b",
             setOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")),
         MOONSHINE("sherpa-onnx-moonshine-base-en-quantized-2026-02-27", "43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891",
+            setOf("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt")),
+        TINY("sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27", "9ec31b342d8fa3240c3b81b8f82e1cf7e3ac467c93ca5a999b741d5887164f8d",
             setOf("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt"));
         val url get() = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$folder.tar.bz2"
     }
@@ -33,7 +36,7 @@ object SubtitleModel {
     private fun has(c: Context, m: Model) = m.files.all { File(dir(c, m), it).let { f -> f.exists() && f.length() > 0 } }
 
     /** The model to use right now: the wanted one, or whichever is already here. Null if neither is. */
-    fun current(c: Context): Model? = wanted(c).takeIf { has(c, it) } ?: Model.values().firstOrNull { has(c, it) }
+    fun current(c: Context): Model? = wanted(c).takeIf { has(c, it) } ?: Model.values().firstOrNull { it != Model.TINY && has(c, it) }
     fun ready(c: Context) = current(c) != null
 
     /** Parakeet couldn't keep up with a film on this TV: the lighter one from now on. */
@@ -62,6 +65,10 @@ object SubtitleModel {
 
     /** Fetch the model if it isn't here (blocking - call off the main thread). True once it's ready. */
     fun ensure(c: Context): Boolean = ready(c) || fetch(c, wanted(c))
+
+    /** The small one for spoken words: here already, or fetched now (28 MB, blocking - off the main thread). */
+    fun ensureQuick(c: Context): Boolean = has(c, Model.TINY) || fetch(c, Model.TINY)
+    fun quickReady(c: Context) = has(c, Model.TINY)
 
     @Synchronized private fun fetch(c: Context, m: Model): Boolean {
         if (has(c, m)) return true

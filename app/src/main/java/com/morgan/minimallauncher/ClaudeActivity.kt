@@ -1,13 +1,11 @@
 package com.morgan.minimallauncher
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognizerIntent
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
@@ -19,7 +17,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.morgan.minimallauncher.GlassUi.dp
 import java.util.concurrent.Executors
@@ -41,11 +38,6 @@ class ClaudeActivity : AppCompatActivity() {
 
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-
-    private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!spoken.isNullOrBlank()) ask(spoken)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,17 +161,7 @@ class ClaudeActivity : AppCompatActivity() {
         }
     }
 
-    private fun listen() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask Claude")
-        try {
-            voice.launch(intent)
-        } catch (e: ActivityNotFoundException) {
-            GlassUi.toast(this, "Voice input isn’t available. Type instead.")
-            input.requestFocus()
-        }
-    }
+    private fun listen() = VoiceActivity.listen(this, "Ask Claude anything") { said -> if (!said.isNullOrBlank() && !isDestroyed) ask(said) }
 
     private fun newConversation() {
         if (busy) return

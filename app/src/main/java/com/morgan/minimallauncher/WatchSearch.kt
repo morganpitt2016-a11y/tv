@@ -10,7 +10,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognizerIntent
 import android.animation.ValueAnimator
 import android.text.TextUtils
 import android.text.format.DateFormat
@@ -42,29 +41,33 @@ internal fun WatchActivity.recentSearches() = Prefs.string(this, recentKey())?.s
 
 internal fun WatchActivity.rememberSearch(q: String) = Prefs.setString(this, recentKey(), (listOf(q) + recentSearches().filterNot { it.equals(q, true) }).take(8).joinToString("\n"))
 
+/** Where the first row starts under the keys. */
+internal const val SEARCH_ROWS = 190f
+
 internal fun WatchActivity.showSearchBar(focus: Boolean) {
     val c = this
     if (searchBar == null) LinearLayout(c).apply {
-        gravity = Gravity.CENTER_VERTICAL; alpha = 0f          // layoutPage fades it in on the Search page
+        orientation = LinearLayout.VERTICAL; alpha = 0f; clipChildren = false; clipToPadding = false          // layoutPage fades it in on the Search page
+        // What you've typed, big. OK on it opens the TV's own keyboard (for typing on a phone).
         val field = android.widget.EditText(c).apply {
-            hint = "Films, shows, people, channels…"
-            setTextColor(0xFFFFFFFF.toInt()); setHintTextColor(0x80FFFFFF.toInt()); textSize = 20f
-            typeface = GlassUi.font(c, R.font.inter_semibold)
+            hint = "Films, Shows, People and Channels"
+            setTextColor(0xFFFFFFFF.toInt()); setHintTextColor(0x66FFFFFF); setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 27f)
+            typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.02f; includeFontPadding = false
             setSingleLine(true)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-            setPadding(dp(c, 20f), dp(c, 12f), dp(c, 20f), dp(c, 12f))
+            setPadding(dp(c, 14f), 0, dp(c, 14f), 0)
             background = android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = dp(c, 26f).toFloat(); setColor(0x38FFFFFF); setStroke(dp(c, 1f), 0x80FFFFFF.toInt()) })
-                addState(intArrayOf(), GradientDrawable().apply { cornerRadius = dp(c, 26f).toFloat(); setColor(0x1FFFFFFF) })
+                addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = dp(c, 14f).toFloat(); setColor(0x24FFFFFF) })
+                addState(intArrayOf(), GradientDrawable().apply { setColor(0) })
             }
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
                 override fun afterTextChanged(e: android.text.Editable?) {
+                    if (settingSearch) return
                     handler.removeCallbacks(typedSearch)
-                    if (!hasFocus()) return
-                    if (e.isNullOrBlank()) { lastSearch = null; freshRows(); ++buildToken; showRecentSearches() }
-                    else handler.postDelayed(typedSearch, 650)          // results as you type
+                    if (e.isNullOrBlank()) { if (lastSearch != null) { lastSearch = null; searchHome() } }
+                    else handler.postDelayed(typedSearch, 420)          // results as you type
                 }
             })
             setOnEditorActionListener { v, _, _ ->
@@ -75,56 +78,106 @@ internal fun WatchActivity.showSearchBar(focus: Boolean) {
             }
         }
         searchField = field
-        addView(field, LinearLayout.LayoutParams(dp(c, 440f), -2))
-        addView(pillButton("Speak") {
-            try {
-                voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search films, shows and TV"))
-            } catch (e: ActivityNotFoundException) { GlassUi.toast(this@showSearchBar, "Voice search isn’t available") }
-        }.also { b ->
-            val mic = ContextCompat.getDrawable(c, R.drawable.ic_lucide_mic)?.mutate()?.apply { setBounds(0, 0, dp(c, 16f), dp(c, 16f)); setTintList(GlassUi.primaryText()) }
-            (b as? TextView)?.apply { setCompoundDrawables(mic, null, null, null); compoundDrawablePadding = dp(c, 8f) }
-        }, LinearLayout.LayoutParams(-2, dp(c, 44f)).apply { marginStart = dp(c, 12f) })
-        root.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(c, SIDE), dp(c, 84f), 0, 0) })
+        addView(field, LinearLayout.LayoutParams(-1, dp(c, 42f)).apply { marginStart = -dp(c, 14f) })
+        val keys = SearchKeys(c,
+            type = { ch -> field.text.append(if (field.text.isEmpty() || field.text.endsWith(" ")) ch.uppercase() else ch); field.setSelection(field.text.length) },
+            delete = { if (field.text.isNotEmpty()) field.text.delete(field.text.length - 1, field.text.length) },
+            clear = { field.text.clear() },
+            speak = { VoiceActivity.listen(c, "Say a film, show, person or channel") { said -> if (!said.isNullOrBlank() && !isDestroyed) searchSaid(said) } })
+        searchKeys = keys
+        addView(keys, LinearLayout.LayoutParams(-1, dp(c, 46f)).apply { topMargin = dp(c, 9f) })
+        root.addView(this, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(c, SIDE), dp(c, 76f), dp(c, SIDE), 0) })
         searchBar = this
-        // Down from the search box or Speak: the first result (Android picked whichever sat nearest - the second
-        // poster, or back into the box).
-        val toResults = android.view.View.OnKeyListener { _, code, e ->
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN && e.action == KeyEvent.ACTION_DOWN) firstItem()?.requestFocus() == true else false
-        }
-        for (i in 0 until childCount) getChildAt(i).setOnKeyListener(toResults)
     }
     if (focus && heroCollapsed) setHeroCollapsed(false)
     layoutPage(220)
-    if (focus) searchField?.let { f ->
-        f.requestFocus()
-        f.post { (getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(f, 0) }
+    if (focus) searchKeys?.focusKeys()
+}
+
+/** Out loud: the title as it's written ("Twelve Strong" is 12 Strong), and straight onto what it found. */
+private fun WatchActivity.searchSaid(said: String) {
+    val q = SpokenWords.tidy(said)
+    val figures = SpokenWords.figures(q)
+    if (figures == null || !Xtream.isSetUp(this)) { search(q); return }
+    val app = applicationContext
+    Bg.run {
+        fun finds(s: String) = try { Xtream.searchLibrary(app, s, 1).let { it.first.isNotEmpty() || it.second.isNotEmpty() } } catch (e: Exception) { false }
+        val best = if (!finds(q) && finds(figures)) figures else q
+        runOnUiThread { if (!isDestroyed) search(best) }
     }
+}
+
+/** The remote's arrows on what you've typed and the keys. True = dealt with. */
+internal fun WatchActivity.searchKey(e: KeyEvent, f: View, intoRows: () -> Unit): Boolean {
+    val field = searchField ?: return false
+    val keys = searchKeys ?: return false
+    val onField = f === field
+    when (e.keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> {
+            if (onField && field.selectionStart > 0) return false            // moves the cursor
+            if ((onField || !keys.move(-1)) && e.repeatCount == 0) openSidebar()
+        }
+        KeyEvent.KEYCODE_DPAD_RIGHT -> if (onField) return field.selectionEnd >= field.text.length else keys.move(1)
+        KeyEvent.KEYCODE_DPAD_UP -> if (onField) pill.requestFocus() else field.requestFocus()
+        KeyEvent.KEYCODE_DPAD_DOWN -> if (onField) keys.focusKeys() else intoRows()
+        else -> return !onField && keys.typed(e)
+    }
+    return true
 }
 
 internal fun WatchActivity.showRecentSearches() {
     val recent = recentSearches()
     if (recent.isEmpty()) return
     val c = this
-    val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; tag = "recent" }
-    box.addView(GlassUi.text(c, "Recent Searches", 15f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, SIDE); topMargin = dp(c, 10f) })
-    val pills = LinearLayout(c).apply { setPadding(dp(c, SIDE), dp(c, 10f), dp(c, SIDE), 0); clipChildren = false; clipToPadding = false }
-    for (q in recent) pills.addView(pillButton(q) { searchField?.setText(q); search(q) }, LinearLayout.LayoutParams(-2, dp(c, 38f)).apply { marginEnd = dp(c, 10f) })
+    val box = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; tag = "recent"; clipChildren = false; clipToPadding = false }
+    box.addView(GlassUi.text(c, "Recent Searches", 15f, R.font.inter_semibold, 0xB8FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, SIDE); topMargin = dp(c, 10f) })
+    val pills = LinearLayout(c).apply { setPadding(dp(c, SIDE), dp(c, 10f), dp(c, SIDE), dp(c, 6f)); clipChildren = false; clipToPadding = false }
+    for (q in recent) pills.addView(pillButton(q) { search(q) }, LinearLayout.LayoutParams(-2, dp(c, 34f)).apply { marginEnd = dp(c, 10f) })
     box.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(pills) })
     rows.addView(box)
 }
 
+/** Nothing typed yet: what you looked for lately, every kind of film and show, and what's popular. */
+internal fun WatchActivity.searchHome() {
+    freshRows()
+    val token = newBuild()
+    showRecentSearches()
+    if (Kids.isOn(this)) { for ((key, name, load) in categoryLoads("MOVIE").take(3)) titleRow(token, key, name, quietFail = true, load = load); return }
+    val browse = row("browse", "Browse", height = TILE_ROW - 24f)
+    browse.list.adapter = CardAdapter(allGenres, { p -> filmTile(p) }) { h, (code, name) -> bindKind(h as TileHolder, code, name) }
+    rows.addView(browse.view)
+    titleRow(token, "trend", "Trending", quietFail = true) { done -> WatchCatalog.titles(this, sort = "TRENDING", packages = shorts(), first = 30, done = done) }
+}
+
+/** The picture for each kind, so no two share one. */
+private val kindArt = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/** "Comedy" over a still from a popular comedy; OK opens everything of that kind. */
+private fun WatchActivity.bindKind(h: TileHolder, code: String, name: String) {
+    h.label.text = ""; h.about.text = ""
+    h.root.contentDescription = name
+    h.tile.want = "find|$code"; h.tile.show(null, false)
+    fun dress() { if (h.root.contentDescription == name) TileArt.kind(h.tile, name, kindArt[code]) }
+    if (kindArt.containsKey(code)) dress()
+    else WatchCatalog.titles(this, packages = shorts(), genres = listOf(code), first = 14) { l ->
+        l?.mapNotNull { it.backdrop }?.let { pics -> (pics.firstOrNull { it !in kindArt.values } ?: pics.firstOrNull())?.let { kindArt.putIfAbsent(code, it) } }
+        if (!isDestroyed) dress()
+    }
+    h.root.setOnClickListener { openCollection(name, catalogue(shorts(), genre = code)) }
+    h.root.setOnLongClickListener(null)
+    tileFocus(h) {}
+}
+
 // ---------- Search ----------
 
-/** OK on Search: type straight into the search bar (results appear as you type). */
+/** OK on Search: straight onto the letters (results appear as you type). */
 internal fun WatchActivity.askSearch() { showSearchTab(); if (detail == null) setHeroImage(null); showSearchBar(focus = true) }
 
 internal fun WatchActivity.search(query: String, focusResults: Boolean = true) {
     lastSearch = query
     if (focusResults) rememberSearch(query)
     showSearchBar(focus = false)
-    searchField?.let { f -> if (!f.hasFocus() && f.text.toString() != query) f.setText(query) }
+    searchField?.let { f -> if (f.text.toString().trim() != query) { settingSearch = true; f.setText(query); f.setSelection(query.length); settingSearch = false } }
     if (detail != null) closeDetail()
     tab = "search"
     freshRows()
@@ -147,6 +200,14 @@ internal fun WatchActivity.search(query: String, focusResults: Boolean = true) {
         r.list.adapter = CardAdapter(hits, { p -> filmTile(p, always = true) }) { h, (ch, prog) -> bindProgramme(h, ch, prog) }
         rows.addView(r.view)
     }
+    // Nothing anywhere: say so, rather than an empty page.
+    val host = rows
+    fun nothing() {
+        if (containerToken[host] != token || isDestroyed || host.childCount > 0) return
+        host.addView(GlassUi.text(this, "No results for “$query”", 17f, R.font.inter_semibold, 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(this@search, SIDE); topMargin = dp(this@search, 14f) })
+        if (focusResults) searchKeys?.focusKeys()
+    }
+    handler.postDelayed({ nothing() }, 3_000); handler.postDelayed({ nothing() }, 9_000)
     if (focusResults) {
         rows.post { if (popMenu == null) firstItem()?.requestFocus() }
         handler.postDelayed({ if (tab == "search" && popMenu == null && detail == null && rows.findFocus() == null) firstItem()?.requestFocus() }, 1500)

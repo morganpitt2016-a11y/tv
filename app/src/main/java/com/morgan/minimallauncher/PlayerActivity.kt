@@ -1481,13 +1481,6 @@ class PlayerActivity : Activity() {
             ep?.title, ep?.plot, player?.currentPosition ?: 0L, transcript.toList()) { talk = null }.also { it.start() }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == CharacterTalk.LISTEN)
-            talk?.heard(if (resultCode == RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
-    }
-
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (VoiceActivity.isVoiceKey(event)) { if (event.action == KeyEvent.ACTION_UP) VoiceActivity.open(this); return true }
         lastKeyAt = android.os.SystemClock.uptimeMillis()

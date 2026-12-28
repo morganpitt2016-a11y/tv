@@ -19,7 +19,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * A competition's own page, styled like the tournament's graphics: the table (one per group,
+ * A competition's own page: dark glass for football, the big rugby tournaments and F1 styled like their own graphics. The table (one per group,
  * "NORTHERN HEMISPHERE"-style headings, rounded bars, points in a neon pill) and the fixtures
  * and results round by round ("ROUND 5 FIXTURES", crest V crest, date, time and venue).
  */
@@ -28,25 +28,24 @@ class SportTableActivity : Activity() {
         const val EXTRA_PATH = "path"; const val EXTRA_NAME = "name"
         /** Each competition's own colours - the neon green is the Nations Championship's alone. */
         class Theme(val accent: Int, val bar: Int, val bg: IntArray, val onAccent: Int, val swoosh: Boolean,
-                    val card: Boolean = false, val swooshColours: IntArray? = null)
+                    val card: Boolean = false, val swooshColours: IntArray? = null, val glass: Boolean = false)
         val NATIONS = Theme(0xFFE3F43A.toInt(), 0xFF1C302B.toInt(), intArrayOf(0xFF13241F.toInt(), 0xFF0A1311.toInt(), 0xFF030504.toInt()), 0xFF0A1311.toInt(), true)
         /** Six Nations: charcoal, red arrows, white table card with an orange points column. */
         val SIX = Theme(0xFFE07B24.toInt(), 0xFF2E3336.toInt(), intArrayOf(0xFF2A2E31.toInt(), 0xFF222628.toInt(), 0xFF1A1D1F.toInt()), 0xFFFFFFFF.toInt(), true,
             card = true, swooshColours = intArrayOf(0xFFF0442C.toInt(), 0xFFB81E1E.toInt()))
-        val PREMIER = Theme(0xFF00FF85.toInt(), 0xFF2E0A38.toInt(), intArrayOf(0xFF3D0042.toInt(), 0xFF22002A.toInt(), 0xFF0C0010.toInt()), 0xFF37003C.toInt(), false)
+        /** Everything else, football included: dark glass and white, like Apple's own Sports app. The only colour is the crests. */
+        val GLASS = Theme(0xFFFFFFFF.toInt(), 0x14FFFFFF, intArrayOf(0xFF1F2026.toInt(), 0xFF101114.toInt(), 0xFF050506.toInt()), 0xFF111114.toInt(), false, glass = true)
         val F1_THEME = Theme(0xFFE10600.toInt(), 0xFF16161D.toInt(), intArrayOf(0xFF17171F.toInt(), 0xFF0C0C11.toInt(), 0xFF000000.toInt()), 0xFFFFFFFF.toInt(), false)
-        val PLAIN = Theme(0xFF4DA3FF.toInt(), 0xFF1A2333.toInt(), intArrayOf(0xFF111A28.toInt(), 0xFF0A0F18.toInt(), 0xFF04060A.toInt()), 0xFF04060A.toInt(), false)
         fun themeFor(path: String) = when {
             path == "rugby/17567" -> NATIONS
             path == "rugby/180659" -> SIX
-            path == "soccer/eng.1" -> PREMIER
             path.startsWith("racing/f1") -> F1_THEME
-            else -> PLAIN
+            else -> GLASS
         }
         fun open(c: Context, path: String, name: String) = c.startActivity(Intent(c, SportTableActivity::class.java).putExtra(EXTRA_PATH, path).putExtra(EXTRA_NAME, name))
     }
 
-    private var theme = PLAIN
+    private var theme = GLASS
     private val ACCENT get() = theme.accent
     private val BAR get() = theme.bar
     private val BAR_EDGE get() = (0x33 shl 24) or (theme.accent and 0xFFFFFF)
@@ -90,11 +89,12 @@ class SportTableActivity : Activity() {
         }
 
         val top = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(TextView(c).apply {
+        if (theme.glass) top.addView(GlassUi.text(c, compName, 26f, R.font.inter_semibold).apply { letterSpacing = -0.02f }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(c, 26f) })
+        if (!theme.glass) top.addView(TextView(c).apply {
             text = if (f1) "F1" else "◯"; setTextColor(if (f1) 0xFFFFFFFF.toInt() else ACCENT); textSize = if (f1) 24f else 26f
             typeface = Typeface.create(Typeface.DEFAULT_BOLD, if (f1) Typeface.BOLD_ITALIC else Typeface.BOLD)
         })
-        top.addView(TextView(c).apply {
+        if (!theme.glass) top.addView(TextView(c).apply {
             text = compName.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 13f; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = 0.06f
         }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 10f); marginEnd = dp(c, 28f) })
         val tabList = if (f1) listOf("drivers" to "Drivers", "teams" to "Teams", "races" to "Races", "live" to "Live")
@@ -148,7 +148,7 @@ class SportTableActivity : Activity() {
         val selected = tabs.entries.firstOrNull { it.value === t }?.key == tab
         t.background = GradientDrawable().apply {
             cornerRadius = dp(this@SportTableActivity, 17f).toFloat()
-            setColor(if (focused) ACCENT else if (selected) BAR_EDGE else 0x14FFFFFF)
+            setColor(if (focused) ACCENT else if (selected) BAR_EDGE else if (theme.glass) 0 else 0x14FFFFFF)
         }
         t.setTextColor(if (focused) theme.onAccent else if (selected) (if (f1) 0xFFFFFFFF.toInt() else ACCENT) else 0xCCFFFFFF.toInt())
     }
@@ -378,6 +378,7 @@ class SportTableActivity : Activity() {
 
     private fun table(g: SportTables.Group): View {
         if (theme.card) return cardTable(g)
+        if (theme.glass) return glassTable(g)
         val c = this
         // One table has the whole screen: full names and room to breathe, and its name is already at the top.
         val alone = groups?.size == 1
@@ -468,6 +469,56 @@ class SportTableActivity : Activity() {
         return col
     }
 
+    private val white = android.content.res.ColorStateList.valueOf(0xFFFFFFFF.toInt())
+    private val soft = android.content.res.ColorStateList.valueOf(0x99FFFFFF.toInt())
+    /** Lighter glass when you're on it, not solid white: Liverpool's and Tottenham's crests are white themselves. */
+    private fun glassRow(radius: Float, idle: Int = 0) = android.graphics.drawable.StateListDrawable().apply {
+        val r = dp(this@SportTableActivity, radius).toFloat()
+        addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply { cornerRadius = r; setColor(0x3DFFFFFF); setStroke(dp(this@SportTableActivity, 1f), 0x8CFFFFFF.toInt()) })
+        addState(intArrayOf(), GradientDrawable().apply { cornerRadius = r; setColor(idle) })
+    }
+
+    /** One sheet of dark glass with a hairline between teams; the row you're on lights up. */
+    private fun glassTable(g: SportTables.Group): View {
+        val c = this
+        val alone = groups?.size == 1
+        val football = path.startsWith("soccer/")
+        val w = dp(c, if (alone) 58f else 34f); val last = dp(c, if (alone) 70f else 46f)
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
+        if (!alone) col.addView(GlassUi.text(c, g.name.ifBlank { "Table" }, 17f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 4f); bottomMargin = dp(c, 9f) })
+        val sheet = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
+            background = GradientDrawable().apply { cornerRadius = dp(c, 22f).toFloat(); setColor(BAR); setStroke(dp(c, 1f), 0x14FFFFFF) }
+            setPadding(dp(c, 8f), dp(c, 8f), dp(c, 8f), dp(c, 8f))
+        }
+        fun num(t: String, colours: android.content.res.ColorStateList, bold: Boolean = false, size: Float = 14.5f) =
+            GlassUi.rowText(c, t, size, if (bold) R.font.inter_semibold else R.font.inter_medium, colours).apply { gravity = Gravity.CENTER; maxLines = 1; fontFeatureSettings = "tnum" }
+        val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 14f), 0, 0, 0) }
+        head.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
+        for (h in if (football) listOf("P", "W", "D", "L", "GD") else listOf("P", "W", "D", "L", "PD", "BP")) head.addView(num(h, soft, size = 11.5f), LinearLayout.LayoutParams(w, -2))
+        head.addView(num("Pts", soft, size = 11.5f), LinearLayout.LayoutParams(last, -2))
+        sheet.addView(head, LinearLayout.LayoutParams(-1, dp(c, 26f)))
+        g.rows.forEachIndexed { i, r ->
+            if (i > 0) sheet.addView(View(c).apply { setBackgroundColor(0x12FFFFFF) }, LinearLayout.LayoutParams(-1, 1).apply { marginStart = dp(c, 44f); marginEnd = dp(c, 14f) })
+            val row = LinearLayout(c).apply {
+                gravity = Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true; setPadding(dp(c, 14f), 0, 0, 0)
+                background = glassRow(13f)
+                contentDescription = "${r.rank}, ${r.name}, ${r.pts} points"
+                setOnClickListener { TeamActivity.open(c, path, r.name, r.abbr, r.logo, r.id) }
+            }
+            GlassUi.focusLift(row, if (alone) 1.015f else 1.03f)
+            row.addView(num(r.rank.toString(), soft).apply { gravity = Gravity.START }, LinearLayout.LayoutParams(dp(c, 30f), -2))
+            row.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; r.logo?.let { ImageLoader.crest(this, it) } }, LinearLayout.LayoutParams(dp(c, 25f), dp(c, 25f)))
+            row.addView(GlassUi.rowText(c, if (alone) r.name.ifBlank { r.abbr } else r.name.takeIf { it.length <= 16 } ?: r.abbr.ifBlank { r.name }, 15.5f, R.font.inter_semibold, white).apply {
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 13f) })
+            for (v in listOfNotNull(r.p, r.w, r.d, r.l, r.pd, r.bp.takeIf { !football })) row.addView(num(v, soft), LinearLayout.LayoutParams(w, -2))
+            row.addView(num(r.pts, white, bold = true, size = 16f), LinearLayout.LayoutParams(last, -2))
+            sheet.addView(row, LinearLayout.LayoutParams(-1, dp(c, 41f)))
+        }
+        col.addView(sheet, LinearLayout.LayoutParams(-1, -2))
+        return col
+    }
+
     private fun cell(t: String, size: Float, colour: Int, bold: Boolean = false) = TextView(this).apply {
         text = t; gravity = Gravity.CENTER; textSize = size; setTextColor(colour); maxLines = 1
         typeface = if (bold) Typeface.create(GlassUi.font(context, R.font.inter_semibold), Typeface.BOLD) else GlassUi.font(context, R.font.inter_medium)
@@ -487,7 +538,9 @@ class SportTableActivity : Activity() {
         val c = this
         val rounds = list.groupBy { it.round }.toList().let { if (results) it.reversed() else it }
         for ((round, ms) in rounds) {
-            content.addView(bigTitle(if (results) "Results" else "Fixtures", small = round.ifBlank { null }),
+            if (theme.glass) content.addView(GlassUi.text(c, round.ifBlank { if (results) "Results" else "Fixtures" }, 17f, R.font.inter_semibold),
+                LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 4f); topMargin = dp(c, 14f); bottomMargin = dp(c, 10f) })
+            else content.addView(bigTitle(if (results) "Results" else "Fixtures", small = round.ifBlank { null }),
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 18f); bottomMargin = dp(c, 12f) })
             for (pair in ms.sortedBy { it.start }.chunked(2)) {
                 val row = LinearLayout(c).apply { clipChildren = false }
@@ -498,7 +551,43 @@ class SportTableActivity : Activity() {
         }
     }
 
+    /** Both teams by name with their scores, then when and where. */
+    private fun glassCard(m: SportTables.Fixture): View {
+        val c = this
+        val card = LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL; isFocusable = true; isClickable = true
+            background = glassRow(18f, BAR)
+            setPadding(dp(c, 18f), 0, dp(c, 16f), 0)
+            contentDescription = "${m.home} v ${m.away}"
+            setOnClickListener { openMatch(m) }
+        }
+        GlassUi.focusLift(card, 1.03f)
+        val scores = (m.finished || m.live) && !Sport.spoilersHidden(this)
+        val h = m.homeScore.toIntOrNull() ?: 0; val a = m.awayScore.toIntOrNull() ?: 0
+        fun side(logo: String?, name: String, score: String, lost: Boolean) = LinearLayout(c).apply {
+            gravity = Gravity.CENTER_VERTICAL; isDuplicateParentStateEnabled = true
+            addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; logo?.let { ImageLoader.crest(this, it) } }, LinearLayout.LayoutParams(dp(c, 24f), dp(c, 24f)))
+            val ink = if (lost) soft else white
+            addView(GlassUi.rowText(c, name, 14.5f, R.font.inter_semibold, ink).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 11f) })
+            if (scores) addView(GlassUi.rowText(c, score, 17f, R.font.inter_semibold, ink).apply { fontFeatureSettings = "tnum" }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 8f) })
+        }
+        val teams = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
+        teams.addView(side(m.homeLogo, m.home, m.homeScore, scores && m.finished && h < a))
+        teams.addView(side(m.awayLogo, m.away, m.awayScore, scores && m.finished && a < h), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 9f) })
+        card.addView(teams, LinearLayout.LayoutParams(0, -2, 1f))
+        card.addView(View(c).apply { setBackgroundColor(0x1FFFFFFF) }, LinearLayout.LayoutParams(1, dp(c, 52f)).apply { marginStart = dp(c, 16f); marginEnd = dp(c, 16f) })
+        val d = Date(m.start)
+        val whenWhere = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
+        whenWhere.addView(GlassUi.rowText(c, if (m.live) "Live · ${m.detail}" else if (m.finished) "Full time" else timeFmt.format(d), 13.5f, R.font.inter_semibold, white).apply { maxLines = 1 })
+        whenWhere.addView(GlassUi.rowText(c, dayFmt.format(d), 11.5f, R.font.inter_medium, soft).apply { maxLines = 1 }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 2f) })
+        if (m.venue.isNotBlank()) whenWhere.addView(GlassUi.rowText(c, m.venue.substringBefore(","), 11.5f, R.font.inter_medium, soft).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 2f) })
+        card.addView(whenWhere, LinearLayout.LayoutParams(dp(c, 124f), -2))
+        return card
+    }
+
     private fun matchCard(m: SportTables.Fixture): View {
+        if (theme.glass) return glassCard(m)
         val c = this
         val card = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL

@@ -3,8 +3,6 @@ package com.morgan.minimallauncher
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.speech.RecognizerIntent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 
 /**
@@ -21,34 +19,52 @@ class VoiceActivity : AppCompatActivity() {
         fun isVoiceKey(e: android.view.KeyEvent) = e.keyCode == android.view.KeyEvent.KEYCODE_SEARCH ||
             e.keyCode == android.view.KeyEvent.KEYCODE_ASSIST || e.keyCode == android.view.KeyEvent.KEYCODE_VOICE_ASSIST
 
+        private const val EXTRA_HINT = "hint"
+        private var waiting: ((String?) -> Unit)? = null
+
+        /** Listens once and hands back the words, on the main thread (null: nothing heard, or you backed out). */
+        fun listen(c: Context, hint: String, words: (String?) -> Unit) {
+            waiting = words
+            try { c.startActivity(Intent(c, VoiceActivity::class.java).putExtra(EXTRA_HINT, hint).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            catch (e: Exception) { waiting = null; words(null) }
+        }
+
         fun open(c: Context) {
             try { c.startActivity(Intent(c, VoiceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
         }
     }
 
-    // Our own listening card (no Google): a glass card at the bottom with a live level bar and what it heard.
+    // Our own listening card (no Google): a glass bar along the bottom, the light that moves with your voice, and what it heard.
     private lateinit var heading: android.widget.TextView
     private lateinit var words: android.widget.TextView
-    private lateinit var level: android.view.View
+    private lateinit var orb: VoiceOrb
     private var ears: Ears? = null
+    /** Someone only wants the words (Search, Claude, a character): they get them, and nothing else happens. */
+    private var reply: ((String?) -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val c = this
+        val hint = intent.getStringExtra(EXTRA_HINT)
+        if (hint != null) { reply = waiting; waiting = null }
         val root = android.widget.FrameLayout(c)
         val card = android.widget.LinearLayout(c).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            background = GlassUi.panel(c, 28f, 0xE6)
-            setPadding(GlassUi.dp(c, 32f), GlassUi.dp(c, 22f), GlassUi.dp(c, 32f), GlassUi.dp(c, 24f))
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            background = GlassUi.panel(c, 41f, 0xE6)
+            setPadding(GlassUi.dp(c, 11f), 0, GlassUi.dp(c, 34f), 0)
         }
-        heading = GlassUi.text(c, "Listening…", 22f, R.font.inter_semibold)
-        words = GlassUi.text(c, "Try “Lights warm”, “Put BBC One on” or “Play 12 Strong”", 16f, R.font.inter_regular, 0xB3FFFFFF.toInt())
-        level = android.view.View(c).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = GlassUi.dp(c, 3f).toFloat(); setColor(0xFFFFFFFF.toInt()) }; scaleX = 0.05f; pivotX = 0f }
-        card.addView(heading)
-        card.addView(level, android.widget.LinearLayout.LayoutParams(-1, GlassUi.dp(c, 6f)).apply { topMargin = GlassUi.dp(c, 12f) })
-        card.addView(words, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = GlassUi.dp(c, 12f) })
-        root.addView(card, android.widget.FrameLayout.LayoutParams(GlassUi.dp(c, 620f), -2, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = GlassUi.dp(c, 48f) })
+        orb = VoiceOrb(c)
+        heading = GlassUi.text(c, "Listening…", 19f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        words = GlassUi.text(c, hint ?: "Try “Lights warm”, “Put BBC One on” or “Play 12 Strong”", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()).apply { maxLines = 1 }
+        card.addView(orb, android.widget.LinearLayout.LayoutParams(GlassUi.dp(c, 60f), GlassUi.dp(c, 60f)))
+        val text = android.widget.LinearLayout(c).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        text.addView(heading)
+        text.addView(words, android.widget.LinearLayout.LayoutParams(-2, -2).apply { topMargin = GlassUi.dp(c, 3f) })
+        card.addView(text, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = GlassUi.dp(c, 18f) })
+        root.addView(card, android.widget.FrameLayout.LayoutParams(GlassUi.dp(c, 480f), GlassUi.dp(c, 82f), android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = GlassUi.dp(c, 34f) })
         setContentView(root)
+        card.translationY = GlassUi.dp(c, 26f).toFloat(); card.alpha = 0f
+        card.animate().translationY(0f).alpha(1f).setDuration(200).setInterpolator(Motion.focusEase).start()
         if (androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 41)
         } else startListening()
@@ -62,28 +78,30 @@ class VoiceActivity : AppCompatActivity() {
 
     private fun startListening() {
         val app = applicationContext
-        if (!SubtitleModel.ready(app)) {
-            heading.text = "Getting voice ready - first time only"
-            Bg.run { val ok = SubtitleModel.ensure(app); runOnUiThread { if (isDestroyed) return@runOnUiThread; if (ok) startListening() else { GlassUi.toast(this, "Couldn't get voice ready - ${SubtitleModel.lastError}"); finish() } } }
-            return
-        }
-        // The AI wakes while you speak - but not over a film: the TV hasn't the memory for both.
-        if (PlayerActivity.onScreen?.get() == null) Bg.run { if (Brain.supported(app)) Brain.start(app) }
+        val forWords = reply != null
         ears = Ears(app,
-            onLevel = { v -> runOnUiThread { level.animate().scaleX(0.05f + 0.95f * v).setDuration(80).start() } },
+            onLevel = { v -> orb.level = v },
             onState = { st -> runOnUiThread {
                 when (st) {
-                    "hearing" -> heading.text = "Listening…"
-                    "thinking" -> { heading.text = "Got it…"; level.animate().scaleX(0.05f).start() }
-                    "no-mic" -> { GlassUi.toast(this, "The remote's microphone isn't available"); finish() }
+                    // The AI wakes while you speak - not for a search, and not over a film: the TV hasn't the memory for both.
+                    "hearing" -> if (!forWords && PlayerActivity.onScreen?.get() == null) Bg.run { if (Brain.supported(app)) Brain.start(app) }
+                    "thinking" -> {
+                        orb.thinking = true; heading.text = "Got it…"
+                        words.text = if (SubtitleModel.quickReady(app)) "" else "Getting voice ready, first time only"
+                        words.visibility = if (words.text.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+                    }
+                    "no-mic", "no-permission" -> GlassUi.toast(this, "The remote’s microphone isn’t available")
+                    "error" -> GlassUi.toast(this, "Voice can’t run on this TV")
                 }
             } },
             onHeard = { said -> runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 if (said.isNullOrBlank()) { finish(); return@runOnUiThread }
+                // How long it took, never what was said when it's only a search.
+                Diag.send(app, "voice", (if (forWords) "heard ${said.split(' ').size} words" else "heard: \"$said\"") + " · ${ears?.timing}")
+                val r = reply
+                if (r != null) { reply = null; finish(); r(said); return@runOnUiThread }
                 heading.text = "“${said.trim().trimEnd('.')}”"
-                words.text = "…"
-                Diag.send(app, "voice", "heard: \"$said\"")
                 act(said)
             } })
         ears?.start()
@@ -91,6 +109,7 @@ class VoiceActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         ears?.stop()
+        reply?.let { reply = null; it(null) }                   // closed, or nothing heard
         if (PlayerActivity.onScreen?.get() != null) Bg.run { Brain.stop() }      // back to the film: give the memory back
         super.onDestroy()
     }

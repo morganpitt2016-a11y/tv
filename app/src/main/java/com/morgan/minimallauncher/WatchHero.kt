@@ -54,10 +54,9 @@ internal fun WatchActivity.showSearchTab() {
     showSearchBar(focus = false)
     if (q != null) { search(q, focusResults = false); return }
     tab = "search"
-    freshRows()
-    ++buildToken
+    searchHome()
     showPlainHero("SEARCH", "Find anything", "")
-    showRecentSearches()
+    VoiceEngine.warm(this)                     // so Speak has nothing to wait for
 }
 
 /** Moving to another page: its own film straight away. */

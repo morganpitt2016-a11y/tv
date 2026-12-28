@@ -58,7 +58,7 @@ class LiveSubtitles(
             val model = when (m) {
                 SubtitleModel.Model.PARAKEET -> OfflineModelConfig(modelType = "nemo_transducer", transducer = OfflineTransducerModelConfig(
                     encoder = File(d, "encoder.int8.onnx").path, decoder = File(d, "decoder.int8.onnx").path, joiner = File(d, "joiner.int8.onnx").path))
-                SubtitleModel.Model.MOONSHINE -> OfflineModelConfig(moonshine = OfflineMoonshineModelConfig(
+                SubtitleModel.Model.MOONSHINE, SubtitleModel.Model.TINY -> OfflineModelConfig(moonshine = OfflineMoonshineModelConfig(
                     encoder = File(d, "encoder_model.ort").path, mergedDecoder = File(d, "decoder_model_merged.ort").path))
             }
             model.tokens = File(d, "tokens.txt").path

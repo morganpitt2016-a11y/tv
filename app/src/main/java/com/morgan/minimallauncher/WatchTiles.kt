@@ -114,6 +114,23 @@ internal object TileArt {
         if (logo !== raw) logo.recycle(); raw.recycle()
     }
 
+    /** A kind of film ("Comedy") written over a still from one. */
+    fun kind(v: TileView, name: String, url: String?) = fetch(v, "kind|$name|$url", { c ->
+        val d = c.resources.displayMetrics.density * GROW
+        val w = Math.round(W * d); val h = Math.round(H * d)
+        url?.let { open(c, it.replace("/s1440", "/s640"), w) ?: open(c, it, w) }?.let { b ->
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out); val r = ROUND * d
+            canvas.clipPath(Path().apply { addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, Path.Direction.CW) })
+            fill(canvas, b, w, h, 0.25f); b.recycle()
+            canvas.drawPaint(Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(0f, h * 0.2f, 0f, h.toFloat(), 0x1A000000, 0xCC000000.toInt(), Shader.TileMode.CLAMP) })
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; textSize = 15.5f * d; typeface = GlassUi.font(c, R.font.inter_semibold); letterSpacing = -0.015f; setShadowLayer(5f * d, 0f, d, 0x80000000.toInt()) }
+            canvas.drawText(name, 11f * d, h - 12f * d, p)
+            rim(canvas, w, h, r, d)
+            fast(out)
+        }
+    }) { c -> nameOnly(c, name, c.resources.displayMetrics.density * GROW) }
+
     /** Someone's photo, round, or their initials when there isn't one. [size]: how wide it's drawn. */
     fun face(v: TileView, p: WatchCatalog.Person, size: Float) = fetch(v, "face|${p.photo ?: p.name}",
         { c -> if (p.photo == null) initials(c, p.name, size) else photo(c, p.photo, size) }) { c -> initials(c, p.name, size) }

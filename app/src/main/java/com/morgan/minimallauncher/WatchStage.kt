@@ -343,7 +343,7 @@ internal fun WatchActivity.layoutPage(ms: Long = 380) {
     val x = if (menu) dp(this, ASIDE).toFloat() else 0f
     val low = heroCollapsed
     val h = root.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-    val rest = if (low) 0f else if (onStage) h - dp(this, 116f + ROWS_TOP).toFloat() else dp(this, (if (tab == "search") 160f else 274f) - ROWS_TOP).toFloat()
+    val rest = if (low) 0f else if (onStage) h - dp(this, 116f + ROWS_TOP).toFloat() else dp(this, (if (tab == "search") SEARCH_ROWS else 274f) - ROWS_TOP).toFloat()
     val searching = tab == "search" && searchBar != null
     put(nav, page && !low && !menu, 0f, 0f, ms)
     put(stage.view, page && !low && onStage && stage.on, x, if (low) -dp(this, 40f).toFloat() else 0f, ms)
@@ -385,7 +385,7 @@ internal fun WatchActivity.topFocus() {
     scroll.smoothScrollTo(0, 0)
     when {
         onStage && stage.on -> stage.play.requestFocus()
-        tab == "search" && searchField != null -> searchField?.requestFocus()
+        tab == "search" && searchKeys != null -> searchKeys?.focusKeys()
         else -> pill.requestFocus()
     }
 }
@@ -439,6 +439,7 @@ internal fun WatchActivity.stageKey(event: KeyEvent): Boolean {
     if (event.action != KeyEvent.ACTION_DOWN || rail != null || detail != null || popMenu != null) return false
     landing = false
     val f = currentFocus
+    if (f != null && searchBar?.let { f.isIn(it) } == true) return searchKey(event, f) { enterRows() }
     val onPill = f === pill || f == null
     val row = f?.let { rowOf(it) }
     when (event.keyCode) {
@@ -455,11 +456,10 @@ internal fun WatchActivity.stageKey(event: KeyEvent): Boolean {
             if (stage.has(f)) { pill.requestFocus(); return true }
             if (row is ViewGroup && row === firstContentRow() &&
                 (f?.parent is androidx.recyclerview.widget.RecyclerView || android.view.FocusFinder.getInstance().findNextFocus(row, f, View.FOCUS_UP) == null)) { topFocus(); return true }
-            if (row == null && f?.parent === searchBar) { pill.requestFocus(); return true }
         }
         KeyEvent.KEYCODE_DPAD_DOWN -> {
             if (onPill && onStage && stage.on) { stage.play.requestFocus(); return true }
-            if (onPill && tab == "search" && searchField != null) { searchField?.requestFocus(); return true }
+            if (onPill && tab == "search" && searchKeys != null) { searchKeys?.focusKeys(); return true }
             if (onPill || stage.has(f)) { enterRows(); return true }
         }
     }

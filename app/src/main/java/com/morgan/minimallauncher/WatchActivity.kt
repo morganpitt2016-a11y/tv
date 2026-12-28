@@ -9,7 +9,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognizerIntent
 import android.animation.ValueAnimator
 import android.text.TextUtils
 import android.text.format.DateFormat
@@ -134,10 +133,6 @@ class WatchActivity : AppCompatActivity() {
     internal val moreRowsFor = java.util.WeakHashMap<LinearLayout, () -> Unit>()
     internal fun freshRows() = swapRows(makeRows())
 
-    internal val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { search(it) }
-    }
-
     // ---------- Setup ----------
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -237,7 +232,7 @@ class WatchActivity : AppCompatActivity() {
                 return@addOnGlobalFocusChangeListener
             }
             if (detail != null) { detailFocusMoved(new); return@addOnGlobalFocusChangeListener }
-            if (new === pill || stage.has(new) || new.parent === searchBar) setHeroCollapsed(false)
+            if (new === pill || stage.has(new) || searchBar?.let { new.isIn(it) } == true) setHeroCollapsed(false)
             val row = rowOf(new) ?: return@addOnGlobalFocusChangeListener
             if (rows.indexOfChild(row) >= rows.childCount - 3) moreRowsFor[rows]?.invoke()
             setHeroCollapsed(onStage && stage.on || firstContentRow() !== row)
@@ -473,7 +468,10 @@ class WatchActivity : AppCompatActivity() {
 
     internal var searchBar: LinearLayout? = null
     internal var searchField: android.widget.EditText? = null
-    internal val typedSearch = Runnable { searchField?.text?.toString()?.trim()?.takeIf { it.length >= 2 }?.let { search(it, focusResults = false) } }
+    internal var searchKeys: SearchKeys? = null
+    /** The words are being put in by us (a recent search, or said out loud), not typed. */
+    internal var settingSearch = false
+    internal val typedSearch = Runnable { searchField?.text?.toString()?.trim()?.takeIf { it.length >= 2 && it != lastSearch }?.let { search(it, focusResults = false) } }
 
     internal fun showTab(id: String, focusContent: Boolean) {
         // Onto the menu button first: the old page's cards are about to go, and the highlight mustn't fall just anywhere.
@@ -507,7 +505,7 @@ class WatchActivity : AppCompatActivity() {
             "list" -> buildList()
             "sport" -> buildSport(token)
             "tonight" -> buildTonight(token)
-            "search" -> lastSearch?.let { search(it) }
+            "search" -> { showSearchBar(focus = false); lastSearch?.let { search(it) } ?: run { searchHome(); if (focusContent) { landing = false; searchKeys?.focusKeys() } } }
         }
         refreshResumeRow()
         if (focusContent) land()

@@ -10,7 +10,6 @@ import android.media.FaceDetector
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -53,7 +52,6 @@ class CharacterTalk(
     private val onClose: () -> Unit,
 ) {
     companion object {
-        const val LISTEN = 7301
         private val main = Handler(Looper.getMainLooper())
     }
 
@@ -227,14 +225,10 @@ class CharacterTalk(
         talkingTo = p
         speaker.text = p.name.uppercase()
         caption.text = "…"
-        try {
-            a.startActivityForResult(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say something to ${p.name}"), LISTEN)
-        } catch (e: Exception) { caption.text = "Voice input isn't available on this TV." }
+        VoiceActivity.listen(a, "Say something to ${p.name}") { said -> if (open) heard(said) }
     }
 
-    /** What you said (from the player's onActivityResult). */
+    /** What you said (from our own listening). */
     fun heard(said: String?) {
         val p = talkingTo ?: return
         if (said.isNullOrBlank()) { caption.text = "Didn't catch that - choose ${p.name} to try again."; return }
