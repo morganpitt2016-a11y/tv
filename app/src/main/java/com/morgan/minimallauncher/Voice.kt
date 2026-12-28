@@ -174,7 +174,8 @@ class VoiceActivity : AppCompatActivity() {
             startActivity(Intent(this, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { tab?.let { putExtra(WatchActivity.EXTRA_TAB, it) } }); finish()
         }
         // The lights: instant, no AI needed.
-        lights(s)?.let { said -> GlassUi.toast(this, said); finish(); return }
+        // ("Play Lights Out" is a film, not the light switch.)
+        if (!playing) lights(s)?.let { said -> GlassUi.toast(this, said); finish(); return }
         when {
             s in listOf("home", "go home") -> { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish(); return }
             !playing && s.contains("guide") -> { open(LiveGuideActivity::class.java); return }
@@ -202,7 +203,7 @@ class VoiceActivity : AppCompatActivity() {
                 val found = if (s.length > 60 || !Xtream.isSetUp(app)) emptyList() else try { Xtream.heard(app, s, run = true) } catch (e: Exception) { emptyList() }
                 val clear = Xtream.certain(found)
                 if (clear) Diag.send(app, "voice", "\"$s\" → plays ${found.first().name} ${(found.first().sure * 100).toInt()}")
-                runOnUiThread { if (!isDestroyed) when { clear -> put(found.first()); Brain.supported(app) -> { heading.text = "“${raw.trim().trimEnd('.')}”"; understand(raw) }; else -> find(raw, what) } }
+                runOnUiThread { if (!isFinishing && !isDestroyed) when { clear -> put(found.first()); Brain.supported(app) -> { heading.text = "“${raw.trim().trimEnd('.')}”"; understand(raw) }; else -> find(raw, what) } }
             }
             return
         }
@@ -221,13 +222,15 @@ class VoiceActivity : AppCompatActivity() {
             val t0 = android.os.SystemClock.uptimeMillis()
             val found = try { Xtream.heard(app, what, run = cw == null && pw == null) } catch (e: Exception) { emptyList() }
             val exact = (found.firstOrNull()?.sure ?: 0f) > 1f
-            // "Put BBC One on" is a channel first; "Play Friends" is the series, even if a channel has that name too.
-            val channel = if (cw != null || (!exact && (pw != null || what.split(' ').size <= 3))) findChannel(app, what, bySound = cw != null) else null
             val clear = Xtream.certain(found)
+            // "Put BBC One on" is a channel first; "Play Friends" is the series, even if a channel has that name too.
+            val channel = (if (cw != null || (!exact && (pw != null || what.split(' ').size <= 3))) findChannel(app, what, bySound = cw != null) else null)
+                // A film or series that's clearly the one beats a channel that only has those words in its name.
+                ?.takeIf { cw != null || !clear || TextMatch.normalise(it.name) == TextMatch.normalise(what) }
             Diag.send(app, "voice", "\"$what\" → " + (if (channel != null) "channel ${channel.name}" else (if (clear) "plays " else "asks ") +
                 found.joinToString(" / ") { "${it.name} ${(it.sure * 100).toInt()}" }) + " in ${android.os.SystemClock.uptimeMillis() - t0} ms")
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) return@runOnUiThread          // Back was pressed: nothing starts
                 when {
                     channel != null -> {
                         heading.text = channel.name

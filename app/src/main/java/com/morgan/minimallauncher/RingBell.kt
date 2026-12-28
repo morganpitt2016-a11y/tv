@@ -52,7 +52,22 @@ object RingBell {
         thread = Thread({ loop(app) }, "ring-bell").apply { isDaemon = true; priority = Thread.MIN_PRIORITY; start() }
     }
 
-    @Synchronized fun stop() { val t = thread; thread = null; try { socket?.close() } catch (_: Exception) {}; t?.interrupt(); state = "stopped"; main.post { hide() } }
+    @Synchronized fun stop() { drop(); state = "stopped"; main.post { hide() } }
+
+    /** Lets go of the line. Closed off to the side: closing says goodbye over the network, which Android refuses on the main thread. */
+    private fun drop() {
+        val t = thread; val s = socket; thread = null; socket = null
+        t?.interrupt()
+        if (s != null) Thread { try { s.close() } catch (_: Exception) {} }.apply { isDaemon = true; start() }
+    }
+
+    /** The TV has just come on. The line may have died while it slept, which could take five minutes to notice: start a fresh one. */
+    @Synchronized fun woke(c: Context) {
+        if (thread == null || (state == ON && android.os.SystemClock.elapsedRealtime() - heardAt < BEAT_MS + 30_000L)) return
+        drop(); start(c)
+    }
+    /** When anything last came down the line (counting time asleep). */
+    @Volatile private var heardAt = 0L
 
     private fun loop(app: Context) {
         val me = Thread.currentThread(); var fails = 0
@@ -140,7 +155,7 @@ object RingBell {
         Ring.sendAlertsTo(app, reg.getString("address"))
         state = "connecting"
         val s = SSLSocketFactory.getDefault().createSocket() as SSLSocket
-        socket = s
+        synchronized(this) { if (thread !== Thread.currentThread()) return; socket = s }
         s.use {
             s.connect(java.net.InetSocketAddress("mtalk.google.com", 5228), 15_000)
             // A socket made this way doesn't check who answered unless it's told to.
@@ -171,7 +186,8 @@ object RingBell {
                 while (true) { val x = inp.readByte().toInt(); size = size or ((x and 0x7F) shl shift); if (x and 0x80 == 0) break; shift += 7; if (shift > 28) throw java.io.IOException("odd size") }
                 if (size < 0 || size > 1_000_000) throw java.io.IOException("odd size")
                 val body = ByteArray(size); inp.readFully(body)
-                quiet = 0; got++
+                if (thread !== Thread.currentThread()) throw java.io.IOException("stopped")
+                quiet = 0; got++; heardAt = android.os.SystemClock.elapsedRealtime()
                 when (tag) {
                     3 -> {
                         if (PushCodec.read(body).any { it.number == 3 }) { Ring.keep(app, "line", null); throw java.io.IOException("line refused") }      // register afresh next time
@@ -221,7 +237,7 @@ object RingBell {
     /** "Someone's at the door", over whatever is on. Main thread. */
     fun show(app: Context, camera: Long, name: String, test: Boolean = false) {
         val s = HomeRedirectService.instance ?: return
-        if (Prefs.bool(app, "dnd", false) || !s.getSystemService(android.os.PowerManager::class.java).isInteractive) return
+        if ((!test && Prefs.bool(app, "dnd", false)) || !s.getSystemService(android.os.PowerManager::class.java).isInteractive) return
         hide(now = true)
         val wm = s.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val box = LinearLayout(s).apply { gravity = Gravity.CENTER_VERTICAL; background = GlassUi.panel(s, 24f, 0xE6); setPadding(dp(s, 10f), dp(s, 10f), dp(s, 20f), dp(s, 10f)) }

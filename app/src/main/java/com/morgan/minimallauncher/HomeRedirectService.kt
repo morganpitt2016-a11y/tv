@@ -35,6 +35,7 @@ class HomeRedirectService : AccessibilityService() {
     /** "Screen on" is only announced to running apps, so listen from here. */
     private val wakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_SCREEN_ON) RingBell.woke(context)
             if (intent.action == Intent.ACTION_SCREEN_ON && AutoLaunch.onWake(context)) {
                 RedirectDiag.event(context, "wake")
                 lastLaunch = 0L // always act on a wake-up, even right after another switch

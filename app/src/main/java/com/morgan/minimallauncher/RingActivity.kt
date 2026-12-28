@@ -146,6 +146,7 @@ class RingActivity : AppCompatActivity() {
     private fun watch(cam: Ring.Camera) {
         hangUp()
         val mine = ++go
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         camera = cam; name.text = cam.name; playing = false; startedAt = android.os.SystemClock.uptimeMillis()
         bar.animate().cancel(); shade.animate().cancel(); bar.alpha = 1f; shade.alpha = 1f
         say("Connecting…"); showStill(cam.id)
@@ -172,7 +173,7 @@ class RingActivity : AppCompatActivity() {
 
         @JavascriptInterface fun offer(sdp: String) = Bg.run {
             val ticket = try { Ring.ticket(applicationContext) } catch (e: Exception) {
-                ui { if (e is Ring.SignedOut) { hangUp(); askEmail(problem = "Ring has signed this TV out. Sign in again to carry on.") } else stopped("Ring didn’t answer. Press OK to try again.", "ticket: ${e.message}") }
+                ui { if (e is Ring.SignedOut) { hangUp(); go++; askEmail(problem = "Ring has signed this TV out. Sign in again to carry on.") } else stopped("Ring didn’t answer. Press OK to try again.", "ticket: ${e.message}") }
                 return@run
             }
             ui {
@@ -197,14 +198,17 @@ class RingActivity : AppCompatActivity() {
         web?.evaluateJavascript("sound(${Ring.soundOn(this)})", null)
         web?.animate()?.alpha(1f)?.setDuration(260)?.start()
         say("Live  ·  Press OK for options")
+        val mine = go
+        main.postDelayed({ if (mine == go && playing) stopped("Live view stopped to save the doorbell’s battery. Press OK to carry on.", "stopped after 10 min") }, 10 * 60_000L)
         main.postDelayed({ if (playing) { bar.animate().alpha(0f).setDuration(500).start(); shade.animate().alpha(0f).setDuration(500).start() } }, 5_000)
     }
 
-    private fun say(s: String) { status.text = s; bar.alpha = 1f; shade.alpha = 1f }
+    private fun say(s: String) { bar.animate().cancel(); shade.animate().cancel(); status.text = s; bar.alpha = 1f; shade.alpha = 1f }
 
     private fun stopped(s: String, log: String? = null) {
         if (log != null) Diag.send(this, "ring", "live: $log")
         hangUp(); go++; playing = false
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)       // nothing to watch: the TV may rest
         say(s)
         camera?.let { showStill(it.id) }
     }
