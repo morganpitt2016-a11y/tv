@@ -124,8 +124,8 @@ class TvColourSync(private val app: android.content.Context, private val surface
     @Volatile private var clock: Clock? = null
     fun film(posMs: Long, speed: Float) { clock = Clock(posMs, android.os.SystemClock.uptimeMillis(), speed) }
     private fun filmPos(): Long? = clock?.let { c -> val gone = android.os.SystemClock.uptimeMillis() - c.at; if (gone > 1_500) null else c.pos + (gone * c.speed).toLong() }
-    /** A little early: a colour takes about this long to reach the bulbs. */
-    private fun lookNow() = cues?.let { c -> filmPos()?.let { c.look(it + 50) } }
+    /** A little early: the bulbs take about a seventh of a second to answer, and explosions were seen landing a tenth late. */
+    private fun lookNow() = cues?.let { c -> filmPos()?.let { c.look(it + 110) } }
 
     /** A 4D Mode moment (see [SoundEvents]), unless the script has it already. */
     fun impulse(kind: String) = bg.post {

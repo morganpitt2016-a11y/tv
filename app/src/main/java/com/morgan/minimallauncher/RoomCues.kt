@@ -36,6 +36,11 @@ class RoomCues(private val haunted: Boolean) {
         private const val DARKEN_MS = 14_000L
         private const val BLACK_MS = 500L
         private const val EMBERS_MS = 4_500L
+        /** A gunshot stays at full strength this long: the lights are told something new only every 50 ms. */
+        private const val SHOT_MS = 120f
+        /** How far the room sinks while there's shooting, and how high the shots between full flashes reach (too little to count as a flash). */
+        private const val FIREFIGHT = 0.35f
+        private const val BETWEEN = 0.12f
         /** As slow as blades look in films: well under the flashing limit. */
         private const val ROTOR_HZ = 2.5
 
@@ -174,19 +179,23 @@ class RoomCues(private val haunted: Boolean) {
         // The latest explosion: white, then fire, then embers.
         near.lastOrNull { it.kind == Kind.BLAST && it.at <= pos }?.let { m ->
             val t = (pos - m.at).toFloat()
-            val fire = ease((t - 90) / 500f); val coals = ease((t - 600) / 1900f)
+            val fire = ease((t - 140) / 500f); val coals = ease((t - 600) / 1900f)
             val flicker = 1f + coals * 0.18f * (sin(t / 97.0) * 0.6 + sin(t / 61.0 + 1) * 0.4).toFloat()
             over(255f, 250f - 100f * fire - 90f * coals, 240f - 200f * fire - 28f * coals,
                 (1f - 0.25f * fire - 0.5f * coals) * flicker, m.force * (1f - ease((t - 2200) / (EMBERS_MS - 2200f))))
         }
         // Gunshots: each one jumps up and falls away, the ones between full flashes from lower down.
         var gun = 0f
-        for (m in near) if (m.kind == Kind.SHOT && m.at <= pos && pos - m.at < 1_000) {
+        for (m in near) if (m.kind == Kind.SHOT && m.at <= pos && pos - m.at < 1_200) {
             val t = (pos - m.at).toFloat()
-            // Even a distant shot has to be seen in a bright scene...
-            gun = max(gun, (0.6f + 0.4f * m.force) * (if (m.full) 1f else 0.6f) * kotlin.math.exp(-max(0f, t - 90f) / (if (m.full) 110f else 260f)))
-            // ...so the room also drops back for a moment behind it, which is what makes it a crack and not a glow.
-            dim = min(dim, 0.5f + 0.5f * ease((t - 300) / 700f))
+            gun = max(gun, if (m.full) (0.7f + 0.3f * m.force) * kotlin.math.exp(-max(0f, t - SHOT_MS) / 70f)
+                else BETWEEN * kotlin.math.exp(-max(0f, t - SHOT_MS) / 200f))
+        }
+        // A flash is only as strong as the dark around it: in a sunlit battle the lamp is already half up, and a shot
+        // hardly shows. So the room sinks just before the shooting starts and stays low until it stops.
+        for (m in near) if (m.kind == Kind.SHOT) {
+            val t = (pos - m.at).toFloat()
+            dim = min(dim, 1f - (1f - FIREFIGHT) * (if (t < 0) ease(1f + t / 500f) else 1f - ease((t - 900) / 1_600f)))
         }
         if (gun > 0.03f) over(255f, 214f, 150f, 1f, gun)
         near.firstOrNull { it.kind == Kind.SCARE && pos in it.from..it.at + 2_000 }?.let { m ->

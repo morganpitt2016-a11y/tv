@@ -1,7 +1,6 @@
 package com.morgan.minimallauncher
 
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.os.SystemClock
 import kotlin.math.abs
 import kotlin.math.exp
@@ -74,6 +73,8 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
     // Light from the picture's edges spills onto the wall around the TV, so the edges count a bit more (Ambilight).
     private var edgeW = FloatArray(0); private var edgeFor = 0
     private val binN = IntArray(18); private var litN = 0
+    private var mainBin = -1                                        // the hue the room is following
+    private var snapAt = 0L                                         // the last flash that landed at once
     private val binW = DoubleArray(18); private val binR = DoubleArray(18); private val binG = DoubleArray(18); private val binB = DoubleArray(18)
 
     // 4D Mode: while a sound cue's window is open, the lights follow the frame's brightest part at full strength.
@@ -97,7 +98,7 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         r = rgb[0] * 255f / m; g = rgb[1] * 255f / m; b = rgb[2] * 255f / m
         level = brightness.coerceIn(0f, 1f)
         gR = r; gG = g; gB = b; gL = level
-        lastAt = SystemClock.uptimeMillis()
+        lastAt = clock()
     }
 
     companion object {
@@ -168,12 +169,28 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
             return screen to m.toDouble().pow(1 / 1.3).toFloat().coerceIn(0f, 1f)
         }
 
+        /** What each of a screen's 256 steps gives off as light, 0 to 1. Colours only mix truthfully as light: averaged as
+         *  screen numbers, half red and half black came out as a red twice as bright and a different shade. */
+        private val LIGHT = FloatArray(256) { i -> (i / 255f).let { if (it <= 0.04045f) it / 12.92f else ((it + 0.055f) / 1.055f).pow(2.4f) } }
+        private fun shade(l: Float) = 255f * l.coerceIn(0f, 1f).let { if (it <= 0.0031308f) it * 12.92f else 1.055f * it.pow(1 / 2.4f) - 0.055f }
+
+        // Android's own versions of these two cross into native code for every pixel, and don't exist off the TV (the tests).
+        internal fun toHsv(r: Int, g: Int, b: Int, out: FloatArray) {
+            val top = max(r, max(g, b)); val low = min(r, min(g, b)); val d = (top - low).toFloat()
+            out[2] = top / 255f; out[1] = if (top == 0) 0f else d / top
+            out[0] = if (d == 0f) 0f else 60f * when (top) { r -> ((g - b) / d + 6f) % 6f; g -> (b - r) / d + 2f; else -> (r - g) / d + 4f }
+        }
+        internal fun fromHsv(c: FloatArray): Int {
+            fun one(n: Float): Int { val k = (n + c[0] / 60f) % 6f; return (255f * (c[2] - c[2] * c[1] * min(k, 4f - k).coerceIn(0f, 1f)) + 0.5f).toInt().coerceIn(0, 255) }
+            return (0xFF shl 24) or (one(5f) shl 16) or (one(3f) shl 8) or one(1f)
+        }
+
         private fun y(p: Int) = (0.2126f * ((p shr 16) and 0xFF) + 0.7152f * ((p shr 8) and 0xFF) + 0.0722f * (p and 0xFF)) / 255f
     }
 
     /** A 4D Mode sound cue: "boom" / "bang" light the room in the frame's brightest colour; "scare" blacks out first. */
     fun impulse(kind: String) {
-        val now = SystemClock.uptimeMillis()
+        val now = clock()
         when (kind) {
             "boom" -> { cueUntil = now + 320; if (now - lastFlashAt < 6000) stormUntil = now + 25_000 }   // thunder after lightning: a storm
             "bang" -> cueUntil = now + 140
@@ -182,9 +199,18 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         }
     }
 
+    /** Swapped for a made-up one in the tests. */
+    internal var clock: () -> Long = { SystemClock.uptimeMillis() }
+
+    /** [hsv] from a colour given as light, at full strength. */
+    private fun hue(lr: Float, lg: Float, lb: Float) {
+        toHsv((shade(lr) + 0.5f).toInt(), (shade(lg) + 0.5f).toInt(), (shade(lb) + 0.5f).toInt(), hsv)
+        hsv[2] = 1f
+    }
+
     /** One frame: [px] is ARGB, [n] pixels long, [w] pixels wide. */
     fun frame(px: IntArray, n: Int, w: Int = 96) {
-        val now = SystemClock.uptimeMillis()
+        val now = clock()
         val dt = if (lastAt == 0L) 33f else (now - lastAt).coerceIn(5, 200).toFloat()
         lastAt = now
         if (now < whiteUntil) { r = 255f; g = 255f; b = 255f; level = 1f; send(); return }
@@ -211,8 +237,8 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
                 val i = row * w + x; val yv = ys[i]; val p = px[i]
                 lum += yv; counted++
                 if (yv < 0.03f) continue
-                val wt = yv * yv * ew(i)                            // brighter areas (and the edges) carry the scene's colour
-                wr += ((p shr 16) and 0xFF) * wt; wg += ((p shr 8) and 0xFF) * wt; wb += (p and 0xFF) * wt; wsum += wt
+                val wt = ew(i)                                      // the light it gives off (and the edges) carries the scene's colour
+                wr += LIGHT[(p shr 16) and 0xFF] * wt; wg += LIGHT[(p shr 8) and 0xFF] * wt; wb += LIGHT[p and 0xFF] * wt; wsum += wt
             }
         }
         val bright = if (counted == 0) 0f else (lum / counted).toFloat()
@@ -240,7 +266,7 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
             while (k > 0 && above + hist[k] < counted / 10) { above += hist[k]; k-- }
             val cut = k / 63f
             for (i in 0 until n) if (ys[i] >= cut && ys[i] > 0.2f) {
-                val p = px[i]; hr += (p shr 16) and 0xFF; hg += (p shr 8) and 0xFF; hb += p and 0xFF; hn++; hiY += ys[i]
+                val p = px[i]; hr += LIGHT[(p shr 16) and 0xFF]; hg += LIGHT[(p shr 8) and 0xFF]; hb += LIGHT[p and 0xFF]; hn++; hiY += ys[i]
             }
             if (hn > 0) hiY /= hn
         }
@@ -249,12 +275,12 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         // washed-out pink. Pixels are grouped by hue (18 groups), weighted by how colourful and lit they are; the
         // strongest group (with its neighbours) is the colour. White only when the scene really is mostly neutral.
         var tr: Float; var tg: Float; var tb: Float
+        // The sums are of real light (see [LIGHT]); this puts them back as a screen colour at full strength.
         fun richer(cr: Double, cg: Double, cb: Double) {
-            Color.RGBToHSV(cr.toInt().coerceIn(0, 255), cg.toInt().coerceIn(0, 255), cb.toInt().coerceIn(0, 255), hsv)
-            // Sent to the LEDs as real light (linear, see [send]) colours already come out as rich as on screen; only a
-            // light lift on top (0.3 → 0.39, 0.5 → 0.6).
+            val m = max(cr, max(cg, cb)).coerceAtLeast(1e-9)
+            hue((cr / m).toFloat(), (cg / m).toFloat(), (cb / m).toFloat())
+            // The lift makes up for the gentler curve they're sent on (see [lin]): together they land on the screen's own colour.
             hsv[1] = if (hsv[1] < 0.07f) 0f else min(1f, hsv[1].pow(0.8f) * 1.03f)
-            hsv[2] = 1f
         }
         java.util.Arrays.fill(binW, 0.0); java.util.Arrays.fill(binR, 0.0); java.util.Arrays.fill(binG, 0.0); java.util.Arrays.fill(binB, 0.0)
         java.util.Arrays.fill(binN, 0); litN = 0
@@ -267,7 +293,7 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
             litN++
             val p = px[i]
             val pr = (p shr 16) and 0xFF; val pg = (p shr 8) and 0xFF; val pb = p and 0xFF
-            Color.RGBToHSV(pr, pg, pb, hsv)
+            toHsv(pr, pg, pb, hsv)
             // Small vivid lights: strongly coloured, bright, and standing out from the scene or just switched on.
             if (hsv[1] >= 0.45f && hsv[2] >= 0.5f) {
                 val rise = if (havePrev && prevY[i] >= 0f) ys[i] - prevY[i] else 0f
@@ -275,7 +301,7 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
                 if (rise > t.rise || pop > t.pop) {
                     val bin = ((hsv[0] / 20f).toInt()).coerceIn(0, 17)
                     val wgt = (hsv[1] * hsv[2] * (1f + 6f * max(0f, rise))).toDouble()
-                    accW[bin] += wgt; accR[bin] += pr * wgt; accG[bin] += pg * wgt; accB[bin] += pb * wgt
+                    accW[bin] += wgt; accR[bin] += LIGHT[pr] * wgt; accG[bin] += LIGHT[pg] * wgt; accB[bin] += LIGHT[pb] * wgt
                     accN++; accY += hsv[2]; if (rise > t.rise) flashN++
                 }
             }
@@ -287,10 +313,15 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
             // orange all film; a real orange sunset or fire is far more saturated and still wins.
             val skin = hsv[0] in 5f..45f && hsv[1] < 0.55f
             val wgt = (hsv[1] * hsv[2] * ew(i) * (if (skin) 0.35f else 1f)).toDouble()
-            binW[bin] += wgt; binR[bin] += pr * wgt; binG[bin] += pg * wgt; binB[bin] += pb * wgt; binN[bin]++
+            binW[bin] += wgt; binR[bin] += LIGHT[pr] * wgt; binG[bin] += LIGHT[pg] * wgt; binB[bin] += LIGHT[pb] * wgt; binN[bin]++
         }
+        fun group(k: Int) = binW[k] + 0.5 * (binW[(k + 17) % 18] + binW[(k + 1) % 18])
         var best = 0
-        for (k in 1 until 18) if (binW[k] + 0.5 * (binW[(k + 17) % 18] + binW[(k + 1) % 18]) > binW[best] + 0.5 * (binW[(best + 17) % 18] + binW[(best + 1) % 18])) best = k
+        for (k in 1 until 18) if (group(k) > group(best)) best = k
+        // Blue sky over orange sand, half and half: as the camera moves first one is ahead, then the other. The room
+        // stays with the colour it has until another is clearly ahead, or the picture cuts.
+        if (mainBin >= 0 && now >= cutUntil && group(mainBin) > group(best) * 0.75) best = mainBin
+        mainBin = if (group(best) > 0) best else -1
         var cw = 0.0; var cr = 0.0; var cg = 0.0; var cb = 0.0
         for (k in intArrayOf((best + 17) % 18, best, (best + 1) % 18)) { cw += binW[k]; cr += binR[k]; cg += binG[k]; cb += binB[k] }
         // How much of the lit picture that colour covers: a red costume filling the frame makes a red room; a small red
@@ -303,16 +334,26 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         // the screen of sunlit wall) colours the room; a muzzle flash or a beret doesn't.
         val warm = best <= 1 || best == 17
         val coverK = (if (warm) ((cover - 0.15f) / 0.40f) else ((cover - 0.10f) / 0.35f)).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
-        if (cw > 0 && cw >= neutral * 0.2 && coverK > 0f) { richer(cr / cw, cg / cw, cb / cw); hsv[1] *= coverK }
-        // No strong colour: the scene's own cast, gently (a sunlit sandy wall gives a warm white, snow a cool one) - more
-        // of it in bright scenes; dark murky ones stay nearly neutral (boosting their faint tint painted rooms teal).
-        else if (wsum > 0) { richer(wr / wsum, wg / wsum, wb / wsum); hsv[1] = min(hsv[1] * 1.4f, if (bright > 0.35f) 0.45f else if (bright > 0.18f) 0.3f else 0.15f) }
-        else { hsv[0] = 0f; hsv[1] = 0f; hsv[2] = 1f }
+        // First the scene's own cast, gently (a sunlit sandy wall gives a warm white, snow a cool one) - more of it in
+        // bright scenes; dark murky ones stay nearly neutral (boosting their faint tint painted rooms teal).
+        hsv[0] = 0f; hsv[1] = 0f; hsv[2] = 1f
+        if (wsum > 0) { richer(wr, wg, wb); hsv[1] = min(hsv[1] * 1.15f, 0.15f + 0.3f * ((bright - 0.12f) / 0.25f).coerceIn(0f, 1f)) }
+        // Then as much of the main colour over it as the picture has. One runs into the other, in light: they used to be
+        // either/or, so a shot near the line could throw the room from sand to white and back.
+        val share = if (neutral <= 0) 1f else ((cw / neutral).toFloat() - 0.1f).div(0.25f).coerceIn(0f, 1f)
+        val k = coverK * share
+        if (cw > 0 && k > 0f) {
+            val cast = fromHsv(hsv)
+            val a = LIGHT[((cast shr 16) and 0xFF)]; val b0 = LIGHT[((cast shr 8) and 0xFF)]; val c0 = LIGHT[(cast and 0xFF)]
+            richer(cr, cg, cb)
+            val main = fromHsv(hsv)
+            hue(a + (LIGHT[((main shr 16) and 0xFF)] - a) * k, b0 + (LIGHT[((main shr 8) and 0xFF)] - b0) * k, c0 + (LIGHT[(main and 0xFF)] - c0) * k)
+        }
         // Only a truly grey scene takes the film's mood white - and only a little of it (a thriller's cool white made a
         // sandy daylight scene light the ceiling lilac-blue).
         val neutralScene = hsv[1] <= 0.06f
-        var c = Color.HSVToColor(hsv)
-        tr = Color.red(c).toFloat(); tg = Color.green(c).toFloat(); tb = Color.blue(c).toFloat()
+        var c = fromHsv(hsv)
+        tr = ((c shr 16) and 0xFF).toFloat(); tg = ((c shr 8) and 0xFF).toFloat(); tb = (c and 0xFF).toFloat()
         if (neutralScene) { tr = tr * 0.8f + neutralTint[0] * 0.2f; tg = tg * 0.8f + neutralTint[1] * 0.2f; tb = tb * 0.8f + neutralTint[2] * 0.2f }
 
         // A flashing light in the picture, however small (a few pixels of a police car's light bar is enough): it
@@ -336,9 +377,9 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
             var aw = 0.0; var ar = 0.0; var ag = 0.0; var abl = 0.0
             for (k in intArrayOf((ab + 17) % 18, ab, (ab + 1) % 18)) { aw += accW[k]; ar += accR[k]; ag += accG[k]; abl += accB[k] }
             if (aw > 0) {
-                richer(ar / aw, ag / aw, abl / aw); hsv[1] = max(hsv[1], if (ab <= 1 || ab == 17) 0.6f else 0.85f)
-                val ac = Color.HSVToColor(hsv)
-                accR0 = Color.red(ac).toFloat(); accG0 = Color.green(ac).toFloat(); accB0 = Color.blue(ac).toFloat()
+                richer(ar, ag, abl); hsv[1] = max(hsv[1], if (ab <= 1 || ab == 17) 0.6f else 0.85f)
+                val ac = fromHsv(hsv)
+                accR0 = ((ac shr 16) and 0xFF).toFloat(); accG0 = ((ac shr 8) and 0xFF).toFloat(); accB0 = (ac and 0xFF).toFloat()
                 accLevel = (0.55f + 0.45f * (accY / accN)).coerceAtMost(1f)
                 accentUntil = now + 220
                 accent = true
@@ -360,12 +401,14 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         var targetLevel = if (bright < 0.045f) 0f else ((bright - 0.03f) * 1.55f).coerceIn(0f, 1f).pow(0.85f)
 
         // A flash in the picture, or a 4D sound cue: the bright part's colour, full strength, instantly.
-        val flash = (hiY - lastHi > t.hiJump && hiY > 0.45f) || bright - lastBright > t.brJump
-        val cue = now < cueUntil
+        // (Not while 4D Mode's script is lighting the moment: a muzzle flash on screen would be a second flash on top.)
+        val free = look == null
+        val flash = free && ((hiY - lastHi > t.hiJump && hiY > 0.45f) || bright - lastBright > t.brJump)
+        val cue = free && now < cueUntil
         if ((flash || cue) && hn > 0) {
-            richer(hr / hn, hg / hn, hb / hn)
-            c = Color.HSVToColor(hsv)
-            tr = Color.red(c).toFloat(); tg = Color.green(c).toFloat(); tb = Color.blue(c).toFloat()
+            richer(hr, hg, hb)
+            c = fromHsv(hsv)
+            tr = ((c shr 16) and 0xFF).toFloat(); tg = ((c shr 8) and 0xFF).toFloat(); tb = (c and 0xFF).toFloat()
             targetLevel = max(targetLevel, if (cue) max(0.9f, hiY) else (0.7f + 0.3f * hiY))
         }
         if (flash) lastFlashAt = now
@@ -390,7 +433,11 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         if (prevY.size < n) prevY = FloatArray(n)
         System.arraycopy(ys, 0, prevY, 0, n)
 
-        val snap = flash || cue || accent || strike2                   // lands on the frame it happens
+        // Lands on the frame it happens - but never more than three a second (a strobe light, a club, police lights): that
+        // can bring on a seizure, and a dark bedroom makes it worse.
+        val sudden = flash || cue || accent || strike2
+        val snap = sudden && free && (snapAt == 0L || now - snapAt >= 350)
+        if (snap) snapAt = now
         // Flashes may go past the ceiling while they last; afterwards the level eases back under it.
         punch = snap || level > maxLevel + 0.02f && punch
         gR = tr; gG = tg; gB = tb; gL = targetLevel
@@ -414,7 +461,7 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
 
     /** Move the light a step towards where the picture says it should be. */
     fun step() {
-        val now = SystemClock.uptimeMillis()
+        val now = clock()
         val dt = if (lastStep == 0L) 0.04f else ((now - lastStep).coerceIn(1, 200)) / 1000f
         lastStep = now
         if (now < whiteUntil || now < blackUntil) return
@@ -444,9 +491,21 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         // to the lights as real light (an orange stays orange instead of turning yellow, skin stays warm, not pale), and
         // brightness gets the LEDs' own curve so dim scenes are dim and bright ones bright, like the screen.
         // Flashes and cues may use full brightness; everything else stays under the room ceiling.
-        val cap = if (punch || SystemClock.uptimeMillis() < whiteUntil) 1f else maxLevel
+        val cap = if (punch || clock() < whiteUntil) 1f else maxLevel
         var shown = min(level, cap); var cr = r; var cg = g; var cb = b
-        look?.let { k -> shown *= k.dim; shown += (k.level - shown) * k.mix; cr += (k.r - cr) * k.mix; cg += (k.g - cg) * k.mix; cb += (k.b - cb) * k.mix }
+        val now = look
+        val hit = now?.let { k -> PhilipsLights.Hit(led(r, g, b, shown, 0f), led(k.r, k.g, k.b, k.level, 1f), k.mix, k.dim.pow(1.3f)) }
+        now?.let { k -> shown *= k.dim; shown += (k.level - shown) * k.mix; cr += (k.r - cr) * k.mix; cg += (k.g - cg) * k.mix; cb += (k.b - cb) * k.mix }
+        val (o0, o1, o2) = led(cr, cg, cb, shown, now?.mix ?: 0f)
+        // Anti-flicker: in dark scenes a one-step change in one colour is visible as a hue wobble - wait for a real change.
+        val need = if (max(o0, max(o1, o2)) < 24) 3 else 2
+        if (!force && abs(o0 - sent[0]) + abs(o1 - sent[1]) + abs(o2 - sent[2]) < need) return
+        sent[0] = o0; sent[1] = o1; sent[2] = o2
+        link.colour(o0, o1, o2, hit)
+    }
+
+    /** A screen colour at [shown] brightness as the lights are sent it. [flash]: how much of it is a flash, which holds nothing back. */
+    private fun led(cr: Float, cg: Float, cb: Float, shown: Float, flash: Float): IntArray {
         val pwm = shown.coerceIn(0f, 1f).pow(1.3f) * 255f
         // Brightness compensation (as in Hyperion): white and yellow light two or three LED colours at once and swamp
         // the room, while a pure red or blue looks dim - so mixed colours are held back to keep every hue equally
@@ -454,19 +513,14 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         val lr = lin(cr); val lg = lin(cg); val lb = lin(cb)
         var comp = min(1f, 1.9f / (lr + lg + lb).coerceAtLeast(0.01f))
         // A flash is meant to be blinding: seen on the bulbs, an explosion's white came out at 63%.
-        look?.let { comp += (1f - comp) * it.mix }
+        comp += (1f - comp) * flash
         // White balance, from Lights Calibration.
         val w = wb
-        var o0 = (lr * comp * w[0] * pwm + 0.5f).toInt().coerceIn(0, 255)
-        var o1 = (lg * comp * w[1] * pwm + 0.5f).toInt().coerceIn(0, 255)
-        var o2 = (lb * comp * w[2] * pwm + 0.5f).toInt().coerceIn(0, 255)
+        val o0 = (lr * comp * w[0] * pwm + 0.5f).toInt().coerceIn(0, 255)
+        val o1 = (lg * comp * w[1] * pwm + 0.5f).toInt().coerceIn(0, 255)
+        val o2 = (lb * comp * w[2] * pwm + 0.5f).toInt().coerceIn(0, 255)
         // Below a few steps an 8-bit LED can't hold a colour (it jumps between hues): that's black.
-        if (max(o0, max(o1, o2)) < 2) { o0 = 0; o1 = 0; o2 = 0 }
-        // Anti-flicker: in dark scenes a one-step change in one colour is visible as a hue wobble - wait for a real change.
-        val need = if (max(o0, max(o1, o2)) < 24) 3 else 2
-        if (!force && abs(o0 - sent[0]) + abs(o1 - sent[1]) + abs(o2 - sent[2]) < need) return
-        sent[0] = o0; sent[1] = o1; sent[2] = o2
-        link.colour(o0, o1, o2)
+        return if (max(o0, max(o1, o2)) < 2) IntArray(3) else intArrayOf(o0, o1, o2)
     }
 
     /** The current colour as a screen colour at full strength (what [glide] takes). */

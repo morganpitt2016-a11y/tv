@@ -28,7 +28,8 @@ class PhilipsLightsTest {
     }
 
     @Test fun whiteComesFromTheWhiteLeds() {
-        assertArrayEquals(intArrayOf(0, 0, 0, 128, 128, 100), PhilipsLights.bulb(255, 255, 255))
+        assertArrayEquals(intArrayOf(0, 0, 0, 255, 0, 100), PhilipsLights.bulb(255, 255, 255))
+        assertArrayEquals("a lamp's own white", intArrayOf(0, 0, 0, 0, 82, 100), PhilipsLights.bulb(255, 168, 82)!!.also { for (i in 0..2) it[i] = 0 })
     }
 
     @Test fun brightnessKeepsFallingBelowTheBulbsLowestSetting() {
@@ -45,6 +46,13 @@ class PhilipsLightsTest {
     }
 
     // ---------- The main light: dimmer and calmer than the lamp ----------
+
+    @Test fun aGunshotOrABlackoutReachesTheMainLightAtOnce() {
+        val film = intArrayOf(100, 80, 60); val main = PhilipsLights.Softly(floatArrayOf(60f, 48f, 36f)); val white = intArrayOf(255, 214, 150)
+        assertTrue(PhilipsLights.Hit(film, white, 1f, .3f).over(main.next(film, 50))[0] > 140)
+        assertArrayEquals(intArrayOf(0, 0, 0), PhilipsLights.Hit(film, intArrayOf(0, 0, 0), 1f, 1f).over(main.next(film, 50)))
+        assertEquals("and it's back where it was afterwards", 60, main.next(film, 50)[0])
+    }
 
     @Test fun aFlashBarelyMovesTheMainLight() {
         val main = PhilipsLights.Softly(floatArrayOf(20f, 20f, 20f))

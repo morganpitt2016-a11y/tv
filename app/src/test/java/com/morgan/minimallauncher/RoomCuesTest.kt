@@ -40,8 +40,25 @@ class RoomCuesTest {
     @Test fun aShotJumpsUpAndTheRoomDropsBackBehindIt() {
         val c = RoomCues(false).play(sound(4, .01f, listOf(500))) { gunfire }; val at = c.moments(Kind.SHOT).single().at
         assertTrue(c.look(at + 50)!!.mix > .9f)
-        c.look(at + 400)!!.let { assertTrue(it.mix < .15f && it.dim < .6f) }
-        assertNull(c.look(at + 1_100))
+        c.look(at + 400)!!.let { assertTrue(it.mix < .15f && it.dim < .4f) }
+        assertTrue("sinks just before it", c.look(at - 100)!!.dim < .5f)
+        assertNull(c.look(at - 600)); assertNull(c.look(at + 2_600))
+    }
+    /** What a light does through a burst in a sunlit scene, 50 times a second: a flash is a clear rise and fall (a tenth of full, as broadcasters count it). */
+    @Test fun aBurstNeverFlashesMoreThanThreeTimesASecond() {
+        for (gap in listOf(60, 90, 110, 170, 260, 340)) {
+            val c = RoomCues(false).play(sound(6, .01f, List(4_000 / gap) { 1_000 + it * gap }, fade = .03f)) { gunfire }
+            val from = c.moments(Kind.SHOT).first().at - 600
+            val lit = List(330) { i -> c.look(from + i * 20)?.let { l -> (.56f * l.dim).let { it + (l.level - it) * l.mix } } ?: .56f }.map { Math.pow(it.toDouble(), 1.3) }
+            val peaks = ArrayList<Int>(); var low = lit[0]; var high = lit[0]; var up = false
+            lit.forEachIndexed { i, v ->
+                if (up) { if (v > high) high = v; if (v < high - .1) { up = false; low = v } }
+                else { if (v < low) low = v; if (v > low + .1) { up = true; high = v; peaks += i } }
+            }
+            assertTrue("shots $gap ms apart: seen ${peaks.size}", peaks.size >= 6)
+            for (p in peaks) assertTrue("shots $gap ms apart", peaks.count { it in p until p + 50 } <= 3)
+            assertTrue("dark enough between them", lit.subList(60, 200).minOrNull()!! < .2)
+        }
     }
     @Test fun neverMoreThanThreeFullFlashesASecond() {
         val c = RoomCues(false).play(sound(6, .01f, List(50) { 100 + it * 110 }, fade = .03f)) { gunfire }
