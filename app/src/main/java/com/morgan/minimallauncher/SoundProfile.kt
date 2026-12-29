@@ -190,7 +190,7 @@ object SoundProfile {
         if (s.treble > 0) parts += "more detail"
         if (s.dialogue) parts += if (s.more) "Enhance Dialogue (More)" else "Enhance Dialogue"
         if (s.level) parts += "Reduce Loud Sounds"
-        if (!s.eqFlat) parts += "your Equalizer"
+        if (!s.eqFlat) parts += "your Equaliser"
         if (s.room.isNotEmpty()) parts += "tuned to this room"
         return "Your sound: " + parts.joinToString(", ") + "."
     }

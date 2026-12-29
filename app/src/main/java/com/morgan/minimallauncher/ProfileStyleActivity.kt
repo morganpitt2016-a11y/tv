@@ -50,7 +50,7 @@ class ProfileStyleActivity : Activity() {
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@ProfileStyleActivity, 10f) })
 
         // Character.
-        label(col, "CHARACTER")
+        label(col, "Character")
         val chars = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(dp(this@ProfileStyleActivity, 6f), dp(this@ProfileStyleActivity, 8f), dp(this@ProfileStyleActivity, 6f), dp(this@ProfileStyleActivity, 8f)) }
         chars.addView(item(textCircle(name.trim().take(1).uppercase(), 18f), { ProfileStyle.of(this, name).avatar == "" }) {
             ProfileStyle.setAvatar(this, name, "")
@@ -67,7 +67,7 @@ class ProfileStyleActivity : Activity() {
         col.addView(row(chars))
 
         // Picture colour.
-        label(col, "PICTURE COLOUR")
+        label(col, "Picture Colour")
         val bgs = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(dp(this@ProfileStyleActivity, 6f), dp(this@ProfileStyleActivity, 8f), dp(this@ProfileStyleActivity, 6f), dp(this@ProfileStyleActivity, 8f)) }
         Accounts.GRADIENTS.forEachIndexed { i, g ->
             val swatch = View(this).apply {
@@ -80,9 +80,9 @@ class ProfileStyleActivity : Activity() {
         col.addView(row(bgs))
 
         // Highlight colour.
-        label(col, "HIGHLIGHT COLOUR")
+        label(col, "Highlight Colour")
         val accents = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(dp(this@ProfileStyleActivity, 6f), dp(this@ProfileStyleActivity, 8f), dp(this@ProfileStyleActivity, 6f), dp(this@ProfileStyleActivity, 8f)) }
-        accentCaption = GlassUi.text(this, "", 13f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply { gravity = Gravity.CENTER }
+        accentCaption = GlassUi.text(this, "", 13f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply { setPadding(dp(context, 8f), 0, 0, 0) }
         for ((nm, colour) in ProfileStyle.ACCENTS) {
             val swatch = View(this).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (colour == 0) Color.WHITE else colour) }
@@ -93,23 +93,23 @@ class ProfileStyleActivity : Activity() {
         }
         col.addView(row(accents))
         col.addView(accentCaption, LinearLayout.LayoutParams(-1, -2))
-        col.addView(GlassUi.text(this, "Shows as the glow and ring around the app you’ve selected.", 12f, R.font.inter_regular, 0x80FFFFFF.toInt()).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@ProfileStyleActivity, 4f) })
+        col.addView(GlassUi.text(this, "The ring around the app you’re on.", 13f, R.font.inter_regular, GlassUi.SECONDARY),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(this@ProfileStyleActivity, 4f) })
 
         // Where else the colour shows.
-        label(col, "ALSO USE THE COLOUR FOR")
+        label(col, "Also Use the Colour For")
         val toggles = LinearLayout(this).apply { gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
         toggles.addView(toggle("The clock", { ProfileStyle.of(this, name).clockAccent }) { ProfileStyle.setClock(this, name, it) })
         toggles.addView(toggle("The top icons", { ProfileStyle.of(this, name).iconAccent }) { ProfileStyle.setIcons(this, name, it) },
             LinearLayout.LayoutParams(-2, dp(this, 40f)).apply { marginStart = dp(this@ProfileStyleActivity, 14f) })
-        col.addView(toggles, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@ProfileStyleActivity, 6f) })
+        col.addView(toggles, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@ProfileStyleActivity, 10f); marginStart = dp(this@ProfileStyleActivity, 8f); gravity = Gravity.START })
 
-        label(col, "HOME SCREEN PET")
+        label(col, "Home Screen Pet")
         col.addView(toggle("Cavapoo", { ProfileStyle.of(this, name).dog }) { ProfileStyle.setDog(this, name, it) }.also {
-            it.layoutParams = LinearLayout.LayoutParams(-2, dp(this, 40f)).apply { topMargin = dp(this@ProfileStyleActivity, 6f) }
+            it.layoutParams = LinearLayout.LayoutParams(-2, dp(this, 40f)).apply { topMargin = dp(this@ProfileStyleActivity, 10f); marginStart = dp(this@ProfileStyleActivity, 8f); gravity = Gravity.START }
         })
-        col.addView(GlassUi.text(this, "She lives beside the dock with a house, steps, a bed and a bone, and trots over to sniff the app you select. The dock gets a little narrower to make room.", 12f, R.font.inter_regular, 0x80FFFFFF.toInt()).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@ProfileStyleActivity, 6f) })
+        col.addView(GlassUi.text(this, "She lives beside the dock with a house, steps, a bed and a bone, and trots over to sniff the app you select. The dock gets a little narrower to make room.", 13f, R.font.inter_regular, GlassUi.SECONDARY),
+            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@ProfileStyleActivity, 10f); marginStart = dp(this@ProfileStyleActivity, 8f); gravity = Gravity.START })
 
         val done = pill("Done") { finish() }
         col.addView(done, LinearLayout.LayoutParams(dp(this, 200f), dp(this, 42f)).apply { topMargin = dp(this@ProfileStyleActivity, 26f) })
@@ -122,8 +122,9 @@ class ProfileStyleActivity : Activity() {
     // ---------- Pieces ----------
 
     private fun label(col: LinearLayout, text: String) {
-        col.addView(GlassUi.text(this, text, 11f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply { letterSpacing = 0.12f },
-            LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@ProfileStyleActivity, 22f) })
+        // Over the start of its row, not floating in the middle.
+        col.addView(GlassUi.text(this, text, 17f, R.font.inter_semibold),
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(this@ProfileStyleActivity, 24f); marginStart = dp(this@ProfileStyleActivity, 8f) })
     }
 
     private fun row(inner: LinearLayout) = HorizontalScrollView(this).apply {

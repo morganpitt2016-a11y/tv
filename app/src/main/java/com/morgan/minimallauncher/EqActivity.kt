@@ -6,7 +6,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
@@ -23,7 +22,7 @@ import kotlin.math.abs
  * including over Bluetooth to a soundbar, because the sound is shaped here before it's sent. Not in Auto passthrough.
  */
 class EqActivity : Activity() {
-    private val labels = listOf("SUB", "120", "300", "1k", "4k", "12k")
+    private val labels = listOf("Deep", "Bass", "Warmth", "Middle", "Voices", "Sparkle")
     private val gains = IntArray(6)
     private lateinit var bars: List<Band>
     private lateinit var viz: Viz
@@ -34,29 +33,28 @@ class EqActivity : Activity() {
         val s = SoundProfile.get(c)
         s.eqBands.copyInto(gains)
 
-        val root = FrameLayout(c).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF0B1020.toInt(), 0xFF05070D.toInt(), 0xFF000000.toInt()))
-        }
+        val root = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()) }
+        GlassUi.installBackdrop(root)
         viz = Viz(c)
         root.addView(viz, FrameLayout.LayoutParams(-1, -1))
 
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        col.addView(GlassUi.text(c, "Equalizer", 30f, R.font.inter_semibold).apply { gravity = Gravity.CENTER })
-        col.addView(GlassUi.text(c, "Left/Right pick a band · Up/Down adjust", 14f, R.font.inter_medium, 0x99FFFFFF.toInt()).apply {
+        col.addView(GlassUi.text(c, "Equaliser", 30f, R.font.inter_semibold).apply { gravity = Gravity.CENTER })
+        col.addView(GlassUi.text(c, "Left and right choose a slider, up and down move it", 15f, R.font.inter_medium, 0x99FFFFFF.toInt()).apply {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 6f); bottomMargin = dp(c, 18f) })
 
         // Presets down the left, then the six bands.
         val rowWrap = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
 
-        val presets = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        presets = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; background = GlassUi.panel(c, 22f); setPadding(dp(c, 10f), dp(c, 14f), dp(c, 10f), dp(c, 6f)); clipChildren = false; clipToPadding = false }
         for ((name, curve) in PRESETS) presets.addView(presetChip(name, curve), LinearLayout.LayoutParams(dp(c, 150f), -2).apply { bottomMargin = dp(c, 8f) })
-        rowWrap.addView(presets, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(c, 36f) })
+        rowWrap.addView(presets, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(c, 22f) })
 
-        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; background = GlassUi.panel(c, 22f); setPadding(dp(c, 14f), dp(c, 12f), dp(c, 14f), dp(c, 4f)) }
         bars = (0 until 6).map { i ->
             Band(i).also { b ->
-                row.addView(b, LinearLayout.LayoutParams(dp(c, 58f), dp(c, 300f)).apply { marginStart = dp(c, 8f); marginEnd = dp(c, 8f) })
+                row.addView(b, LinearLayout.LayoutParams(dp(c, 64f), dp(c, 300f)).apply { marginStart = dp(c, 8f); marginEnd = dp(c, 8f) })
             }
         }
         rowWrap.addView(row, LinearLayout.LayoutParams(-2, -2))
@@ -65,6 +63,15 @@ class EqActivity : Activity() {
         setContentView(root)
         UiSounds.attach(this)
         bars[0].requestFocus()
+        showChosen()
+    }
+
+    private lateinit var presets: LinearLayout
+
+    /** The preset the sliders match, if any, wears the soft patch. */
+    private fun showChosen() = PRESETS.forEachIndexed { i, (_, curve) ->
+        val on = curve.contentEquals(gains)
+        presets.getChildAt(i).background = GlassUi.rowBackground(this, 14f, if (on) 0x2BFFFFFF else 0x00FFFFFF)
     }
 
     override fun onResume() { super.onResume(); SoundEvents.vizOn = true; viz.start() }
@@ -74,6 +81,7 @@ class EqActivity : Activity() {
         val cur = SoundProfile.get(this).copy(sub = gains[0], eq1 = gains[1], eq2 = gains[2], eq3 = gains[3], eq4 = gains[4], eq5 = gains[5])
         SoundProfile.saveEq(this, cur)
         VirtualSurround.settings = cur                 // playing audio updates straight away
+        showChosen()
     }
 
     private fun presetChip(name: String, curve: IntArray): View {
@@ -85,7 +93,6 @@ class EqActivity : Activity() {
             isFocusable = true; isClickable = true
             setOnClickListener {
                 curve.copyInto(gains); apply(); bars.forEach { it.invalidate() }
-                GlassUi.toast(c, "$name EQ")
             }
         }
         GlassUi.focusLift(t, 1.04f)
@@ -94,7 +101,7 @@ class EqActivity : Activity() {
 
     /** One vertical band slider. Up/Down change its gain; Left/Right fall through to move between bands/presets. */
     private inner class Band(val index: Int) : View(this@EqActivity) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = GlassUi.font(this@EqActivity, R.font.inter_medium) }
         private val track = RectF()
         init { isFocusable = true; isFocusableInTouchMode = true }
 
@@ -125,7 +132,7 @@ class EqActivity : Activity() {
             // Fill from centre to the knob.
             val frac = gains[index] / 10f
             val knobY = mid - frac * (mid - top)
-            p.color = if (focused) 0xFF4EA1FF.toInt() else 0xB34EA1FF.toInt()
+            p.color = if (focused) 0xFFFFFFFF.toInt() else 0xA6FFFFFF.toInt()
             canvas.drawRoundRect(cx - trackW / 2, minOf(knobY, mid), cx + trackW / 2, maxOf(knobY, mid), trackW / 2, trackW / 2, p)
             // Knob.
             p.color = if (focused) 0xFFFFFFFF.toInt() else 0xCCFFFFFF.toInt()
@@ -134,32 +141,26 @@ class EqActivity : Activity() {
             p.color = 0xFFFFFFFF.toInt(); p.textAlign = Paint.Align.CENTER; p.textSize = 13f * d
             val g = gains[index]
             canvas.drawText((if (g > 0) "+$g" else "$g"), cx, top - 8 * d, p)
-            p.color = 0x99FFFFFF.toInt(); p.textSize = 12f * d
+            p.color = if (focused) 0xFFFFFFFF.toInt() else 0x99FFFFFF.toInt(); p.textSize = 13f * d
             canvas.drawText(labels[index], cx, h - 12 * d, p)
         }
     }
 
-    /** The live visualiser: soft spectrum bars across the back and a pulsing "speaker" that follows the bass. */
+    /** Soft bars along the bottom that follow whatever is playing. */
     private inner class Viz(ctx: Activity) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         private var running = false
-        private var pulse = 0f
         private val tick = object : Runnable {
-            override fun run() { if (!running) return; pulse += ((SoundEvents.vBass) - pulse) * 0.25f; invalidate(); postOnAnimation(this) }
+            override fun run() { if (!running) return; invalidate(); postOnAnimation(this) }
         }
         fun start() { if (!running) { running = true; postOnAnimation(tick) } }
         fun stop() { running = false }
 
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
-            // A faint pulsing glow behind everything, from the bass.
-            val r = (h * 0.18f) * (0.6f + 0.8f * pulse)
-            p.shader = android.graphics.RadialGradient(w / 2f, h * 0.62f, r.coerceAtLeast(1f),
-                intArrayOf((0x334EA1FF or ((0x40 + (pulse * 0x50).toInt()) shl 24)), 0x00000000), null, Shader.TileMode.CLAMP)
-            canvas.drawCircle(w / 2f, h * 0.62f, r.coerceAtLeast(1f), p)
-            p.shader = null
             // Spectrum strip along the very bottom: four bands, mirrored, soft.
             val levels = floatArrayOf(SoundEvents.vBass, SoundEvents.vLow, SoundEvents.vMid, SoundEvents.vHigh)
+            if (levels.all { it < 0.03f }) return              // nothing playing: no row of stubs along the bottom
             val n = 28
             val bw = w / n
             for (i in 0 until n) {
@@ -167,7 +168,7 @@ class EqActivity : Activity() {
                 val band = levels[(t * 3f).toInt().coerceIn(0, 3)]
                 val bh = h * 0.03f + band * h * 0.33f * (1f - 0.4f * t)
                 val x = i * bw
-                p.shader = LinearGradient(0f, h - bh, 0f, h, 0x884EA1FF.toInt(), 0x114EA1FF, Shader.TileMode.CLAMP)
+                p.shader = LinearGradient(0f, h - bh, 0f, h, 0x40FFFFFF, 0x08FFFFFF, Shader.TileMode.CLAMP)
                 canvas.drawRoundRect(x + bw * 0.18f, h - bh, x + bw * 0.82f, h, bw * 0.3f, bw * 0.3f, p)
             }
             p.shader = null
@@ -181,7 +182,7 @@ class EqActivity : Activity() {
             "Movie" to intArrayOf(4, 2, -1, 0, 2, 3),
             "Music" to intArrayOf(2, 3, 0, -1, 2, 2),
             "Voice" to intArrayOf(-2, -1, 1, 4, 2, 0),
-            "Bass+" to intArrayOf(7, 5, 1, 0, 0, 1),
+            "More Bass" to intArrayOf(7, 5, 1, 0, 0, 1),
         )
     }
 }

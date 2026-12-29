@@ -44,10 +44,10 @@ object AppTiles {
         StoreApp("Plex", listOf("com.plexapp.android"), 0xFF1F1F1F.toInt(), 0xFFE5A00D.toInt(), "plex"),
         StoreApp("Spotify", listOf("com.spotify.tv.android"), 0xFF121212.toInt(), 0xFF1DB954.toInt()),
         StoreApp("Twitch", listOf("tv.twitch.android.app"), 0xFF9146FF.toInt()),
-        StoreApp("DAZN", listOf("com.dazn"), 0xFF0C161C.toInt()),
+        StoreApp("DAZN", listOf("com.dazn"), 0xFF0C161C.toInt(), service = "dazn"),
         StoreApp("Crunchyroll", listOf("com.crunchyroll.crunchyroid"), 0xFFF47521.toInt(), service = "crunchyroll"),
         StoreApp("Hayu", listOf("com.hayu.android"), 0xFFF2385A.toInt(), service = "hayu"),
-        StoreApp("Pluto TV", listOf("tv.pluto.android"), 0xFF000000.toInt(), 0xFFFFF200.toInt()),
+        StoreApp("Pluto TV", listOf("tv.pluto.android"), 0xFF000000.toInt(), 0xFFFFF200.toInt(), "plutotv"),
         StoreApp("Tubi", listOf("com.tubitv"), 0xFF7408FF.toInt(), service = "tubitv"),
         StoreApp("Rakuten TV", listOf("tv.wuaki"), 0xFFBF0000.toInt(), service = "wuaki"),
         StoreApp("MUBI", listOf("com.mubi"), 0xFF000000.toInt(), service = "mubi"),
@@ -158,6 +158,12 @@ object AppTiles {
     fun forStore(c: Context, app: StoreApp, logo: Bitmap?, w: Int, h: Int): Bitmap {
         val key = "s2|${app.name}|$w|${logo != null}"
         cache.get(key)?.let { return it }
+        // No service logo, but we have the app's own shape (Kodi): the same tile it gets on the home screen.
+        if (logo == null) app.packages.firstNotNullOfOrNull { BrandTiles.draw(c, it, w, h) }?.let { tile ->
+            getBadge(c, Canvas(tile), w, h)
+            cache.put(key, tile)
+            return tile
+        }
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         if (logo != null) {

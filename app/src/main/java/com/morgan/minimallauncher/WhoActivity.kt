@@ -53,7 +53,8 @@ class WhoActivity : Activity() {
     override fun onBackPressed() {
         when {
             mode == WELCOME -> Unit                                   // set up first
-            mode == ACCOUNTS && Accounts.active(this) != null -> show(WHO)
+            // Opened from Settings: back to Settings, not to a page you never came through.
+            mode == ACCOUNTS && Accounts.active(this) != null && intent.getStringExtra(EXTRA_MODE) != ACCOUNTS -> show(WHO)
             else -> close()
         }
     }
@@ -258,12 +259,12 @@ class WhoActivity : Activity() {
         val active = Accounts.active(this)
         var focus: View? = null
         Accounts.all(this).forEachIndexed { i, a ->
-            val card = accountCard(a.name + if (a.passcodeHash != null) "  🔒" else "", Accounts.GRADIENTS[a.colour % Accounts.GRADIENTS.size]) { open(a) }
+            val card = accountCard(a.name, when { a.id == active?.id -> "In use"; a.passcodeHash != null -> "Passcode"; else -> "Switch" }) { open(a) }
             card.setOnLongClickListener { accountMenu(a); true }
             row.addView(card, cardLp(i > 0))
             if (a.id == active?.id) focus = card
         }
-        row.addView(accountCard("Add Account", null) { setUp(first = false) }, cardLp(row.childCount > 0))
+        row.addView(accountCard("Add Account", "New people") { setUp(first = false) }, cardLp(row.childCount > 0))
         content.addView(row, lp(top = 40f))
         content.addView(subtitle("Hold OK on an account to rename it, change its passcode or remove it.").apply { textSize = 12f; alpha = 0.7f },
             lp(top = 36f))
@@ -272,22 +273,21 @@ class WhoActivity : Activity() {
 
     private fun cardLp(gap: Boolean) = LinearLayout.LayoutParams(dp(this, 190f), dp(this, 112f)).apply { if (gap) marginStart = dp(this@WhoActivity, 22f) }
 
-    private fun accountCard(name: String, gradient: IntArray?, onClick: () -> Unit) = TextView(this).apply {
-        text = if (gradient == null) "+  $name" else name
-        typeface = GlassUi.font(context, R.font.inter_semibold)
-        textSize = 17f
+    private fun accountCard(name: String, under: String, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        setPadding(dp(context, 12f), 0, dp(context, 12f), 0)
-        setTextColor(0xFFFFFFFF.toInt())
-        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, gradient ?: intArrayOf(0x33FFFFFF, 0x1FFFFFFF)).apply {
-            cornerRadius = dp(context, 22f).toFloat()
-        }
+        setPadding(dp(context, 14f), 0, dp(context, 14f), 0)
+        addView(GlassUi.rowText(context, name, 18f, R.font.inter_semibold, GlassUi.primaryText()))
+        addView(GlassUi.rowText(context, under, 13f, R.font.inter_medium, GlassUi.secondaryText()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(context, 7f) })
+        val idle = GlassUi.panel(context, 22f)
+        val lit = GlassUi.rowBackground(context, 22f)
+        background = idle
         isFocusable = true
         isClickable = true
         isLongClickable = true
+        contentDescription = "$name, $under"
         setOnClickListener { onClick() }
-        val ring = GradientDrawable().apply { cornerRadius = dp(context, 22f).toFloat(); setStroke(dp(context, 3f), 0xFFFFFFFF.toInt()) }
-        setOnFocusChangeListener { v, has -> Motion.focus(v, has, 1.08f, 16f); foreground = if (has) ring else null }
+        setOnFocusChangeListener { v, has -> v.background = if (has) lit else idle; Motion.spring(v, if (has) 1.06f else 1f) }
     }
 
     private fun open(a: Accounts.Account) {

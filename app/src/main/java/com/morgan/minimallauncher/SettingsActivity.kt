@@ -220,7 +220,7 @@ class SettingsActivity : AppCompatActivity() {
             }
             vrow("Audio Format", { formatName(Prefs.string(this, "audio_format") ?: "auto") }, chevron = true) { pickAudioFormat() }
             vrow("Speakers", { when (Prefs.string(this, "speakers")) { "tv" -> "TV Speakers"; "projector" -> "Projector"; else -> "Soundbar (Surround)" } }, chevron = true) { pickSpeakers() }
-            row("Equalizer", chevron = true) { startActivity(Intent(this, EqActivity::class.java)) }
+            row("Equaliser", chevron = true) { startActivity(Intent(this, EqActivity::class.java)) }
             vrow("Enhance Dialogue", { dlgName(SoundProfile.dialogueLevel(this)) }, chevron = true) { pickDialogue() }
             vrow("Reduce Loud Sounds", { onOff(SoundProfile.get(this).level) }) {
                 SoundProfile.save(this, SoundProfile.get(this).let { it.copy(level = !it.level) }); refreshValues()
@@ -230,7 +230,7 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Tune to This Room", { if (!RoomTune.done(this)) "Not Set Up" else onOff(RoomTune.on(this)) }, chevron = true) { soundCheckInfo() }
             vrow("Audio Language", { langName(Prefs.string(this, "audio_lang") ?: "auto") }, chevron = true) { pickLanguage() }
         }
-        footnote("Like Apple TV. Auto sends Dolby surround straight to a soundbar that supports it. Enhance Dialogue, Reduce Loud Sounds, the Equalizer and Tune to This Room shape everything the TV decodes itself - choose “Decode on TV” to use them on Dolby programmes too. These apply to films, episodes and live TV in the built-in player, for this profile.")
+        footnote("Like Apple TV. Auto sends Dolby surround straight to a soundbar that supports it. Enhance Dialogue, Reduce Loud Sounds, the Equaliser and Tune to This Room shape everything the TV decodes itself - choose “Decode on TV” to use them on Dolby programmes too. These apply to films, episodes and live TV in the built-in player, for this profile.")
         footnote("Morgan's Subtitles: when a film or episode has no subtitles in its file, the TV makes them itself from the film's own dialogue, as you watch (turn them on in the player's Subtitles menu). Nothing leaves the TV. The speech model (about 100 MB, free and open-source) downloads the first time; a finished film is kept in your shared library, so every TV has it straight away next time.")
         footnote("Auto Subtitles: when music or explosions drown out the voices (in 5.1 films and shows with subtitles), the subtitles appear for that line, then fade away. Night Sound: from 10 pm to 7 am loud bangs are evened out and quiet voices lifted. Still Watching?: late at night, after 90 minutes with nothing pressed, the TV checks - if you've nodded off, sound and lights fade over a minute, it pauses where you were, and the lights switch off.")
         group {
@@ -788,11 +788,11 @@ class SettingsActivity : AppCompatActivity() {
         val done = RoomTune.done(this)
         val d = GlassDialog(this).title("Tune to This Room")
             .message((if (done) SoundProfile.describe(SoundProfile.get(this)) + "\n\n" else "") +
-                "Three short sweeps play, and the remote’s microphone hears what your room does to them from where you sit. It takes about half a minute.\n\n" +
+                "Sit where you watch, with the remote in your hand. Three short sweeps play, and its microphone hears what your room does to them. It takes about half a minute.\n\n" +
                 "To choose by ear instead, open Sound while something’s playing and pick Listening Test.")
             .button(if (done) "Tune Again" else "Start", GlassDialog.Style.BOLD) { startActivity(android.content.Intent(this, RoomCalibrationActivity::class.java)) }
         if (done) d.button(if (RoomTune.on(this)) "Turn Off" else "Turn On") { RoomTune.setOn(this, !RoomTune.on(this)); VirtualSurround.settings = SoundProfile.get(this); refreshValues() }
-        d.button("Done").show()
+        d.button(if (done) "Done" else "Not Now").show()
     }
 
     private val LANGS = listOf("auto" to "Auto (TV Language)", "en" to "English", "fr" to "French", "es" to "Spanish", "de" to "German", "it" to "Italian",

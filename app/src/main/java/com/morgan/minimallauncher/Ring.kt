@@ -48,6 +48,9 @@ object Ring {
      */
     fun video(c: Context): Pair<String, Int> = prefs(c).let { (it.getString("format", "") ?: "") to it.getInt("hold", 0) }
     fun setVideo(c: Context, format: String, hold: Int) { prefs(c).edit().putString("format", format.filter { it.isLetterOrDigit() }).putInt("hold", hold.coerceIn(0, 4000)).apply() }
+    /** Who turns the doorbell's video into pictures: our page (own), or the TV's web engine, told not to hold any back (eager) or left alone (plain). */
+    fun decoder(c: Context): String = prefs(c).getString("decoder", null) ?: "own"
+    fun setDecoder(c: Context, d: String) { if (d in listOf("own", "eager", "plain")) prefs(c).edit().putString("decoder", d).apply() }
     fun soundOn(c: Context) = prefs(c).getBoolean("sound", true)
     fun setSound(c: Context, on: Boolean) { prefs(c).edit().putBoolean("sound", on).apply() }
 

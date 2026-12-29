@@ -762,6 +762,17 @@ class PlayerActivity : Activity() {
                     handler.postDelayed({ if (!isDestroyed && !isFinishing && player === again && url == u) again?.prepare() }, SERVER_WAITS[serverTries++])
                     return
                 }
+                // The TV's own video decoder stopped answering, or the line dropped for a moment: carry on from the same place
+                // rather than ending a film an hour in.
+                val hiccup = error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT ||
+                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                if (hiccup && serverTries < SERVER_WAITS.size) {
+                    val again = player; val u = url
+                    val wait = if (serverTries == 0) 500L else SERVER_WAITS[serverTries - 1]
+                    serverTries++
+                    handler.postDelayed({ if (!isDestroyed && !isFinishing && player === again && url == u) again?.prepare() }, wait)
+                    return
+                }
                 // An episode file this player can't read (or a broken upload): Dodgy Box often has the show more than once
                 // (other languages, HD/SD, older and newer uploads) - play the same episode from another copy.
                 if (!live && seriesTitle != null && curSeason > 0 && http == null) { triedCopies += url; if (tryOtherCopy()) return }
