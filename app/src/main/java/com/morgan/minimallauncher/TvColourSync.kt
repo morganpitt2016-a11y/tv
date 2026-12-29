@@ -109,6 +109,7 @@ class TvColourSync(private val app: android.content.Context, private val surface
     private val stepTick = object : Runnable {
         override fun run() {
             if (!running || soundOnly && !kfMode) return
+            engine.look = lookNow()
             engine.step()
             bg.postDelayed(this, 40)
         }
@@ -117,9 +118,18 @@ class TvColourSync(private val app: android.content.Context, private val surface
     /** The film's genres set the lights' starting pace and the mood of its neutral scenes. */
     fun mood(genres: String) { bg.post { engine.genrePace = ColourEngine.paceFor(genres); engine.neutralTint = ColourEngine.tintFor(genres) } }
 
-    /** A 4D Mode moment (see [SoundEvents]). */
+    /** 4D Mode's script for this film, and where the film is (told by the player about ten times a second; the time between is worked out). */
+    @Volatile var cues: RoomCues? = null
+    private class Clock(val pos: Long, val at: Long, val speed: Float)
+    @Volatile private var clock: Clock? = null
+    fun film(posMs: Long, speed: Float) { clock = Clock(posMs, android.os.SystemClock.uptimeMillis(), speed) }
+    private fun filmPos(): Long? = clock?.let { c -> val gone = android.os.SystemClock.uptimeMillis() - c.at; if (gone > 1_500) null else c.pos + (gone * c.speed).toLong() }
+    /** A little early: a colour takes about this long to reach the bulbs. */
+    private fun lookNow() = cues?.let { c -> filmPos()?.let { c.look(it + 50) } }
+
+    /** A 4D Mode moment (see [SoundEvents]), unless the script has it already. */
     fun impulse(kind: String) = bg.post {
-        if (!running) return@post
+        if (!running || filmPos()?.let { cues?.covers(it) } == true) return@post
         if (soundOnly && !kfMode) kick = max(kick, when (kind) { "boom" -> 0.6f; "scare" -> 0.9f; else -> 0.35f }) else engine.impulse(kind)
     }
 
@@ -144,6 +154,7 @@ class TvColourSync(private val app: android.content.Context, private val surface
             // it's being heard, and flashed by bangs and booms.
             val target = (0.3f + 0.35f * SoundEvents.loudness + kick).coerceIn(0f, 1f)
             if (++soundTicks % 600 == 0) Diag.send(app, "lights", "following the sound: loudness ${"%.2f".format(SoundEvents.loudness)}, level ${"%.2f".format(engine.level)}, colour ${palette.joinToString(",")}")
+            engine.look = lookNow()
             engine.glide(palette, target, if (kick > 0.05f) 0.55f else 0.08f)
             kick *= 0.82f
             bg.postDelayed(this, 50)
@@ -183,6 +194,7 @@ class TvColourSync(private val app: android.content.Context, private val surface
     private val glowTick = object : Runnable {
         override fun run() {
             if (running) return
+            engine.look = null
             engine.glide(warm, 0.45f, 0.06f)
             if (++glowSteps < 75) bg.postDelayed(this, 33)
         }
@@ -191,7 +203,7 @@ class TvColourSync(private val app: android.content.Context, private val surface
     /** Nodded off: the lights sink to dark over [ms], and switch off when the player closes. */
     fun sleep(ms: Long) {
         running = false; bg.removeCallbacks(tick); bg.removeCallbacks(glowTick)
-        link.asleep = true
+        link.asleep = true; engine.look = null
         val steps = (ms / 50).toInt().coerceAtLeast(1)
         var i = 0
         bg.post(object : Runnable { override fun run() { if (running) return; engine.glide(intArrayOf(0, 0, 0), 0f, 3f / steps); if (++i < steps) bg.postDelayed(this, 50) } })
@@ -201,6 +213,7 @@ class TvColourSync(private val app: android.content.Context, private val surface
     /** Paused: hold the last colour - or, when you paused it, glow warm. */
     fun pause(glow: Boolean = false) {
         running = false; bg.removeCallbacks(tick); bg.removeCallbacks(glowTick); bg.removeCallbacks(soundTick); bg.removeCallbacks(stepTick)
+        engine.look = null
         if (glow && started) { glowSteps = 0; bg.postDelayed(glowTick, 400) }
     }
 

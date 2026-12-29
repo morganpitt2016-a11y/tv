@@ -44,6 +44,10 @@ class LiveSubtitles(
     /** Progress and problems, for the TV's log (so a silent failure can't hide). */
     private val onStatus: (String) -> Unit = {},
     private val onVoice: (Set<Long>, Int) -> Unit = { _, _ -> },
+    /** 4D Mode's script, to write as the film's sounds are heard. */
+    private val cues: RoomCues? = null,
+    /** False: only listen for the sounds, for [cues] - no speech engine, no subtitles. */
+    private val words: Boolean = true,
 ) {
     companion object {
         private const val RATE = 16_000
@@ -124,7 +128,9 @@ class LiveSubtitles(
     /** A bit of sound at 16 kHz: [words] mostly the centre speaker, for the speech; [all] every speaker, for the sounds (null: the same). */
     private class Chunk(val ms: Long, val words: FloatArray, val all: FloatArray?)
     private val queue = LinkedBlockingQueue<Chunk>()
-    private val extras = SubtitleExtras(app)
+    private val extras = SubtitleExtras(app, forRoom = cues != null, words = words)
+    private val captionsOn = SubtitleExtras.Part.SOUNDS.on(app)
+    private var errors = 0
     @Volatile private var running = true
     /** Bumped on every jump, so speech from before the jump is thrown away. */
     @Volatile private var generation = 0
@@ -186,6 +192,8 @@ class LiveSubtitles(
             p.addListener(object : Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     stalledReason = "reader ${error.errorCodeName}: ${error.cause?.message ?: error.message}" 
+                    // The lights aren't worth troubling the film's server for: three goes, then leave it.
+                    if (!words && ++errors >= 3) { onStatus("gave up listening ahead"); stop(); return }
                     // A dropped connection: try again from where it got to, a little later.
                     if (running) h.postDelayed({ if (running) { target = readMs; p.prepare(); p.seekTo(readMs); p.play() } }, 5_000)
                 }
@@ -249,7 +257,7 @@ class LiveSubtitles(
                 }
                 val out = resampler.run(mono)
                 // The bangs and the music are in the other speakers.
-                val all = if (channels >= 6 && extras.wantSounds) allResampler.run(FloatArray(frames) { i ->
+                val all = if (channels >= 6 && (extras.wantSounds || cues != null)) allResampler.run(FloatArray(frames) { i ->
                     var s = 0f; for (ch in 0 until channels) s += sb.get(i * channels + ch); s / channels / 32768f }) else null
                 queue.offer(Chunk(ms, out, all))
                 readMs = ms
@@ -287,11 +295,55 @@ class LiveSubtitles(
     // ---------- Writing it out ----------
 
     private fun work() {
+        if (!words) { try { soundsOnly() } finally { extras.close() }; return }
         val te = android.os.SystemClock.uptimeMillis()
         val rec = try { acquire(app).also { onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s ($loaded)") } } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
         // The film carried on while the engine loaded: start from where you are now, not with what's already been said.
         android.os.Handler(android.os.Looper.getMainLooper()).post { if (running && generation == 0 && playheadMs() > coveredFromMs + 4_000) jumpTo(playheadMs()) }
         try { workWith(rec) } finally { extras.close(); leave() }
+    }
+
+    /** The film's sound two seconds at a time: to the sound model, and from there to the captions and 4D Mode's script. */
+    private inner class Listening(private val captions: SoundCaptions?) {
+        private val bit = FloatArray((SoundCaptions.WINDOW_MS * RATE / 1000).toInt()); private var n = 0; private var at = -1L
+        var made = 0
+        fun gap() { at = -1 }
+        fun take(c: Chunk, gen: Int) {
+            val lead = c.ms - playheadMs()
+            if (lead > 20_000) extras.load(onStatus)
+            if (!extras.sounds && cues == null) { at = -1; return }
+            val x = c.all ?: c.words
+            var i = 0
+            while (i < x.size) {
+                if (at < 0) { at = c.ms + i * 1000L / RATE; n = 0 }
+                val k = minOf(bit.size - n, x.size - i)
+                System.arraycopy(x, i, bit, n, k); n += k; i += k
+                if (n < bit.size) break
+                val heard = if (lead > 5_000) extras.listen(bit) else null
+                if (gen == generation) {
+                    if (heard != null && captions != null) captions.hear(at, heard, SoundCaptions.onsetMs(bit, RATE))
+                        ?.let { if (captionsOn) { made++; onLines(listOf(it)) } }
+                    cues?.hear(at, heard, bit, RATE, playheadMs())
+                }
+                at = -1
+            }
+        }
+    }
+    private fun soundsOnly() {
+        val ears = Listening(null)
+        var gen = generation; var next = -1L
+        var lastReport = android.os.SystemClock.uptimeMillis()
+        try {
+            while (running) {
+                if (android.os.SystemClock.uptimeMillis() - lastReport > 300_000) { lastReport = android.os.SystemClock.uptimeMillis(); onStatus("read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s; ${extras.cost()}") }
+                val c = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                if (gen != generation) { gen = generation; ears.gap(); cues?.jumped() }
+                else if (next >= 0 && kotlin.math.abs(c.ms - next) > 1500) ears.gap()
+                ears.take(c, gen)
+                next = c.ms + c.words.size * 1000L / RATE
+            }
+        } catch (_: InterruptedException) {
+        } catch (e: Throwable) { stalledReason = "sounds: ${e.javaClass.simpleName}: ${e.message}" }
     }
 
     private fun workWith(rec: OfflineRecognizer) {
@@ -326,10 +378,10 @@ class LiveSubtitles(
         }
         // The extras: what else is heard, and whose voice it is.
         val captions = SoundCaptions(); val voices = Voices()
-        val bit = FloatArray((SoundCaptions.WINDOW_MS * RATE / 1000).toInt()); var bitN = 0; var bitMs = -1L
+        val ears = Listening(captions)
         var gWho = Voices.NOBODY; var gWhoLen = 0L       // whose voice the waiting stretch is, going by its longest part
         val linesOf = HashMap<Int, MutableSet<Long>>()   // the lines of a voice that has no colour yet
-        var soundsMade = 0; var coloured = 0
+        var coloured = 0
         fun write(out: MutableList<OurSubtitles.Line>) {
             if (gS < 0) return
             val from = maxOf(gS - pad, writtenTo); val to = minOf(gE + pad, fed)
@@ -357,7 +409,7 @@ class LiveSubtitles(
             while (running) {
                 if (android.os.SystemClock.uptimeMillis() - lastReport > 60_000) {
                     lastReport = android.os.SystemClock.uptimeMillis()
-                    onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines, ${workMs / 10 / (heardMs / 1000).coerceAtLeast(1)}% of real time; ${extras.cost()}, $soundsMade captions, $coloured lines coloured")
+                    onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines, ${workMs / 10 / (heardMs / 1000).coerceAtLeast(1)}% of real time; ${extras.cost()}, ${ears.made} captions, $coloured lines coloured")
                     // Speech has to be written well inside the time it takes to say it, or the lines fall behind the film.
                     if (loaded == SubtitleModel.Model.PARAKEET && SubtitleModel.cantKeepUp(heardMs, workMs, readMs - playheadMs())) {
                         SubtitleModel.tooSlow(app); onStatus("Parakeet is too slow on this TV - the lighter model from the next film")
@@ -365,31 +417,18 @@ class LiveSubtitles(
                 }
                 val item = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
                 val made = ArrayList<OurSubtitles.Line>()
-                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); gS = -1; gE = -1; writtenTo = 0; captions.jumped(); bitMs = -1 }
+                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); gS = -1; gE = -1; writtenTo = 0; captions.jumped(); ears.gap(); cues?.jumped() }
                 val ms = item.ms
                 val samples = highPass.run(item.words)
                 // A gap in the sound (a jump the reader made by itself): finish what was waiting, start counting again.
                 val expect = if (baseMs < 0) -1L else baseMs + fed * 1000 / RATE
                 if (baseMs < 0 || kotlin.math.abs(ms - expect) > 1500) {
                     write(made)
-                    vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0); writtenTo = 0; bitMs = -1
+                    vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0); writtenTo = 0; ears.gap()
                 }
                 // The extras wait until the words are well ahead of you, and stand aside whenever they aren't.
                 val lead = ms - playheadMs()
-                if (lead > 20_000) extras.load(onStatus)
-                if (extras.sounds) {
-                    val x = item.all ?: item.words
-                    var i = 0
-                    while (i < x.size) {
-                        if (bitMs < 0) { bitMs = ms + i * 1000L / RATE; bitN = 0 }
-                        val n = minOf(bit.size - bitN, x.size - i)
-                        System.arraycopy(x, i, bit, bitN, n); bitN += n; i += n
-                        if (bitN < bit.size) break
-                        if (lead > 5_000) extras.listen(bit)?.let { heard -> captions.hear(bitMs, heard, SoundCaptions.onsetMs(bit, RATE)) }
-                            ?.let { if (gen == generation) { soundsMade++; onLines(listOf(it)) } }
-                        bitMs = -1
-                    }
-                }
+                ears.take(item, gen)
                 var buf = if (pending.isEmpty()) samples else pending + samples
                 var off = 0
                 while (buf.size - off >= window) {

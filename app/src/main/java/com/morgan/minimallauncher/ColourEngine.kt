@@ -88,6 +88,9 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
     private var lastFlashAt = 0L
     private var flicker = 0L                                        // lightning's second strike
 
+    /** What 4D Mode's script says to do over the film's colour right now (see [RoomCues]). */
+    @Volatile var look: RoomCues.Look? = null
+
     /** Carry on from where the lights already are (no dip to black when taking over). */
     fun seed(rgb: IntArray, brightness: Float) {
         val m = max(rgb[0], max(rgb[1], rgb[2])).coerceAtLeast(1)
@@ -442,11 +445,13 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         // brightness gets the LEDs' own curve so dim scenes are dim and bright ones bright, like the screen.
         // Flashes and cues may use full brightness; everything else stays under the room ceiling.
         val cap = if (punch || SystemClock.uptimeMillis() < whiteUntil) 1f else maxLevel
-        val pwm = min(level, cap).coerceIn(0f, 1f).pow(1.3f) * 255f
+        var shown = min(level, cap); var cr = r; var cg = g; var cb = b
+        look?.let { k -> shown *= k.dim; shown += (k.level - shown) * k.mix; cr += (k.r - cr) * k.mix; cg += (k.g - cg) * k.mix; cb += (k.b - cb) * k.mix }
+        val pwm = shown.coerceIn(0f, 1f).pow(1.3f) * 255f
         // Brightness compensation (as in Hyperion): white and yellow light two or three LED colours at once and swamp
         // the room, while a pure red or blue looks dim - so mixed colours are held back to keep every hue equally
         // bright, and saturated colours keep their punch.
-        val lr = lin(r); val lg = lin(g); val lb = lin(b)
+        val lr = lin(cr); val lg = lin(cg); val lb = lin(cb)
         val comp = min(1f, 1.9f / (lr + lg + lb).coerceAtLeast(0.01f))
         // White balance, from Lights Calibration.
         val w = wb

@@ -16,7 +16,7 @@ import java.io.File
  *
  * The words always come first: these are loaded only once the words are well ahead of you, and stand aside when they aren't.
  */
-class SubtitleExtras(private val app: Context) {
+class SubtitleExtras(private val app: Context, forRoom: Boolean = false, words: Boolean = true) {
     enum class Part(val pref: String, val folder: String, val url: String, val sha256: String, val files: Set<String>) {
         SOUNDS("subs_sounds", "extra-sounds-ced-tiny",
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/audio-tagging-models/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19.tar.bz2",
@@ -36,7 +36,7 @@ class SubtitleExtras(private val app: Context) {
         /** Whichever are switched on and not here yet (about 30 MB each). Blocking - off the main thread, and not during a film. */
         fun fetchMissing(c: Context) {
             for (p in Part.values()) {
-                if (!p.on(c) || p.here(c)) continue
+                if (!p.on(c) && !(p == Part.SOUNDS && Prefs.bool(c, "fourd_mode", true) && PhilipsLights.room(c) != null) || p.here(c)) continue
                 val ok = SubtitleModel.grab(c, p.url, p.sha256, p.dir(c), p.files, needMb = 60)
                 Diag.send(c, "player", "subtitle ${p.name.lowercase()}: " + if (ok) "ready" else "failed - ${SubtitleModel.lastError}")
             }
@@ -50,8 +50,9 @@ class SubtitleExtras(private val app: Context) {
         return if (m.lowMemory) 0 else (m.availMem - m.threshold) / (1024 * 1024)
     }
 
-    val wantSounds = Part.SOUNDS.on(app) && Part.SOUNDS.here(app)
-    private val wantVoices = Part.VOICES.on(app) && Part.VOICES.here(app)
+    /** For the captions, and for 4D Mode's lights (see [RoomCues]) even with the captions off. */
+    val wantSounds = (Part.SOUNDS.on(app) || forRoom) && Part.SOUNDS.here(app)
+    private val wantVoices = words && Part.VOICES.on(app) && Part.VOICES.here(app)
     @Volatile private var ears: AudioTagging? = null
     @Volatile private var voice: SpeakerEmbeddingExtractor? = null
     private var asked = false; private var closed = false

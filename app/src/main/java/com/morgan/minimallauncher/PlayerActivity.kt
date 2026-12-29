@@ -284,7 +284,7 @@ class PlayerActivity : Activity() {
 
     private fun startLiveSubs(k: String, announce: Boolean) {
         val p = player ?: return
-        stopLiveSubs(save = false)
+        stopLiveSubs(save = false); stopAhead()
         val same = liveKey == k
         liveKey = k
         if (!same) ourSubs = emptyList()
@@ -305,7 +305,7 @@ class PlayerActivity : Activity() {
             }
         }, { status -> Diag.send(app, "player", "Morgan's Subtitles: $status") }, { starts, colour ->
             runOnUiThread { if (liveSubs === me) ourSubs = ourSubs.orEmpty().map { if (!it.sound && it.start in starts) it.copy(voice = colour) else it } }
-        })
+        }, cues = roomCues())
         liveSubs = me
         handler.removeCallbacks(ourTick); handler.post(ourTick)
         if (announce) GlassUi.toast(this, "Morgan's Subtitles - made as you watch, ready in a few seconds")
@@ -324,6 +324,59 @@ class PlayerActivity : Activity() {
         if (liveSubs == null) return
         stopLiveSubs()
         Bg.run { LiveSubtitles.dropIfIdle(evenIfWarm = true) }
+        if (cues != null) handler.postDelayed(startAhead, 5_000)
+    }
+
+    // ---------- 4D Mode's script: what the lights will do, worked out ahead of you (see [RoomCues]) ----------
+
+    private var cues: RoomCues? = null
+    private var cuesFor = ""
+    /** Listening ahead for the lights alone, when no subtitles are being made (those listen for both). */
+    private var ahead: LiveSubtitles? = null
+    private fun itemKey() = "$url|$curSeason|$curEpisode"
+    private fun genres() = Prefs.string(this, ResumeStore.keyOf("genres", seriesTitle ?: titleText)).orEmpty()
+
+    /** This film's script, or none: 4D Mode off, live TV, or no lights to follow it. */
+    private fun roomCues(): RoomCues? {
+        if (live || !Prefs.bool(this, "fourd_mode", true) || !PhilipsLights.syncOn(this) || PhilipsLights.room(this) == null) { stopAhead(); cues = null; cuesFor = ""; return null }
+        if (cuesFor != itemKey()) { stopAhead(); cuesFor = itemKey(); cues = RoomCues(haunted = RoomCues.haunts(genres())) }
+        return cues
+    }
+    private fun followCues(cs: TvColourSync) {
+        cs.cues = roomCues()
+        handler.removeCallbacks(cueTick); handler.removeCallbacks(startAhead)
+        // The film gets going first.
+        if (cs.cues != null) { handler.post(cueTick); if (ahead == null) handler.postDelayed(startAhead, 12_000) }
+    }
+    private val cueTick = object : Runnable {
+        override fun run() {
+            val p = player; val cs = colourSync
+            if (p == null || cs == null || cues == null) return
+            // The next episode began by itself.
+            if (cuesFor != itemKey()) { followCues(cs); return }
+            val at = p.currentPosition
+            playheadForSubs = at
+            cs.film(at, if (p.isPlaying) p.playbackParameters.speed else 0f)
+            ahead?.let { l ->
+                val t = android.os.SystemClock.uptimeMillis()
+                if (stalls > 1) { Diag.send(this@PlayerActivity, "lights", "4D Mode: stopped listening ahead, the film is stalling"); stopAhead() }
+                else if (p.playbackState == Player.STATE_READY && (at < l.coveredFromMs - 3_000 || at > l.readMs + 5_000) && t - subsMovedAt > 6_000) { subsMovedAt = t; l.jumpTo(at) }
+            }
+            handler.postDelayed(this, 100)
+        }
+    }
+    private val startAhead: Runnable = Runnable {
+        val p = player; val c = cues
+        if (isDestroyed || p?.isPlaying != true || c == null || ahead != null || liveSubs != null || subsStarting || stalls > 1) return@Runnable
+        if (Device.lite(this) || !SubtitleModel.engineOk || !RoomCues.suits(genres()) || !SubtitleExtras.Part.SOUNDS.here(this)) return@Runnable
+        playheadForSubs = p.currentPosition
+        val app = applicationContext
+        Diag.send(this, "lights", "4D Mode: listening ahead in \"${seriesTitle ?: titleText}\" from ${p.currentPosition / 1000}s (${genres().ifBlank { "genres unknown" }})")
+        ahead = LiveSubtitles(app, url, p.currentPosition, { playheadForSubs }, {}, { Diag.send(app, "lights", "4D Mode: $it") }, cues = c, words = false)
+    }
+    private fun stopAhead() {
+        handler.removeCallbacks(startAhead)
+        ahead?.stop(); ahead = null
     }
 
     /** On again: carry on making them from here if that's how this film's are done. */
@@ -1243,6 +1296,7 @@ class PlayerActivity : Activity() {
         // Can't see the picture (10-bit): a neutral warm glow, never a guessed colour (artwork isn't the scene - Percy
         // Jackson's stills were all ocean blue).
         if ((tunnelled || pictureFirst) && !cs.soundOnly) cs.followSound(null)
+        followCues(cs)
         cs.start()
     }
 
@@ -1251,7 +1305,8 @@ class PlayerActivity : Activity() {
         ctl?.hide()
         intent.putExtra(EXTRA_FROM_START, false)      // coming back (from an actor's page) carries on where you were
         if (liveSubs != null) liveToResume = liveKey
-        stopLiveSubs()
+        stopLiveSubs(); stopAhead(); handler.removeCallbacks(cueTick)
+        cues?.let { Diag.send(this, "lights", "4D Mode, \"${seriesTitle ?: titleText}\": ${it.report(-1_000_000).lineSequence().first()}") }
         SoundEvents.listener = null; SoundEvents.tension = 0f; SoundEvents.rain = false
         colourSync?.stop(); colourSync = null
         room?.end(); room = null
@@ -2967,7 +3022,7 @@ class PlayerActivity : Activity() {
         thumbExec.shutdown()
         sleepHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacksAndMessages(null)
-        stopLiveSubs()
+        stopLiveSubs(); stopAhead()
         Bg.run { LiveSubtitles.releaseEngine() }         // ~150 MB back for the home screen
         super.onDestroy()
     }
@@ -3035,7 +3090,8 @@ class PlayerActivity : Activity() {
             val lines = a.ourSubs.orEmpty()
             val near = lines.filter { it.start in (pos - 600_000)..(pos + 60_000) }
             "\"${a.titleText}\" at ${t(pos)} · ${lines.size} lines · ${if (a.liveSubs != null) "being made live" else "not being made"}\n" +
-                near.joinToString("\n") { "${t(it.start)} ${if (it.voice > 0) "(voice ${it.voice}) " else ""}${if (it.sung) "♪ " else ""}${it.text.replace('\n', ' ')}" }
+                near.joinToString("\n") { "${t(it.start)} ${if (it.voice > 0) "(voice ${it.voice}) " else ""}${if (it.sung) "♪ " else ""}${it.text.replace('\n', ' ')}" } +
+                (a.cues?.let { "\n\n4D Mode: " + it.report(pos) } ?: "")
         } ?: "(no film open)"
         /** True while this recording file is open in the player. */
         fun isPlayingFile(path: String): Boolean = onScreen?.get()?.let { a ->
