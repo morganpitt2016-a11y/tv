@@ -31,6 +31,8 @@ class SubtitleExtras(private val app: Context) {
 
     companion object {
         private const val RATE = 16_000
+        private const val SOUNDS_NEED_MB = 40L
+        private const val VOICES_NEED_MB = 90L
         /** Whichever are switched on and not here yet (about 30 MB each). Blocking - off the main thread, and not during a film. */
         fun fetchMissing(c: Context) {
             for (p in Part.values()) {
@@ -39,6 +41,13 @@ class SubtitleExtras(private val app: Context) {
                 Diag.send(c, "player", "subtitle ${p.name.lowercase()}: " + if (ok) "ready" else "failed - ${SubtitleModel.lastError}")
             }
         }
+    }
+
+    /** Memory to spare before the TV starts closing things, in MB. The film comes first: with too little, the extras stay away. */
+    private fun roomMb(): Long {
+        val m = android.app.ActivityManager.MemoryInfo()
+        (app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(m)
+        return if (m.lowMemory) 0 else (m.availMem - m.threshold) / (1024 * 1024)
     }
 
     val wantSounds = Part.SOUNDS.on(app) && Part.SOUNDS.here(app)
@@ -53,21 +62,24 @@ class SubtitleExtras(private val app: Context) {
     private var soundMs = 0L; private var soundHeard = 0L; private var voiceMs = 0L; private var voiceHeard = 0L
     fun cost() = if (!asked) "extras waiting" else "sounds ${soundMs * 100 / soundHeard.coerceAtLeast(1)}%, voices ${voiceMs * 100 / voiceHeard.coerceAtLeast(1)}%"
 
-    /** Load them, on a thread of their own so the words don't wait. */
-    fun load(problem: (String) -> Unit) {
+    /** Load them, on a thread of their own so the words don't wait: the sounds first, they're the smaller. */
+    fun load(log: (String) -> Unit) {
         if (asked) return
         asked = true
         if (!wantSounds && !wantVoices) return
         Thread({
-            if (wantSounds) try {
+            val before = roomMb()
+            if (wantSounds && before >= SOUNDS_NEED_MB) try {
                 val d = Part.SOUNDS.dir(app)
                 val e = AudioTagging(null, AudioTaggingConfig(AudioTaggingModelConfig(ced = File(d, "model.int8.onnx").path, numThreads = 1), File(d, "class_labels_indices.csv").path, 12))
                 synchronized(this) { if (closed) e.release() else ears = e }
-            } catch (e: Throwable) { problem("sounds: ${e.javaClass.simpleName}: ${e.message}") }
-            if (wantVoices && !closed) try {
+            } catch (e: Throwable) { log("problem: sounds: ${e.javaClass.simpleName}: ${e.message}") }
+            val between = roomMb()
+            if (wantVoices && !closed && between >= VOICES_NEED_MB) try {
                 val v = SpeakerEmbeddingExtractor(null, SpeakerEmbeddingExtractorConfig(File(Part.VOICES.dir(app), "voices.onnx").path, numThreads = 2))
                 synchronized(this) { if (closed) v.release() else voice = v }
-            } catch (e: Throwable) { problem("voices: ${e.javaClass.simpleName}: ${e.message}") }
+            } catch (e: Throwable) { log("problem: voices: ${e.javaClass.simpleName}: ${e.message}") }
+            log("extras: sounds ${if (sounds) "on" else "off"}, voices ${if (voices) "on" else "off"} (room $before MB, then $between, now ${roomMb()})")
         }, "live-subs-extras").apply { isDaemon = true; start() }
     }
 

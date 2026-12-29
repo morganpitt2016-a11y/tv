@@ -376,7 +376,7 @@ class LiveSubtitles(
                 }
                 // The extras wait until the words are well ahead of you, and stand aside whenever they aren't.
                 val lead = ms - playheadMs()
-                if (lead > 20_000) extras.load { onStatus("problem: $it") }
+                if (lead > 20_000) extras.load(onStatus)
                 if (extras.sounds) {
                     val x = item.all ?: item.words
                     var i = 0
