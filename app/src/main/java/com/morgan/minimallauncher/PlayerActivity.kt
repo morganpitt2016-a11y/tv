@@ -3091,7 +3091,7 @@ class PlayerActivity : Activity() {
             val near = lines.filter { it.start in (pos - 600_000)..(pos + 60_000) }
             "\"${a.titleText}\" at ${t(pos)} · ${lines.size} lines · ${if (a.liveSubs != null) "being made live" else "not being made"}\n" +
                 near.joinToString("\n") { "${t(it.start)} ${if (it.voice > 0) "(voice ${it.voice}) " else ""}${if (it.sung) "♪ " else ""}${it.text.replace('\n', ' ')}" } +
-                (a.cues?.let { "\n\n4D Mode: " + it.report(pos) } ?: "")
+                (a.cues?.let { "\n\n4D Mode (at $pos ms, clock ${System.currentTimeMillis() % 3_600_000}): " + it.report(pos) } ?: "")
         } ?: "(no film open)"
         /** True while this recording file is open in the player. */
         fun isPlayingFile(path: String): Boolean = onScreen?.get()?.let { a ->

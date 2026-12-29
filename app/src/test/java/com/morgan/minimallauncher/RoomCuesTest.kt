@@ -37,6 +37,12 @@ class RoomCuesTest {
         val shots = List(12) { 400 + it * 110 }
         near(shots, RoomCues(false).play(sound(2, .01f, shots, fade = .03f)) { gunfire }.moments(Kind.SHOT))
     }
+    @Test fun aShotJumpsUpAndTheRoomDropsBackBehindIt() {
+        val c = RoomCues(false).play(sound(4, .01f, listOf(500))) { gunfire }; val at = c.moments(Kind.SHOT).single().at
+        assertTrue(c.look(at + 50)!!.mix > .9f)
+        c.look(at + 400)!!.let { assertTrue(it.mix < .15f && it.dim < .6f) }
+        assertNull(c.look(at + 1_100))
+    }
     @Test fun neverMoreThanThreeFullFlashesASecond() {
         val c = RoomCues(false).play(sound(6, .01f, List(50) { 100 + it * 110 }, fade = .03f)) { gunfire }
         val full = c.moments(Kind.SHOT).filter { it.full }

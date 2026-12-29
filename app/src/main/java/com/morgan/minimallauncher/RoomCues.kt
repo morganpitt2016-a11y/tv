@@ -181,8 +181,13 @@ class RoomCues(private val haunted: Boolean) {
         }
         // Gunshots: each one jumps up and falls away, the ones between full flashes from lower down.
         var gun = 0f
-        for (m in near) if (m.kind == Kind.SHOT && m.at <= pos && pos - m.at < 700)
-            gun = max(gun, m.force * (if (m.full) 1f else 0.6f) * kotlin.math.exp(-max(0f, pos - m.at - 60f) / (if (m.full) 110f else 260f)))
+        for (m in near) if (m.kind == Kind.SHOT && m.at <= pos && pos - m.at < 1_000) {
+            val t = (pos - m.at).toFloat()
+            // Even a distant shot has to be seen in a bright scene...
+            gun = max(gun, (0.6f + 0.4f * m.force) * (if (m.full) 1f else 0.6f) * kotlin.math.exp(-max(0f, t - 90f) / (if (m.full) 110f else 260f)))
+            // ...so the room also drops back for a moment behind it, which is what makes it a crack and not a glow.
+            dim = min(dim, 0.5f + 0.5f * ease((t - 300) / 700f))
+        }
         if (gun > 0.03f) over(255f, 214f, 150f, 1f, gun)
         near.firstOrNull { it.kind == Kind.SCARE && pos in it.from..it.at + 2_000 }?.let { m ->
             val left = m.at - pos

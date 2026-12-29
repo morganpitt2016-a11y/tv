@@ -452,7 +452,9 @@ class ColourEngine(private val link: PhilipsLights.Sink, style: Int = 1) {
         // the room, while a pure red or blue looks dim - so mixed colours are held back to keep every hue equally
         // bright, and saturated colours keep their punch.
         val lr = lin(cr); val lg = lin(cg); val lb = lin(cb)
-        val comp = min(1f, 1.9f / (lr + lg + lb).coerceAtLeast(0.01f))
+        var comp = min(1f, 1.9f / (lr + lg + lb).coerceAtLeast(0.01f))
+        // A flash is meant to be blinding: seen on the bulbs, an explosion's white came out at 63%.
+        look?.let { comp += (1f - comp) * it.mix }
         // White balance, from Lights Calibration.
         val w = wb
         var o0 = (lr * comp * w[0] * pwm + 0.5f).toInt().coerceIn(0, 255)
