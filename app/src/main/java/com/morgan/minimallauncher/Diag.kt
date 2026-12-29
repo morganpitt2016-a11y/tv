@@ -148,7 +148,7 @@ object Diag {
                 Prefs.setString(app, XboxPlay.PICTURE, cmd.removePrefix("xboxtry").trim().ifEmpty { null })
                 send(app, "xbox", "picture now: ${XboxPlay.picture(app)}")
             }
-            cmd.startsWith("ringtry") -> cmd.split(' ').let { a ->       // ringtry <h264|h265|auto> <ms> <own|eager|plain>
+            cmd.startsWith("ringtry") -> cmd.split(' ').let { a ->       // ringtry <h264|h265|auto> <ms> <own|plain>
                 Ring.setVideo(app, a.getOrNull(1).orEmpty().takeIf { it != "auto" }.orEmpty(), a.getOrNull(2)?.toIntOrNull() ?: 0)
                 a.getOrNull(3)?.let { Ring.setDecoder(app, it) }
                 send(app, "ring", "video now: ${Ring.video(app)} ${Ring.decoder(app)}")
