@@ -47,9 +47,9 @@ class EqActivity : Activity() {
         // Presets down the left, then the six bands.
         val rowWrap = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
 
-        presets = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; background = GlassUi.panel(c, 22f); setPadding(dp(c, 10f), dp(c, 14f), dp(c, 10f), dp(c, 6f)); clipChildren = false; clipToPadding = false }
+        presets = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; background = GlassUi.panel(c, 22f); setPadding(dp(c, 10f), dp(c, 14f), dp(c, 10f), dp(c, 6f)); clipChildren = false; clipToPadding = false }
         for ((name, curve) in PRESETS) presets.addView(presetChip(name, curve), LinearLayout.LayoutParams(dp(c, 150f), -2).apply { bottomMargin = dp(c, 8f) })
-        rowWrap.addView(presets, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(c, 22f) })
+        rowWrap.addView(presets, LinearLayout.LayoutParams(-2, -1).apply { marginEnd = dp(c, 22f) })
 
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM; background = GlassUi.panel(c, 22f); setPadding(dp(c, 14f), dp(c, 12f), dp(c, 14f), dp(c, 4f)) }
         bars = (0 until 6).map { i ->
@@ -88,6 +88,7 @@ class EqActivity : Activity() {
         val c = this
         val t = GlassUi.text(c, name, 15f, R.font.inter_semibold).apply {
             gravity = Gravity.CENTER
+            setTextColor(GlassUi.primaryText())
             setPadding(dp(c, 14f), dp(c, 12f), dp(c, 14f), dp(c, 12f))
             background = GlassUi.rowBackground(c, 14f)
             isFocusable = true; isClickable = true

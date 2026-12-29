@@ -277,7 +277,7 @@ class WhoActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         setPadding(dp(context, 14f), 0, dp(context, 14f), 0)
-        addView(GlassUi.rowText(context, name, 18f, R.font.inter_semibold, GlassUi.primaryText()))
+        addView(GlassUi.rowText(context, name, 18f, R.font.inter_semibold, GlassUi.primaryText()), LinearLayout.LayoutParams(-2, -2))
         addView(GlassUi.rowText(context, under, 13f, R.font.inter_medium, GlassUi.secondaryText()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(context, 7f) })
         val idle = GlassUi.panel(context, 22f)
         val lit = GlassUi.rowBackground(context, 22f)

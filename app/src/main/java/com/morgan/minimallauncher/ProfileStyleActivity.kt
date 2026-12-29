@@ -23,7 +23,7 @@ class ProfileStyleActivity : Activity() {
     private lateinit var name: String
     private lateinit var preview: ImageView
     private lateinit var accentCaption: TextView
-    private val rings = mutableListOf<Pair<GradientDrawable, () -> Boolean>>()
+    private val rings = mutableListOf<() -> Unit>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,13 +94,13 @@ class ProfileStyleActivity : Activity() {
         col.addView(row(accents))
         col.addView(accentCaption, LinearLayout.LayoutParams(-1, -2))
         col.addView(GlassUi.text(this, "The ring around the app you’re on.", 13f, R.font.inter_regular, GlassUi.SECONDARY),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(this@ProfileStyleActivity, 4f) })
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(this@ProfileStyleActivity, 4f); marginStart = dp(this@ProfileStyleActivity, 8f) })
 
         // Where else the colour shows.
         label(col, "Also Use the Colour For")
         val toggles = LinearLayout(this).apply { gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
-        toggles.addView(toggle("The clock", { ProfileStyle.of(this, name).clockAccent }) { ProfileStyle.setClock(this, name, it) })
-        toggles.addView(toggle("The top icons", { ProfileStyle.of(this, name).iconAccent }) { ProfileStyle.setIcons(this, name, it) },
+        toggles.addView(toggle("Clock", { ProfileStyle.of(this, name).clockAccent }) { ProfileStyle.setClock(this, name, it) })
+        toggles.addView(toggle("Top Icons", { ProfileStyle.of(this, name).iconAccent }) { ProfileStyle.setIcons(this, name, it) },
             LinearLayout.LayoutParams(-2, dp(this, 40f)).apply { marginStart = dp(this@ProfileStyleActivity, 14f) })
         col.addView(toggles, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@ProfileStyleActivity, 10f); marginStart = dp(this@ProfileStyleActivity, 8f); gravity = Gravity.START })
 
@@ -124,7 +124,7 @@ class ProfileStyleActivity : Activity() {
     private fun label(col: LinearLayout, text: String) {
         // Over the start of its row, not floating in the middle.
         col.addView(GlassUi.text(this, text, 17f, R.font.inter_semibold),
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(this@ProfileStyleActivity, 24f); marginStart = dp(this@ProfileStyleActivity, 8f) })
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(this@ProfileStyleActivity, 24f); marginStart = dp(this@ProfileStyleActivity, 5f) })
     }
 
     private fun row(inner: LinearLayout) = HorizontalScrollView(this).apply {
@@ -144,14 +144,15 @@ class ProfileStyleActivity : Activity() {
     /** A round, selectable choice; a ring shows what's chosen. */
     private fun item(content: View, selected: () -> Boolean, onFocus: (() -> Unit)? = null, onPick: () -> Unit): View {
         val ring = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.TRANSPARENT); setStroke(dp(this@ProfileStyleActivity, 3f), Color.WHITE); alpha = 0 }
-        rings += ring to selected
         val size = dp(this, 46f)
         return FrameLayout(this).apply {
             foreground = ring
+            // Bright on the one you're on, softer on the one that's chosen.
+            rings.add({ ring.alpha = if (isFocused) 255 else if (selected()) 120 else 0 })
             isFocusable = true; isClickable = true
             addView(content, FrameLayout.LayoutParams(-1, -1).apply { val m = dp(this@ProfileStyleActivity, 3f); setMargins(m, m, m, m) })
             setOnClickListener { onPick(); refresh() }
-            setOnFocusChangeListener { v, has -> Motion.focus(v, has, 1.14f, 8f); if (has) onFocus?.invoke() }
+            setOnFocusChangeListener { v, has -> Motion.focus(v, has, 1.2f, 8f); ring.alpha = if (has) 255 else if (selected()) 120 else 0; if (has) onFocus?.invoke() }
             layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = dp(this@ProfileStyleActivity, 10f) }
         }
     }
@@ -179,7 +180,7 @@ class ProfileStyleActivity : Activity() {
     }
 
     private fun refresh() {
-        rings.forEach { (d, sel) -> d.alpha = if (sel()) 255 else 0 }
+        rings.forEach { it() }
         preview.setImageBitmap(Avatars.render(this, name, dp(this, 104f)))
     }
 
