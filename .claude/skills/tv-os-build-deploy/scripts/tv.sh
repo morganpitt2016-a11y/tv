@@ -17,12 +17,24 @@ adbt() { [ -n "$TV_ADDR" ] || { echo "no TV"; return 1; }; "$ADB" -s "$TV_ADDR" 
 
 # Awake and the chosen HDMI input: a key press would otherwise wake it, or pull the TV off whatever is on.
 tv_on() { [ "$(adbt shell 'dumpsys hdmi_control 2>/dev/null | grep -c "isActiveSource(): true"; dumpsys power | grep -c "mWakefulness=Awake"' | tr -d '\r\n')" = 11 ] || { echo "STOP: no TV, or it is asleep or on another input"; return 1; }; }
+# Is someone using the TV? A press newer than our own last one, within ten minutes, is theirs. (A test once skipped about in
+# a film they had just opened: "a film is open" doesn't say whose.) Checked before every press.
+TV_MARK=${TMPDIR:-/tmp}/tv-our-last-press
+tv_mine() { local age ours; age=$(adbt shell dumpsys input | grep -o 'KeyEvent.*age=[0-9]*ms' | grep -o '[0-9]*ms' | tr -d 'ms' | sort -n | head -1); [ -n "$age" ] || return 0
+  ours=$(cat "$TV_MARK" 2>/dev/null || echo 0)
+  python3 -Ic 'import sys,time; pressed=time.time()-int(sys.argv[1])/1000; sys.exit(1 if pressed>float(sys.argv[2])+1.5 and int(sys.argv[1])<600000 else 0)' "$age" "$ours" && return 0
+  echo "STOP: someone pressed the remote $((age/1000)) s ago. Ask before touching the TV (then: tv_taken)"; return 1; }
+_mark() { python3 -Ic 'import time; print(time.time())' > "$TV_MARK"; }
+# They've said the TV is ours: what was pressed before now doesn't count.
+tv_taken() { _mark; }
 # Our own player has no media session, so it is recognised by its screen.
-tv_free() { tv_on || return 1; case "$(where)" in *PlayerActivity*|*LiveGuideActivity*|*RingActivity*) echo "STOP: $(where) is open"; return 1;; esac; [ "$(adbt shell dumpsys media_session | grep -c 'state=PLAYING')" = 0 ] || { echo "STOP: something is playing"; return 1; }; }
-tv_install() { tv_free || return 1; adbt install -r "$1" | tail -1; adbt shell dumpsys package $TV_APP | grep -m1 versionName; sleep 4; adbt shell input keyevent 3; }
+tv_free() { tv_on || return 1; tv_mine || return 1; case "$(where)" in *PlayerActivity*|*LiveGuideActivity*|*RingActivity*) echo "STOP: $(where) is open"; return 1;; esac; [ "$(adbt shell dumpsys media_session | grep -c 'state=PLAYING')" = 0 ] || { echo "STOP: something is playing"; return 1; }; }
+tv_install() { tv_free || return 1; adbt install -r "$1" | tail -1; adbt shell dumpsys package $TV_APP | grep -m1 versionName; sleep 4; adbt shell input keyevent 3; _mark; }
 
 where() { adbt shell dumpsys activity activities | grep -m1 topResumed | sed 's/.*u0 //; s/ .*//'; }
-key() { tv_on || return 1; local k; for k in "$@"; do adbt shell input keyevent "$k"; sleep 0.35; done; }
+key() { tv_on || return 1; local k; for k in "$@"; do tv_mine || return 1; adbt shell input keyevent "$k"; _mark; sleep 0.35; done; }
+# burst <key> <times>: all at once, for skipping far in a film (10 s a press). Never `adbt shell input` directly.
+burst() { tv_on && tv_mine || return 1; adbt shell input keyevent $(printf " $1%.0s" $(seq 1 "$2")); _mark; }
 shot() { adbt exec-out screencap -p > "$SHOTS/$1.png" && [ -s "$SHOTS/$1.png" ] && echo "$SHOTS/$1.png ($(where))" || { rm -f "$SHOTS/$1.png"; echo "no screenshot"; return 1; }; }
 
 # The highlighted item: its description, then the words in it.

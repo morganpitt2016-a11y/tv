@@ -38,13 +38,15 @@ Wireless debugging ports change; if it can't connect, read the new one off the T
 
 | Helper | Does |
 |---|---|
-| `tv_free` | Succeeds only if the TV is awake, showing this box, and nothing is playing. Run before installing or pressing keys |
+| `tv_free` | Succeeds only if the TV is awake, showing this box, nothing is playing, and nobody else has pressed the remote in the last ten minutes. Run before installing or pressing keys |
+| `tv_taken` | Run once the user has said the TV is free: presses before now no longer count as theirs |
+| `burst 22 27` | Many presses at once, to skip far in a film. Never call `input keyevent` directly: `key`, `ok` and `burst` stop if someone picks up the remote |
 | `tv_install <apk>` | `tv_free`, install, print the version |
 | `key 20 23` | Key presses. 19 up, 20 down, 21 left, 22 right, 23 OK, 4 back, 3 home |
 | `foc` | What is highlighted (description and words) |
 | `ok "text"` | Presses OK only if the highlight contains that text |
 | `walk 20 6` | Presses down 6 times, printing the highlight each time; flags a lost or stuck highlight |
-| `shot name` | Screenshot to `$SHOTS/name.png` (default: a temp folder) |
+| `shot name` | Screenshot to `$SHOTS/name.png` (default: a temp folder). A playing film comes out as flat dark grey (16,16,16): only the menus over it can be seen |
 | `where` | The activity in front |
 
 Rules: check `foc` before OK; put back any setting you change; Left/Right on Night mode and Audio in Control Centre changes them.
