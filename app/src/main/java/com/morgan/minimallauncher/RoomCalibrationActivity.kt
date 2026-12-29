@@ -1,247 +1,244 @@
 package com.morgan.minimallauncher
 
-import android.animation.ValueAnimator
+import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Path
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioFormat
-import android.media.AudioManager
+import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.morgan.minimallauncher.GlassUi.dp
-import kotlin.math.PI
-import kotlin.math.sin
+import kotlin.math.abs
+import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /**
- * Automatic Sound Check, styled on Apple TV's room calibration: test tones play out of the TV while the screen
- * "listens", then the sound is tuned. The TV has no microphone, so the tuning is chosen for what the sound is
- * coming out of (TV speakers, a soundbar or headphones) rather than measured - the tones are real, the
- * measuring is a show. The "A or B?" listening test in the player is still there for fine-tuning by ear.
+ * Tune to This Room. Two sweeps play and the remote's microphone hears them from where you sit; [RoomTune] works out what
+ * the room does to them. A third sweep plays with the corrections in it, and they're only kept if it came back more even.
  */
 class RoomCalibrationActivity : Activity() {
     private lateinit var title: TextView
     private lateinit var step: TextView
-    private lateinit var viz: Viz
+    private lateinit var graph: Graph
     private lateinit var buttons: LinearLayout
-    private var track: AudioTrack? = null
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private var running = true
+    @Volatile private var running = true
+    @Volatile private var measuring = false
+    @Volatile private var track: AudioTrack? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val c = this
-        val root = FrameLayout(c).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF0B1020.toInt(), 0xFF05070D.toInt(), 0xFF000000.toInt()))
-        }
-        viz = Viz(c)
-        root.addView(viz, FrameLayout.LayoutParams(-1, -1))
-        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        title = GlassUi.text(c, "Sound Check", 30f, R.font.inter_semibold).apply { gravity = Gravity.CENTER }
-        step = GlassUi.text(c, "Keep the room quiet and the volume where you usually have it.", 15f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply { gravity = Gravity.CENTER }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val root = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()) }
+        GlassUi.installBackdrop(root)
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; clipChildren = false; clipToPadding = false }
+        title = GlassUi.text(c, "", 30f, R.font.inter_semibold).apply { gravity = Gravity.CENTER }
+        step = GlassUi.text(c, "", 15f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f); minLines = 2 }
+        graph = Graph(c).apply { background = GlassUi.panel(c, 22f) }
+        buttons = LinearLayout(c).apply { gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
         col.addView(title)
         col.addView(step, LinearLayout.LayoutParams(dp(c, 620f), -2).apply { topMargin = dp(c, 10f) })
-        buttons = LinearLayout(c).apply { gravity = Gravity.CENTER }
-        col.addView(buttons, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 26f) })
-        root.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(c, 70f) })
+        col.addView(graph, LinearLayout.LayoutParams(dp(c, 700f), dp(c, 220f)).apply { topMargin = dp(c, 22f) })
+        col.addView(buttons, LinearLayout.LayoutParams(-2, dp(c, 48f)).apply { topMargin = dp(c, 24f) })
+        root.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        root.clipChildren = false
         setContentView(root)
         UiSounds.attach(this)
-        handler.postDelayed({ run() }, 1800)
+        intro()
     }
 
-    override fun onStop() { super.onStop(); running = false; stopTone(); if (!isFinishing) finish() }
+    override fun onStop() { super.onStop(); running = false; stopSound(); if (!isFinishing) finish() }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN && buttons.childCount == 0) { finish(); return true }
+        if (VoiceActivity.isVoiceKey(event)) return if (measuring) true else VoiceActivity.key(this, event)     // the microphone's busy
         return super.dispatchKeyEvent(event)
     }
 
-    // ---------- The run ----------
+    private fun intro() {
+        say("Tune to This Room", "Sit where you normally watch, with the volume where you usually have it.\nHold the remote up in front of you and keep the room quiet for half a minute.")
+        choices("Start" to { begin() }, "Not Now" to { finish() })
+    }
 
-    private fun run() {
+    private fun begin() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7); return }
+        choices()
+        measuring = true
+        Thread({ measure() }, "room-tune").start()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, granted: IntArray) {
+        if (granted.firstOrNull() == PackageManager.PERMISSION_GRANTED) begin()
+        else failed("The remote’s microphone isn’t allowed yet, so there’s nothing to listen with.")
+    }
+
+    // ---------- Measuring ----------
+
+    private fun measure() {
+        val notes = StringBuilder()
+        fun end(show: () -> Unit) { measuring = false; Diag.send(applicationContext, "sound", "room tune: $notes"); ui(show) }
+        val a = listen("Listening", "Hold the remote still. This is the first of three sweeps.", emptyList()) ?: return end { failed("The remote’s microphone didn’t come on. Press any button on it, then try again.") }
         if (!running) return
-        viz.mode = 1
-        say("Playing test tones", "A sweep from the lowest bass to the highest treble.")
-        playSweep(6.0) {
-            say("Listening to your room", "Measuring how the sound reflects off the walls and furniture.")
-            viz.mode = 2
-            handler.postDelayed({
-                say("Checking dialogue", "Voices are the most important part - making sure they cut through.")
-                viz.mode = 1
-                playVoiceBand(3.0) {
-                    say("Tuning", "Balancing bass, clarity and detail for where you sit.")
-                    viz.mode = 3
-                    handler.postDelayed({ finishRun() }, 2600)
-                }
-            }, 3200)
+        notes.append("first ${show(a)}")
+        if (a.clear < 10) return end { failed("The microphone couldn’t hear enough of the sweep. Turn the volume up a little and hold the remote in front of you.") }
+        val b = listen("Listening Again", "The same sweep, to make sure of what it heard.", emptyList())
+        if (!running) return
+        val apart = b?.let { RoomTune.apart(a, it) }
+        notes.append("\nsecond ${b?.let { show(it) }}\napart $apart dB")
+        if (b == null || apart == null || apart > 3.0) return end { failed("The two sweeps didn’t match, so something else was making a noise. Keep the room quiet and the remote still.") }
+        val r = RoomTune.work(a, b)
+        notes.append("\nuneven ${r.uneven} dB, corrections ${RoomTune.encode(r.peaks)}")
+        ui { graph.before = RoomTune.standsOut(r.levels) }
+        if (r.peaks.isEmpty()) return end { finished("Your Room Is Already Even", "Nothing stood out from where you sit, so nothing needed changing.", kept = false) }
+        val after = listen("Checking", "Once more, with your room evened out.", r.peaks)
+        if (!running) return
+        // Compared only where all the sweeps were heard clearly.
+        val both = r.levels.indices.filter { r.levels[it] != null && after?.levels?.get(it) != null }
+        val was = RoomTune.uneven(r.levels.mapIndexed { i, v -> v.takeIf { i in both } })
+        val now = RoomTune.uneven(after?.levels.orEmpty().mapIndexed { i, v -> v.takeIf { i in both } })
+        notes.append("\nafter ${after?.let { show(it) }}\nwas $was dB, now $now dB over ${both.size} bands")
+        if (after == null || both.size < 10) return end { failed("The last sweep wasn’t heard clearly, so nothing has been changed.") }
+        if (now > was - 0.2) return end { finished("Left as It Was", "The corrections didn’t make it any more even where you sit, so your sound hasn’t been changed.", kept = false) }
+        RoomTune.save(applicationContext, r.peaks)
+        VirtualSurround.settings = SoundProfile.get(applicationContext)
+        end {
+            graph.after = RoomTune.standsOut(after.levels)
+            finished("Tuned to This Room", r.peaks.take(3).joinToString(". ") { inWords(it) } + ".\nMeasured from where you sit: ${((1 - now / was) * 100).roundToInt()}% more even.", kept = true)
         }
     }
 
-    private fun say(t: String, s: String) {
-        if (!running) return
-        for (v in listOf(title, step)) v.animate().alpha(0f).setDuration(150).withEndAction { v.animate().alpha(1f).setDuration(250).start() }.start()
-        handler.postDelayed({ title.text = t; step.text = s }, 150)
+    private fun show(h: RoomTune.Heard) = h.levels.joinToString(" ") { it?.roundToInt()?.toString() ?: "-" }
+
+    private fun inWords(p: RoomTune.Peak): String {
+        val what = when { p.hz < 180 -> "bass"; p.hz < 450 -> "warmth"; p.hz < 1_000 -> "boxiness"; p.hz < 4_200 -> "voices"; else -> "sharpness" }
+        val hz = if (p.hz >= 1_000) "${(p.hz / 100).roundToInt() / 10f} kHz" else "${(p.hz / 10).roundToInt() * 10} Hz"
+        return (if (p.db < 0) "Turned down" else "Lifted") + " the $what around $hz"
     }
 
-    /** The tuning for what the sound is coming out of. */
-    private fun tuned(): Pair<SoundProfile.Settings, String> {
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
-        val cur = SoundProfile.get(this)
-        return when {
-            outs.any { it == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it == 26 /* BLE headset */ || it == 27 /* BLE speaker */ } ->
-                cur.copy(bass = 0, clarity = 2, treble = 0) to "Tuned for your Bluetooth headphones or speaker: clearer voices, bass left natural."
-            outs.any { it == AudioDeviceInfo.TYPE_USB_HEADSET || it == AudioDeviceInfo.TYPE_USB_DEVICE } ->
-                cur.copy(bass = 1, clarity = 2, treble = 1) to "Tuned for your USB speakers: a touch more bass and detail, clearer voices."
-            outs.any { it == AudioDeviceInfo.TYPE_HDMI_ARC || it == 29 /* eARC */ } ->
-                cur.copy(bass = 0, clarity = 3, treble = 1) to "Tuned for your soundbar: voices brought forward, a little more detail, bass left to the soundbar."
-            else -> cur.copy(bass = 2, clarity = 3, treble = 1) to "Tuned for your TV's speakers: fuller bass, clearer voices and a little more detail."
-        }
+    /** Plays one sweep and records it. Null: no microphone. */
+    private fun listen(heading: String, words: String, fix: List<RoomTune.Peak>): RoomTune.Heard? {
+        ui { say(heading, words); graph.live.clear() }
+        val rate = 48_000
+        val x = RoomTune.corrected(RoomTune.sweep(rate), fix, rate)
+        val pcm = ShortArray(x.size * 2) { (x[it / 2] * 0.22f * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort() }
+        val secs = RoomTune.LEAD_SECS + RoomTune.SWEEP_SECS
+        val all = FloatArray(((secs + 2.0) * RoomTune.RATE).toInt()); var got = 0
+        val min = AudioRecord.getMinBufferSize(RoomTune.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val rec = try {
+            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RoomTune.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RoomTune.RATE * 4))
+        } catch (e: Exception) { return null }
+        try {
+            if (rec.state != AudioRecord.STATE_INITIALIZED) return null
+            rec.startRecording()
+            val buf = ShortArray(800)
+            val began = SystemClock.uptimeMillis()
+            var played = 0L
+            while (running && got < all.size && SystemClock.uptimeMillis() - began < (secs + 6) * 1000) {
+                val n = rec.read(buf, 0, buf.size)
+                if (n <= 0) { if (n < 0) return null; continue }
+                // The sweep starts once the microphone is really giving sound: the remote takes a moment to wake.
+                if (played == 0L) { if (SystemClock.uptimeMillis() - began < 300) continue; play(pcm, rate); played = SystemClock.uptimeMillis() }
+                var sum = 0.0
+                for (i in 0 until minOf(n, all.size - got)) { val v = buf[i] / 32768f; all[got + i] = v; sum += v * v }
+                got += minOf(n, all.size - got)
+                val at = ((SystemClock.uptimeMillis() - played) / 1000.0 - RoomTune.LEAD_SECS) / RoomTune.SWEEP_SECS
+                val db = 10 * log10(sum / n + 1e-9)
+                if (at in 0.0..1.0) ui { graph.live += at.toFloat() to ((db + 70) / 60).toFloat().coerceIn(0.02f, 1f); graph.invalidate() }
+            }
+        } catch (e: Exception) { return null } finally { stopSound(); try { rec.stop() } catch (_: Exception) {}; rec.release() }
+        // Silence all the way through means the remote never opened its microphone.
+        if (got < all.size / 2 || all.all { abs(it) < 1e-4f }) return null
+        return RoomTune.hear(all.copyOf(got))
     }
 
-    private fun finishRun() {
-        if (!running) return
-        val (s, why) = tuned()
-        SoundProfile.save(this, s)
-        viz.mode = 4
-        say("Your Sound Is Tuned", why + "\nIt’s used for everything you play on this profile.")
-        handler.postDelayed({
-            if (!running) return@postDelayed
-            buttons.addView(pill("Done", primary = true) { finish() })
-            buttons.addView(pill("Back to Original Sound") {
-                SoundProfile.save(this, SoundProfile.Settings(0, 0, 0, s.dialogue, s.level, s.more)); finish()
-            }, LinearLayout.LayoutParams(-2, dp(this, 44f)).apply { marginStart = dp(this@RoomCalibrationActivity, 14f) })
-            buttons.getChildAt(0)?.requestFocus()
-        }, 500)
-    }
-
-    private fun pill(label: String, primary: Boolean = false, click: () -> Unit) = GlassUi.text(this, label, 15f, R.font.inter_semibold).apply {
-        val c = this@RoomCalibrationActivity
-        gravity = Gravity.CENTER; setPadding(dp(c, 26f), 0, dp(c, 26f), 0); isFocusable = true; isClickable = true
-        layoutParams = LinearLayout.LayoutParams(-2, dp(c, 44f))
-        fun paint(f: Boolean) {
-            background = GradientDrawable().apply { cornerRadius = dp(c, 22f).toFloat(); setColor(if (f) 0xFFFFFFFF.toInt() else if (primary) 0xCCFFFFFF.toInt() else 0x33FFFFFF) }
-            setTextColor(if (f || primary) 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
-        }
-        paint(false)
-        setOnFocusChangeListener { v, has -> paint(has); Motion.spring(v, if (has) 1.06f else 1f) }
-        setOnClickListener { click() }
-    }
-
-    // ---------- Real tones ----------
-
-    private val rate = 44_100
-
-    private fun playSamples(samples: ShortArray, done: () -> Unit) {
-        stopTone()
-        val t = try {
-            AudioTrack.Builder()
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
-                .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.size * 2).build()
-        } catch (e: Exception) { null }
-        if (t == null) { handler.postDelayed(done, 2000); return }
-        t.write(samples, 0, samples.size)
+    private fun play(pcm: ShortArray, rate: Int) {
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size * 2).build()
+        t.write(pcm, 0, pcm.size)
         track = t
         t.play()
-        handler.postDelayed({ stopTone(); if (running) done() }, samples.size / 2 * 1000L / rate + 200)
     }
 
-    private fun stopTone() { try { track?.stop() } catch (_: Exception) {}; try { track?.release() } catch (_: Exception) {}; track = null }
+    private fun stopSound() { val t = track; track = null; try { t?.stop() } catch (_: Exception) {}; try { t?.release() } catch (_: Exception) {} }
 
-    /** A logarithmic sweep 40 Hz → 14 kHz, gently faded in and out, at a comfortable level. */
-    private fun playSweep(secs: Double, done: () -> Unit) {
-        val n = (rate * secs).toInt()
-        val out = ShortArray(n * 2)
-        val f0 = 40.0; val f1 = 14_000.0; val k = Math.log(f1 / f0)
-        for (i in 0 until n) {
-            val t = i.toDouble() / rate
-            val phase = 2 * PI * f0 * secs / k * (Math.exp(t / secs * k) - 1)
-            val env = minOf(1.0, t / 0.3, (secs - t) / 0.3)
-            val v = (sin(phase) * env * 0.16 * Short.MAX_VALUE).toInt().toShort()
-            out[2 * i] = v; out[2 * i + 1] = v
-        }
-        viz.freqFor = { p -> f0 * Math.exp(p * k) }
-        playSamples(out, done)
+    private fun ui(f: () -> Unit) = runOnUiThread { if (running) f() }
+
+    // ---------- What's on screen ----------
+
+    private fun say(t: String, s: String) { title.text = t; step.text = s }
+
+    private fun failed(why: String) {
+        say("That Didn’t Work", "$why\nYour sound hasn’t been changed.")
+        graph.live.clear(); graph.before = null; graph.after = null; graph.invalidate()
+        choices("Try Again" to { begin() }, "Done" to { finish() })
     }
 
-    /** Short bursts in the voice range (300 Hz - 3 kHz). */
-    private fun playVoiceBand(secs: Double, done: () -> Unit) {
-        val n = (rate * secs).toInt()
-        val out = ShortArray(n * 2)
-        val rnd = java.util.Random(7)
-        var lp = 0.0; var hp = 0.0; var prev = 0.0
-        for (i in 0 until n) {
-            val t = i.toDouble() / rate
-            val burst = if ((t * 3).toInt() % 2 == 0) 1.0 else 0.0
-            val white = rnd.nextGaussian()
-            lp += 0.35 * (white - lp)                  // roll off the top
-            hp = 0.97 * (hp + lp - prev); prev = lp     // and the bottom
-            val env = burst * minOf(1.0, (t % (1.0 / 3)) / 0.03)
-            val v = (hp * env * 0.10 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
-            out[2 * i] = v; out[2 * i + 1] = v
-        }
-        playSamples(out, done)
+    private fun finished(t: String, s: String, kept: Boolean) {
+        say(t, s); graph.live.clear(); graph.invalidate()
+        if (kept) choices("Done" to { finish() }, "Undo" to { RoomTune.setOn(this, false); VirtualSurround.settings = SoundProfile.get(this); finish() })
+        else choices("Done" to { finish() })
     }
 
-    // ---------- The picture: rings that breathe, and bars that dance while it "listens" ----------
-
-    private class Viz(c: Context) : View(c) {
-        var mode = 0                 // 0 ready, 1 playing, 2 listening, 3 tuning, 4 done
-        var freqFor: ((Double) -> Double)? = null
-        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
-        private var t = 0f
-        private val bars = FloatArray(48) { 0.1f }
-        private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1000; repeatCount = ValueAnimator.INFINITE
-            addUpdateListener { t += 0.016f; step(); invalidate() }
+    private fun choices(vararg b: Pair<String, () -> Unit>) {
+        buttons.removeAllViews()
+        b.forEachIndexed { i, (label, click) ->
+            buttons.addView(GlassUi.text(this, label, 15f, R.font.inter_semibold).apply {
+                gravity = Gravity.CENTER; setPadding(dp(context, 30f), 0, dp(context, 30f), 0); minWidth = dp(context, 130f)
+                setTextColor(GlassUi.primaryText()); background = GlassUi.rowBackground(context, 22f, 0x2BFFFFFF)
+                isFocusable = true; isClickable = true
+                setOnClickListener { click() }
+                GlassUi.focusLift(this, 1.05f)
+            }, LinearLayout.LayoutParams(-2, dp(this, 44f)).apply { if (i > 0) marginStart = dp(this@RoomCalibrationActivity, 14f) })
         }
+        buttons.getChildAt(0)?.requestFocus()
+    }
 
-        override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
-        override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
-
-        private fun step() {
-            for (i in bars.indices) {
-                val target = when (mode) {
-                    1 -> (0.25f + 0.65f * (0.5f + 0.5f * kotlin.math.sin(t * 6f + i * 0.45f))) * (0.6f + 0.4f * Math.random().toFloat())
-                    2 -> 0.15f + 0.7f * Math.random().toFloat() * (1f - kotlin.math.abs(i - bars.size / 2f) / bars.size)
-                    3 -> 0.35f + 0.25f * kotlin.math.sin(t * 2f + i * 0.2f)
-                    4 -> 0.3f + 0.2f * kotlin.math.sin(i * 0.13f)                     // the tuned curve
-                    else -> 0.08f
-                }
-                bars[i] += (target - bars[i]) * 0.18f
-            }
-        }
+    /** While it listens: how loud the microphone hears the sweep. Afterwards: the room before (grey) and after (white). */
+    private class Graph(c: Context) : View(c) {
+        val live = ArrayList<Pair<Float, Float>>()
+        var before: DoubleArray? = null
+        var after: DoubleArray? = null
+        private val d = c.resources.displayMetrics.density
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f * d; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+        private val rule = Paint().apply { color = 0x24FFFFFF; strokeWidth = d }
+        private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GlassUi.SECONDARY; textSize = 13f * d; typeface = GlassUi.font(c, R.font.inter_medium); textAlign = Paint.Align.CENTER }
+        private val path = Path()
 
         override fun onDraw(canvas: Canvas) {
-            val d = resources.displayMetrics.density
-            val cx = width / 2f; val cy = height * 0.40f
-            // Rings breathing out from the middle, like sound filling the room.
-            for (k in 0 until 4) {
-                val p = ((t * 0.35f + k / 4f) % 1f)
-                ring.strokeWidth = 2f * d
-                ring.color = 0xFF5AC8FA.toInt(); ring.alpha = ((1f - p) * (if (mode == 0 || mode == 4) 70 else 150)).toInt()
-                canvas.drawCircle(cx, cy, (60 + p * 220) * d, ring)
+            val l = 28f * d; val r = width - 28f * d; val t = 24f * d; val b = height - 44f * d; val mid = (t + b) / 2
+            canvas.drawLine(l, mid, r, mid, rule)
+            listOf("Bass" to 0.12f, "Warmth" to 0.37f, "Voices" to 0.65f, "Detail" to 0.9f).forEach { (w, x) -> canvas.drawText(w, l + (r - l) * x, height - 16f * d, words) }
+            fun curve(v: DoubleArray, colour: Int) {
+                path.reset(); var px = 0f; var py = 0f; var first = true
+                for (i in v.indices) if (!v[i].isNaN()) {
+                    val x = l + (r - l) * i / (v.size - 1); val y = (mid - v[i] / 12.0 * (b - t) / 2).toFloat().coerceIn(t, b)
+                    if (first) path.moveTo(x, y) else path.cubicTo((px + x) / 2, py, (px + x) / 2, y, x, y)
+                    first = false; px = x; py = y
+                }
+                line.color = colour; canvas.drawPath(path, line)
             }
-            // The spectrum.
-            val w = 8f * d; val gap = 6f * d
-            val total = bars.size * (w + gap)
-            for (i in bars.indices) {
-                val h = bars[i] * 120f * d
-                val x = cx - total / 2 + i * (w + gap)
-                bar.color = if (mode == 4) 0xFF34C759.toInt() else 0xFFFFFFFF.toInt()
-                bar.alpha = 220
-                canvas.drawRoundRect(x, cy - h / 2, x + w, cy + h / 2, w / 2, w / 2, bar)
+            if (live.isNotEmpty()) {
+                path.reset()
+                live.forEachIndexed { i, (x, y) -> val px = l + (r - l) * x; val py = b - (b - t) * y; if (i == 0) path.moveTo(px, py) else path.lineTo(px, py) }
+                line.color = 0xFFFFFFFF.toInt(); canvas.drawPath(path, line)
+            } else {
+                before?.let { curve(it, if (after != null) 0x66FFFFFF else 0xFFFFFFFF.toInt()) }
+                after?.let { curve(it, 0xFFFFFFFF.toInt()) }
             }
         }
     }

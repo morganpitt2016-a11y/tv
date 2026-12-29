@@ -572,7 +572,7 @@ class PlayerActivity : Activity() {
         val extractors = androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
         val sources = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(this, extractors)
         // Audio Format (Settings → Video and Audio): Auto lets Dolby go straight to the soundbar; the others
-        // decode on the TV (so Sound Check, Enhance Dialogue and Reduce Loud Sounds work on everything).
+        // decode on the TV (so Tune to This Room, Enhance Dialogue and Reduce Loud Sounds work on everything).
         val format = if (audioFallback) "auto" else (Prefs.string(this, "audio_format") ?: "auto")
         // Auto: Dolby goes straight to the soundbar (full surround - decoding it here gave stereo and the sound profile
         // can't attach to it anyway); everything else is decoded here, where the sound profile shapes it.
@@ -2143,7 +2143,7 @@ class PlayerActivity : Activity() {
 
     private fun soundLabel(): String {
         val s = SoundProfile.get(this)
-        return when { s.flat -> "Original"; else -> listOfNotNull(if (SoundProfile.calibrated(this)) "Tuned" else null,
+        return when { s.flat -> "Original"; else -> listOfNotNull(if (s.room.isNotEmpty()) "Tuned" else null,
             if (s.dialogue) (if (s.more) "Enhance More" else "Enhance Dialogue") else null, if (s.level) "Reduce Loud Sounds" else null).joinToString(" · ").ifBlank { "Custom" } }
     }
 
@@ -2211,7 +2211,7 @@ class PlayerActivity : Activity() {
         val passthrough = player?.audioFormat?.sampleMimeType?.let { it.contains("ac3") || it.contains("dts") || it.contains("eac3") } == true
         GlassDialog(this).title("Sound").message(SoundProfile.describe(s) +
                 (if (passthrough) "\n\nThis programme’s Dolby sound may go straight to your soundbar, which then does its own processing." else ""))
-            .button("Sound Check…", GlassDialog.Style.BOLD) {
+            .button("Listening Test…", GlassDialog.Style.BOLD) {
                 SoundProfile.soundCheck(this, { applySound(it.copy(dialogue = s.dialogue, more = s.more)) }) { r ->
                     val keep = r.copy(dialogue = s.dialogue, more = s.more); SoundProfile.save(this, keep); applySound(keep)
                 }
@@ -2220,7 +2220,7 @@ class PlayerActivity : Activity() {
             .toggle("Reduce Loud Sounds", s.level) {
                 val n = SoundProfile.get(this).let { it.copy(level = !it.level) }; SoundProfile.save(this, n); applySound(n)
             }
-            .button("Back to the Original Sound") { val n = SoundProfile.Settings(0, 0, 0, false, false); SoundProfile.save(this, n); applySound(n) }
+            .button("Back to the Original Sound") { applySound(SoundProfile.original(this)) }
             .button("Done").show()
     }
 
@@ -2562,7 +2562,7 @@ class PlayerActivity : Activity() {
         out += PlayerControls.Row("Sound", head = true)
         row("Enhance Dialogue", dlgName(SoundProfile.dialogueLevel(this)).replace("Enhance More", "More").replace("Enhance", "On")) { cycleDialogue() }
         row("Reduce Loud Sounds", on = st.level) { val n = SoundProfile.get(this).let { it.copy(level = !it.level) }; SoundProfile.save(this, n); applySound(n) }
-        row("Original Sound", on = st.flat) { val n = SoundProfile.Settings(0, 0, 0, false, false); SoundProfile.save(this, n); applySound(n) }
+        row("Original Sound", on = st.flat) { applySound(SoundProfile.original(this)) }
         // A/B: our Virtual Surround mixer, or Dolby straight to the soundbar (its own surround) - same scene, both ways.
         val fmt = Prefs.string(this, "audio_format") ?: "auto"
         row("Output", when (fmt) { "virtual" -> "Virtual Surround"; "auto" -> "Dolby to Soundbar"; "decode" -> "Decode on TV"; else -> "Stereo" }) {
@@ -2570,7 +2570,8 @@ class PlayerActivity : Activity() {
         }
         row("Listening Test") { ctl?.hide(); SoundProfile.soundCheck(this, { applySound(it.copy(dialogue = st.dialogue, more = st.more)) }) { r ->
             val keep = r.copy(dialogue = st.dialogue, more = st.more); SoundProfile.save(this, keep); applySound(keep) } }
-        row("Tune to This Room") { ctl?.hide(); startActivity(Intent(this, RoomCalibrationActivity::class.java)) }
+        if (RoomTune.done(this)) row("Tuned to This Room", on = RoomTune.on(this)) { RoomTune.setOn(this, !RoomTune.on(this)); applySound(SoundProfile.get(this)) }
+        row(if (RoomTune.done(this)) "Tune Again" else "Tune to This Room") { ctl?.hide(); startActivity(Intent(this, RoomCalibrationActivity::class.java)) }
         return out
     }
 

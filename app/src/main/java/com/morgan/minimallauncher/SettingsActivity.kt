@@ -227,10 +227,10 @@ class SettingsActivity : AppCompatActivity() {
             }
             vrow("Night Sound", { onOff(Prefs.bool(this, "night_sound", true)) }) { Prefs.setBool(this, "night_sound", !Prefs.bool(this, "night_sound", true)); VirtualSurround.nightAllowed = Prefs.bool(this, "night_sound", true); refreshValues() }
             vrow("Still Watching?", { onOff(Prefs.bool(this, "sleep_check", true)) }) { Prefs.setBool(this, "sleep_check", !Prefs.bool(this, "sleep_check", true)); refreshValues() }
-            vrow("Sound Check", { if (SoundProfile.calibrated(this)) "Tuned" else "Not set up" }, chevron = true) { soundCheckInfo() }
+            vrow("Tune to This Room", { if (!RoomTune.done(this)) "Not Set Up" else onOff(RoomTune.on(this)) }, chevron = true) { soundCheckInfo() }
             vrow("Audio Language", { langName(Prefs.string(this, "audio_lang") ?: "auto") }, chevron = true) { pickLanguage() }
         }
-        footnote("Like Apple TV. Auto sends Dolby surround straight to a soundbar that supports it. Enhance Dialogue, Reduce Loud Sounds and Sound Check shape everything the TV decodes itself - choose “Decode on TV” to use them on Dolby programmes too. These apply to films, episodes and live TV in the built-in player, for this profile.")
+        footnote("Like Apple TV. Auto sends Dolby surround straight to a soundbar that supports it. Enhance Dialogue, Reduce Loud Sounds, the Equalizer and Tune to This Room shape everything the TV decodes itself - choose “Decode on TV” to use them on Dolby programmes too. These apply to films, episodes and live TV in the built-in player, for this profile.")
         footnote("Morgan's Subtitles: when a film or episode has no subtitles in its file, the TV makes them itself from the film's own dialogue, as you watch (turn them on in the player's Subtitles menu). Nothing leaves the TV. The speech model (about 100 MB, free and open-source) downloads the first time; a finished film is kept in your shared library, so every TV has it straight away next time.")
         footnote("Auto Subtitles: when music or explosions drown out the voices (in 5.1 films and shows with subtitles), the subtitles appear for that line, then fade away. Night Sound: from 10 pm to 7 am loud bangs are evened out and quiet voices lifted. Still Watching?: late at night, after 90 minutes with nothing pressed, the TV checks - if you've nodded off, sound and lights fade over a minute, it pauses where you were, and the lights switch off.")
         group {
@@ -785,13 +785,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun soundCheckInfo() {
-        val s = SoundProfile.get(this)
-        GlassDialog(this).title("Sound Check")
-            .message(SoundProfile.describe(s) + "\n\nAutomatic: test tones play out of the TV and the sound is tuned for your setup - about 20 seconds.\n\n" +
-                "Listening Test: a few “A or B?” choices on whatever’s playing (in the player: ↑ on the progress bar → Sound).")
-            .button("Calibrate Automatically", GlassDialog.Style.BOLD) { startActivity(android.content.Intent(this, RoomCalibrationActivity::class.java)) }
-            .button("Reset to the Original Sound") { SoundProfile.save(this, SoundProfile.Settings(0, 0, 0, s.dialogue, s.level, s.more)); refreshValues() }
-            .button("Done").show()
+        val done = RoomTune.done(this)
+        val d = GlassDialog(this).title("Tune to This Room")
+            .message((if (done) SoundProfile.describe(SoundProfile.get(this)) + "\n\n" else "") +
+                "Three short sweeps play, and the remote’s microphone hears what your room does to them from where you sit. It takes about half a minute.\n\n" +
+                "To choose by ear instead, open Sound while something’s playing and pick Listening Test.")
+            .button(if (done) "Tune Again" else "Start", GlassDialog.Style.BOLD) { startActivity(android.content.Intent(this, RoomCalibrationActivity::class.java)) }
+        if (done) d.button(if (RoomTune.on(this)) "Turn Off" else "Turn On") { RoomTune.setOn(this, !RoomTune.on(this)); VirtualSurround.settings = SoundProfile.get(this); refreshValues() }
+        d.button("Done").show()
     }
 
     private val LANGS = listOf("auto" to "Auto (TV Language)", "en" to "English", "fr" to "French", "es" to "Spanish", "de" to "German", "it" to "Italian",

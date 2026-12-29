@@ -76,7 +76,7 @@ object VirtualSurround {
     }.toTypedArray()
 
     /** One second-order filter (RBJ cookbook), run on one signal. */
-    private class Biquad {
+    internal class Biquad {
         var b0 = 1f; var b1 = 0f; var b2 = 0f; var a1 = 0f; var a2 = 0f
         private var x1 = 0f; private var x2 = 0f; private var y1 = 0f; private var y2 = 0f
         fun run(x: Float): Float {
@@ -85,6 +85,12 @@ object VirtualSurround {
             return y
         }
         fun clear() { x1 = 0f; x2 = 0f; y1 = 0f; y2 = 0f }
+        /** What it does to a note at [f], in dB. */
+        fun db(f: Double, fs: Int): Double {
+            val w = 2 * Math.PI * f / fs; val c = cos(w); val s = sin(w); val c2 = cos(2 * w); val s2 = sin(2 * w)
+            val nr = b0 + b1 * c + b2 * c2; val ni = b1 * s + b2 * s2; val dr = 1 + a1 * c + a2 * c2; val di = a1 * s + a2 * s2
+            return 10 * log10((nr * nr + ni * ni) / (dr * dr + di * di))
+        }
         private fun set(nb0: Double, nb1: Double, nb2: Double, na0: Double, na1: Double, na2: Double) {
             b0 = (nb0 / na0).toFloat(); b1 = (nb1 / na0).toFloat(); b2 = (nb2 / na0).toFloat()
             a1 = (na1 / na0).toFloat(); a2 = (na2 / na0).toFloat()
@@ -150,6 +156,8 @@ object VirtualSurround {
         // User EQ (Settings > Equalizer): sub + 5 bands, applied to the finished stereo. Flat by default = no-op.
         private val eqL = Array(6) { Biquad() }; private val eqR = Array(6) { Biquad() }
         private var eqOn = false
+        // Tune to This Room: what the remote's microphone found, evened out.
+        private val roomL = Array(5) { Biquad() }; private val roomR = Array(5) { Biquad() }; private var roomN = 0
         // Front widening (crosstalk cancellation, as 3D virtualisers do it): the side signal feeds back a little, delayed by
         // the time sound takes between your ears and softened as your head would - cancelling what reaches the "wrong"
         // ear, so sound seems to come from well beyond the ends of the soundbar. Only the side (not the voices).
@@ -209,7 +217,7 @@ object VirtualSurround {
             rearBuf.forEach { it.fill(0f) }; rearLp.fill(0f); rearLow.fill(0f); limL.fill(0f); limR.fill(0f); hold = 0f; gain = 1f
             (xoL + xoR + xhL + xhR).forEach { it.clear() }; lowEnv = 0f; lowGain = 1f
             xtcBuf.fill(0f); xtcLp = 0f; sideLow = 0f; apX.fill(0f); apY.fill(0f); xtcTop.clear()
-            (eqL + eqR).forEach { it.clear() }
+            (eqL + eqR + roomL + roomR).forEach { it.clear() }
             listOf(vbHp, vbLp, vbOutHp, vbOutLp).forEach { it.clear() }; vbEnv = 0f
         }
 
@@ -223,6 +231,8 @@ object VirtualSurround {
                 eq[2].peak(fs, 300.0, s.eq2.toDouble(), 1.0); eq[3].peak(fs, 1000.0, s.eq3.toDouble(), 1.0)
                 eq[4].peak(fs, 4000.0, s.eq4.toDouble(), 1.0); eq[5].highShelf(fs, 12000.0, s.eq5.toDouble())
             }
+            roomN = s.room.size.coerceAtMost(roomL.size)
+            for (i in 0 until roomN) s.room[i].let { p -> for (b in listOf(roomL[i], roomR[i])) b.peak(fs, p.hz.toDouble(), p.db.toDouble(), p.q.toDouble()) }
             val dlg = if (!s.dialogue) 0.0 else if (s.more) 8.0 else 5.0
             val boost = 10f.pow((dlg * 0.8 / 20).toFloat())
             coeffs = if (surround) rows(n, boost) else plain(n, boost)
@@ -341,6 +351,7 @@ object VirtualSurround {
                 }
                 l = md + sd; r = md - sd
                 if (eqOn) { for (b in eqL) l = b.run(l); for (b in eqR) r = b.run(r) }
+                for (i in 0 until roomN) { l = roomL[i].run(l); r = roomR[i].run(r) }
                 // Split at 120 Hz with a Linkwitz-Riley crossover (as in speaker crossovers): the two bands add back flat.
                 var lowL = xoL[1].run(xoL[0].run(l)); var lowR = xoR[1].run(xoR[0].run(r))
                 val highL = xhL[1].run(xhL[0].run(l)); val highR = xhR[1].run(xhR[0].run(r))

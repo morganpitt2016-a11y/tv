@@ -15,8 +15,10 @@ import android.media.audiofx.DynamicsProcessing
 object SoundProfile {
     data class Settings(val bass: Int, val clarity: Int, val treble: Int, val dialogue: Boolean, val level: Boolean, val more: Boolean = false,
                         // User EQ (dB): sub (~50 Hz), then 5 bands 120 Hz / 300 Hz / 1 kHz / 4 kHz / 12 kHz. 0 = flat.
-                        val sub: Int = 0, val eq1: Int = 0, val eq2: Int = 0, val eq3: Int = 0, val eq4: Int = 0, val eq5: Int = 0) {
-        val flat get() = bass == 0 && clarity == 0 && treble == 0 && !dialogue && !level
+                        val sub: Int = 0, val eq1: Int = 0, val eq2: Int = 0, val eq3: Int = 0, val eq4: Int = 0, val eq5: Int = 0,
+                        /** Tune to This Room's corrections. */
+                        val room: List<RoomTune.Peak> = emptyList()) {
+        val flat get() = bass == 0 && clarity == 0 && treble == 0 && !dialogue && !level && eqFlat && room.isEmpty()
         val eqFlat get() = sub == 0 && eq1 == 0 && eq2 == 0 && eq3 == 0 && eq4 == 0 && eq5 == 0
         val eqBands get() = intArrayOf(sub, eq1, eq2, eq3, eq4, eq5)
     }
@@ -27,7 +29,7 @@ object SoundProfile {
         Prefs.int(c, k(c, "bass"), 0), Prefs.int(c, k(c, "clarity"), 0), Prefs.int(c, k(c, "treble"), 0),
         dialogueLevel(c) > 0, Prefs.bool(c, k(c, "level"), false), dialogueLevel(c) > 1,
         Prefs.int(c, k(c, "sub"), 0), Prefs.int(c, k(c, "eq1"), 0), Prefs.int(c, k(c, "eq2"), 0),
-        Prefs.int(c, k(c, "eq3"), 0), Prefs.int(c, k(c, "eq4"), 0), Prefs.int(c, k(c, "eq5"), 0))
+        Prefs.int(c, k(c, "eq3"), 0), Prefs.int(c, k(c, "eq4"), 0), Prefs.int(c, k(c, "eq5"), 0), RoomTune.now(c))
 
     /** Enhance Dialogue, as Apple has it: 0 Off, 1 Enhance, 2 Enhance More. */
     fun dialogueLevel(c: Context) = Prefs.int(c, k(c, "dlg"), if (Prefs.bool(c, k(c, "dialogue"), false)) 1 else 0)
@@ -37,7 +39,13 @@ object SoundProfile {
         Prefs.setInt(c, k(c, "bass"), s.bass); Prefs.setInt(c, k(c, "clarity"), s.clarity); Prefs.setInt(c, k(c, "treble"), s.treble)
         Prefs.setBool(c, k(c, "dialogue"), s.dialogue); Prefs.setBool(c, k(c, "level"), s.level)
         Prefs.setInt(c, k(c, "dlg"), if (!s.dialogue) 0 else if (s.more) 2 else 1)
-        Prefs.setBool(c, k(c, "calibrated"), true)
+    }
+
+    /** Everything off: just as it was made. The room's tuning is kept, only switched off. */
+    fun original(c: Context): Settings {
+        val s = Settings(0, 0, 0, false, false)
+        save(c, s); saveEq(c, s); RoomTune.setOn(c, false)
+        return s
     }
 
     /** The EQ bands on their own (Settings › Equalizer), kept separate from Sound Check's calibration. */
@@ -45,8 +53,6 @@ object SoundProfile {
         Prefs.setInt(c, k(c, "sub"), s.sub); Prefs.setInt(c, k(c, "eq1"), s.eq1); Prefs.setInt(c, k(c, "eq2"), s.eq2)
         Prefs.setInt(c, k(c, "eq3"), s.eq3); Prefs.setInt(c, k(c, "eq4"), s.eq4); Prefs.setInt(c, k(c, "eq5"), s.eq5)
     }
-
-    fun calibrated(c: Context) = Prefs.bool(c, k(c, "calibrated"), false)
 
     /**
      * The effect on one player's sound. Call [apply] whenever the settings change; [release] when done.
@@ -78,7 +84,12 @@ object SoundProfile {
                         dlg * 0.4f + s.clarity * 0.5f + s.treble * 0.4f,
                         s.treble.toFloat())
                     val eq = e.getPreEqByChannelIndex(ch)
-                    for (i in CUTS.indices) eq.getBand(i).let { b -> b.isEnabled = true; b.gain = gains[i]; eq.setBand(i, b) }
+                    // The Equalizer and the room's tuning on top (the bass channel only gets bass).
+                    for (i in CUTS.indices) eq.getBand(i).let { b ->
+                        b.isEnabled = true
+                        b.gain = gains[STEPS.indexOfFirst { CUTS[i] <= it }] + (if (lfe) s.sub.toFloat() else extra(s, i))
+                        eq.setBand(i, b)
+                    }
                     eq.isEnabled = true
                     e.setPreEqByChannelIndex(ch, eq)
                     // Reduce Loud Sounds: gentle compression with make-up gain.
@@ -119,7 +130,15 @@ object SoundProfile {
     }
 
     private const val MAX_CH = 8
-    private val CUTS = floatArrayOf(150f, 600f, 3_500f, 8_000f, 20_000f)
+    /** Bass, warmth, voices, detail, sparkle: where each of the profile's five steps ends. */
+    private val STEPS = floatArrayOf(150f, 600f, 3_500f, 8_000f, 20_000f)
+    /** The effect's own bands: finer, so the Equalizer and the room's tuning fit. */
+    private val CUTS = floatArrayOf(60f, 100f, 150f, 210f, 300f, 420f, 600f, 850f, 1_200f, 1_700f, 2_400f, 3_500f, 5_000f, 8_000f, 12_000f, 20_000f)
+    private fun extra(s: Settings, i: Int): Float {
+        val hz = if (i == 0) 40.0 else kotlin.math.sqrt(CUTS[i - 1].toDouble() * CUTS[i])
+        val user = when { hz < 80 -> s.sub; hz < 190 -> s.eq1; hz < 550 -> s.eq2; hz < 2_000 -> s.eq3; hz < 7_000 -> s.eq4; else -> s.eq5 }
+        return user + RoomTune.response(s.room, hz).toFloat()
+    }
 
     // ---------- Sound Check: "A or B?" on whatever's playing ----------
 
@@ -130,7 +149,7 @@ object SoundProfile {
      * The person keeps watching while choosing, so it's their real speakers, room and ears being tuned.
      */
     fun soundCheck(a: Activity, preview: (Settings) -> Unit, done: (Settings) -> Unit) {
-        var cur = Settings(0, 0, 0, false, false)
+        var cur = get(a).copy(bass = 0, clarity = 0, treble = 0, dialogue = false, level = false, more = false)
         val steps = listOf(
             Step("Bass", "Listen to the low sounds - music, footsteps, engines.", { it.copy(bass = 0) }, { it.copy(bass = 5) }),
             Step("Bass, closer", "Nearly there - which has the fuller sound without booming?", { it.copy(bass = (it.bass - 2).coerceAtLeast(-4)) }, { it.copy(bass = it.bass + 2) }),
@@ -141,14 +160,14 @@ object SoundProfile {
         fun run(i: Int, showing: Char) {
             if (i >= steps.size) {
                 preview(cur); done(cur)
-                GlassDialog(a).title("Sound Check Done").message(describe(cur) + "\n\nIt’s saved for this profile and used for everything you play. Run it again any time from Playback → Sound.")
+                GlassDialog(a).title("Listening Test Done").message(describe(cur) + "\n\nIt’s saved for this profile and used for everything you play. Run it again any time from Playback → Sound.")
                     .button("Lovely", GlassDialog.Style.BOLD).show()
                 return
             }
             val st = steps[i]
             val sa = st.a(cur); val sb = st.b(cur)
             preview(if (showing == 'B') sb else sa)
-            GlassDialog(a).title("Sound Check ${i + 1} of ${steps.size} · ${st.title}")
+            GlassDialog(a).title("Listening Test ${i + 1} of ${steps.size} · ${st.title}")
                 .message("${st.hint}\n\nNow playing: Sound $showing. Switch between them, then pick the one you like.")
                 .button((if (showing == 'A') "▶ " else "") + "Listen to Sound A") { run(i, 'A') }
                 .button((if (showing == 'B') "▶ " else "") + "Listen to Sound B") { run(i, 'B') }
@@ -158,7 +177,7 @@ object SoundProfile {
                 .focusButton(if (showing == 'A') 0 else 1)
                 .show()
         }
-        GlassDialog(a).title("Sound Check").message("A few quick listening tests on what’s playing now - like an eye test for your ears and your room. " +
+        GlassDialog(a).title("Listening Test").message("A few quick listening tests on what’s playing now - like an eye test for your ears and your room. " +
             "Keep the volume where you normally have it. Works best on something with talking and music.")
             .button("Start", GlassDialog.Style.BOLD) { run(0, 'A') }.button("Not Now").show()
     }
@@ -171,6 +190,8 @@ object SoundProfile {
         if (s.treble > 0) parts += "more detail"
         if (s.dialogue) parts += if (s.more) "Enhance Dialogue (More)" else "Enhance Dialogue"
         if (s.level) parts += "Reduce Loud Sounds"
+        if (!s.eqFlat) parts += "your Equalizer"
+        if (s.room.isNotEmpty()) parts += "tuned to this room"
         return "Your sound: " + parts.joinToString(", ") + "."
     }
 }

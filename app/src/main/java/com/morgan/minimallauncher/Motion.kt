@@ -119,6 +119,8 @@ object Motion {
         settle(v, DynamicAnimation.ROTATION_X); settle(v, DynamicAnimation.ROTATION_Y)
         if (pic != null && pic.width > 0) {
             pic.animate().cancel()
+            // Landing on a tile while its picture is still fading in stopped the fade and left it half see-through.
+            if (pic.alpha < 0.9f) pic.animate().alpha(1f).setDuration(FADE).start()
             // Slightly larger so the slide never shows an edge; it stays at this size while focused, as on tvOS.
             pic.scaleX = 1.06f; pic.scaleY = 1.06f
             pic.translationX = -6f * d * dx; pic.translationY = -5f * d * dy
