@@ -235,6 +235,14 @@ object Ring {
         if (!signedIn(c)) return "ring: not signed in"
         val list = try { cameras(c, fresh = true) } catch (e: Exception) { return "ring: signed in, but ${e.javaClass.simpleName} ${e.message}" }
         return "ring: signed in · ${list.count { it.bell }} doorbells, ${list.count { !it.bell }} cameras · " +
-            list.joinToString { (if (it.battery) "battery" else "wired") + (if (it.offline) " offline" else "") + (if (it.liveOff) " live view off" else "") } + " · pop-ups ${if (bellOn(c)) RingBell.state else "off"}"
+            list.joinToString { (if (it.battery) "battery" else "wired") + (if (it.offline) " offline" else "") + (if (it.liveOff) " live view off" else "") } + " · pop-ups ${if (bellOn(c)) RingBell.state else "off"}" + signal(c, list)
+    }
+
+    /** How well each one in use hears your Wi-Fi: about -50 is strong, below -70 is weak. Never the network's name. */
+    private fun signal(c: Context, list: List<Camera>) = list.filter { !it.offline }.joinToString("") { cam ->
+        try {
+            val h = call(c, "GET", API + (if (cam.bell) "doorbots/" else "cameras/") + cam.id + "/health").ok("health").json().optJSONObject("device_health")
+            " · Wi-Fi ${h?.opt("latest_signal_strength")} (${h?.opt("latest_signal_category")}), usually ${h?.opt("average_signal_strength")}, battery ${h?.opt("battery_percentage")}"
+        } catch (e: Exception) { " · Wi-Fi unknown" }
     }
 }
