@@ -359,7 +359,8 @@ class LiveSubtitles(
                     lastReport = android.os.SystemClock.uptimeMillis()
                     onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines, ${workMs / 10 / (heardMs / 1000).coerceAtLeast(1)}% of real time; ${extras.cost()}, $soundsMade captions, $coloured lines coloured")
                     // Speech has to be written well inside the time it takes to say it, or the lines fall behind the film.
-                    if (loaded == SubtitleModel.Model.PARAKEET && heardMs > 60_000 && workMs > heardMs * 7 / 10) {
+                    // Well ahead anyway: a busy minute, not a slow TV.
+                    if (loaded == SubtitleModel.Model.PARAKEET && heardMs > 60_000 && workMs > heardMs * 7 / 10 && readMs - playheadMs() < 30_000) {
                         SubtitleModel.tooSlow(app); onStatus("Parakeet is too slow on this TV - the lighter model from the next film")
                     }
                 }
