@@ -218,6 +218,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        backFromXbox()
         goToTop()
     }
 
@@ -237,8 +238,17 @@ class MainActivity : AppCompatActivity() {
 
     private var xboxLookedAt = 0L
 
+    /** Someone is here again: the lights the Xbox left green go back to the home screen's own. */
+    private fun backFromXbox() {
+        if (!PowerUp.left && !PowerUp.away) return
+        PowerUp.left = false; PowerUp.away = false
+        if (wallLights.enabled()) lightRoom.run() else LightsMode.afterFilm(this)?.let { LightsMode.show(this, it, follows = true) }
+    }
+
     override fun onResume() {
         super.onResume()
+        PowerUp.homeShowing = true
+        if (!PowerUp.away) backFromXbox()
         // An Xbox on this network gets its own tile (looked for now and then, once the screen has settled).
         if (android.os.SystemClock.elapsedRealtime().let { xboxLookedAt == 0L || it - xboxLookedAt > 10 * 60_000L }) {
             xboxLookedAt = android.os.SystemClock.elapsedRealtime()
@@ -292,6 +302,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         ScoreOverlay.stepAside(false)
         super.onPause()
+        PowerUp.homeShowing = false
         handler.removeCallbacks(clockTick)
         handler.removeCallbacks(ambientTick)
         handler.removeCallbacks(startDimming)
@@ -320,6 +331,7 @@ class MainActivity : AppCompatActivity() {
         if (VoiceActivity.isVoiceKey(event)) return VoiceActivity.key(this, event)
         if (Coach.onKey(this, event) { coachTarget(it) }) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
+            backFromXbox()
             val wasDim = resting || (idleDim.visibility == View.VISIBLE && idleDim.alpha > 0.08f)
             wake()
             // The first press only wakes a dimmed screen (like tvOS).
@@ -646,7 +658,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The room's lights follow the picture that's up (once it has settled, not every app you pass). */
-    private val lightRoom = Runnable { (if (resting) lastPhoto else filmBlur ?: lastPhoto)?.let { wallLights.show(it) } }
+    private val lightRoom = Runnable { if (!PowerUp.away) (if (resting) lastPhoto else filmBlur ?: lastPhoto)?.let { wallLights.show(it) } }
     private fun lightRoomSoon() { handler.removeCallbacks(lightRoom); handler.postDelayed(lightRoom, 1_500) }
 
     private fun fade(v: View, to: Float, ms: Long, hide: Boolean = false) {

@@ -12,8 +12,9 @@ import android.view.animation.OvershootInterpolator
  */
 object LaunchTransition {
 
-    fun open(activity: Activity, from: View?, start: (android.os.Bundle?) -> Unit) {
-        val options = from?.takeIf { it.width > 0 && it.height > 0 }?.let {
+    /** [toBlack]: the home screen sinks into the dark instead (the Xbox). */
+    fun open(activity: Activity, from: View?, toBlack: Boolean = false, start: (android.os.Bundle?) -> Unit) {
+        val options = if (toBlack) ActivityOptions.makeCustomAnimation(activity, R.anim.to_black, R.anim.stay).toBundle() else from?.takeIf { it.width > 0 && it.height > 0 }?.let {
             try { ActivityOptions.makeScaleUpAnimation(it, 0, 0, it.width, it.height).toBundle() } catch (e: Exception) { null }
         }
         from?.let { v ->

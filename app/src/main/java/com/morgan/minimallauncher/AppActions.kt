@@ -12,7 +12,7 @@ object AppActions {
         val intent = app.launchIntent ?: return
         RecentAppsTracker.recordOpened(activity, app.packageName)
         try {
-            LaunchTransition.open(activity, from) { options ->
+            LaunchTransition.open(activity, from, toBlack = app.packageName == Xbox.PKG && !XboxPlay.overWifi(activity)) { options ->
                 try { activity.startActivity(intent, options) } catch (e: Exception) { LaunchTransition.reset(); GlassUi.toast(activity, "${app.label} couldn’t be opened") }
             }
         } catch (e: Exception) {

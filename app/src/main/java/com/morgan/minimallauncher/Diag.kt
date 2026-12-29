@@ -144,6 +144,10 @@ object Diag {
             cmd == "subload" -> thread(isDaemon = true) { send(app, "subload", try { LiveSubtitles.loadTest(app) } catch (e: Throwable) { "${e.javaClass.simpleName}: ${e.message}" }) }
             cmd == "ring" -> thread(isDaemon = true) { send(app, "ring", Ring.status(app)) }
             cmd == "ringalerts" -> thread(isDaemon = true) { send(app, "ring", Ring.tryAlerts(app)) }
+            cmd.startsWith("powerup") -> main.post {        // powerup <ms>: the Xbox opening, as if it took that long to wake; wakes and switches nothing
+                app.startActivity(android.content.Intent(app, XboxActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(XboxActivity.REHEARSE, (cmd.removePrefix("powerup").trim().toIntOrNull() ?: 4_000).coerceIn(0, 30_000)))
+            }
             cmd.startsWith("xboxtry") -> {        // xboxtry <windows|android|…> <kbps> <1920x1080> <other sizes fine 0|1> <say the limit 0|1>; on its own: back to normal
                 Prefs.setString(app, XboxPlay.PICTURE, cmd.removePrefix("xboxtry").trim().ifEmpty { null })
                 send(app, "xbox", "picture now: ${XboxPlay.picture(app)}")
