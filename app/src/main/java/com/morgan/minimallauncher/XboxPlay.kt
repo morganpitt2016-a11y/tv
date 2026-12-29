@@ -209,21 +209,28 @@ internal object XboxPlay {
     class Session internal constructor(internal val base: String, internal val path: String)
 
     private fun gs(c: Context, method: String, url: String, body: String? = null) = home(c).let { h ->
-        ask(method, url, body, mapOf("Authorization" to "Bearer ${h.key}", "X-Gssv-Client" to "XboxComBrowser", "X-MS-Device-Info" to about(picture(c).first)))
+        ask(method, url, body, mapOf("Authorization" to "Bearer ${h.key}", "X-Gssv-Client" to "XboxComBrowser", "X-MS-Device-Info" to about(picture(c))))
     }
 
     /** What this is. The system named here is how you ask for the size of the picture: 1080 for "windows", 720 for "android". */
-    private fun about(size: String): String = JSONObject()
+    private fun about(p: Picture): String = JSONObject()
         .put("appInfo", JSONObject().put("env", JSONObject().put("clientAppId", "www.xbox.com").put("clientAppType", "browser").put("clientAppVersion", "21.1.98")
             .put("clientSdkVersion", "8.5.3").put("httpEnvironment", "prod").put("sdkInstallId", "")))
         .put("dev", JSONObject().put("hw", JSONObject().put("make", Build.MANUFACTURER).put("model", Build.MODEL).put("sdktype", "web"))
-            .put("os", JSONObject().put("name", size).put("ver", Build.VERSION.RELEASE).put("platform", "desktop"))
-            .put("displayInfo", JSONObject().put("dimensions", JSONObject().put("widthInPixels", 1920).put("heightInPixels", 1080)).put("pixelDensity", JSONObject().put("dpiX", 1).put("dpiY", 1)))).toString()
-    /** Which system to name, and the most the picture may use in kbps. Kept for this TV. */
-    fun picture(c: Context): Pair<String, Int> = (Prefs.string(c, NAME) ?: "windows") to Prefs.int(c, CAP, 10_000)
-    fun setPicture(c: Context, name: String?, kbps: Int) { Prefs.setString(c, NAME, name?.filter { it.isLetter() }?.ifEmpty { null }); Prefs.setInt(c, CAP, kbps.coerceIn(0, 40_000)) }
-    const val NAME = "xbox_name"
-    const val CAP = "xbox_kbps"
+            .put("os", JSONObject().put("name", p.name).put("ver", Build.VERSION.RELEASE).put("platform", "desktop"))
+            .put("displayInfo", JSONObject().put("dimensions", JSONObject().put("widthInPixels", p.wide).put("heightInPixels", p.high)).put("pixelDensity", JSONObject().put("dpiX", 1).put("dpiY", 1)))).toString()
+    /** How the picture is asked for: the system named, the most it may use in kbps, its size, and two ways of saying so. Kept for this TV. */
+    data class Picture(val name: String = "windows", val kbps: Int = 10_000, val wide: Int = 1920, val high: Int = 1080, val custom: Boolean = true, val limit: Boolean = false) {
+        override fun toString() = "$name $kbps ${wide}x$high ${if (custom) 1 else 0} ${if (limit) 1 else 0}"
+    }
+    internal fun picture(words: String?): Picture {
+        val d = Picture(); val a = words.orEmpty().trim().split(' ')
+        val size = a.getOrNull(2)?.split('x')?.mapNotNull { it.toIntOrNull()?.coerceIn(320, 3840) }?.takeIf { it.size == 2 } ?: listOf(d.wide, d.high)
+        return Picture(a[0].filter { it.isLetter() }.ifEmpty { d.name }, a.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 40_000) ?: d.kbps, size[0], size[1],
+            a.getOrNull(3)?.let { it == "1" } ?: d.custom, a.getOrNull(4)?.let { it == "1" } ?: d.limit)
+    }
+    fun picture(c: Context) = picture(Prefs.string(c, PICTURE))
+    const val PICTURE = "xbox_picture"
 
     /** Asks your Xbox to start sending. It wakes if it's asleep, which can take most of a minute: see [state]. */
     fun start(c: Context): Session {
@@ -237,7 +244,7 @@ internal object XboxPlay {
         val r = gs(c, "POST", "$base/v5/sessions/home/play", JSONObject().put("clientSessionId", "").put("titleId", "").put("systemUpdateGroup", "").put("serverId", id)
             .put("fallbackRegionNames", JSONArray()).put("settings", JSONObject().put("nanoVersion", "V3;WebrtcTransport.dll").put("enableOptionalDataCollection", false)
                 .put("enableTextToSpeech", false).put("highContrast", 0).put("locale", java.util.Locale.getDefault().toLanguageTag()).put("useIceConnection", false)
-                .put("timezoneOffsetMinutes", java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000).put("sdkType", "web").put("osName", picture(c).first)).toString()).ok("play")
+                .put("timezoneOffsetMinutes", java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000).put("sdkType", "web").put("osName", picture(c).name)).toString()).ok("play")
         val path = r.json().optString("sessionPath").trim('/')
         if (!path.startsWith("v5/sessions/home/")) throw Problem("Xbox didn’t answer properly. Try again.", "play: no session")
         return Session(base, path)

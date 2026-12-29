@@ -49,4 +49,11 @@ class XboxPlayTest {
         assertEquals(65535, XboxPad.trigger(1f)); assertEquals(0, XboxPad.trigger(-1f))
         assertEquals(XboxPad.LEFT or XboxPad.DOWN, XboxPad.hat(-1f, 1f)); assertEquals(0, XboxPad.hat(0f, 0f))
     }
+
+    @Test fun thePictureIsReadBackAsWritten() {
+        assertEquals(XboxPlay.Picture(), XboxPlay.picture(null as String?))
+        assertEquals(XboxPlay.Picture("linux", 8000, 1280, 720, false, true), XboxPlay.picture("linux 8000 1280x720 0 1"))
+        assertEquals(XboxPlay.Picture("ios", 7000), XboxPlay.picture(XboxPlay.Picture("ios", 7000).toString()))
+        assertEquals(XboxPlay.Picture("tizen"), XboxPlay.picture("tizen lots 9x"))
+    }
 }

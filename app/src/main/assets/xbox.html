@@ -78,7 +78,7 @@ function ready() {
   tell('/streaming/characteristics/orientationchanged', { orientation: 0 });
   tell('/streaming/characteristics/touchinputenabledchanged', { touchInputEnabled: false });
   tell('/streaming/characteristics/clientdevicecapabilities', {});
-  tell('/streaming/characteristics/dimensionschanged', { horizontal: 1920, vertical: 1080, preferredWidth: 1920, preferredHeight: 1080, safeAreaLeft: 0, safeAreaTop: 0, safeAreaRight: 1920, safeAreaBottom: 1080, supportsCustomResolution: true });
+  tell('/streaming/characteristics/dimensionschanged', { horizontal: WIDE, vertical: HIGH, preferredWidth: WIDE, preferredHeight: HIGH, safeAreaLeft: 0, safeAreaTop: 0, safeAreaRight: WIDE, safeAreaBottom: HIGH, supportsCustomResolution: CUSTOM });
   setInterval(flush, 16);
   sayFrame();
 }
@@ -147,6 +147,9 @@ function ways(theirs) {
 }
 /** The most the picture may use, in kbps. Without it the Xbox starts at 1440p, more than a small TV box can unpack in time, then stalls and drops to 720p. */
 const CAP = 0;
+/** The size to ask for; whether to say other sizes are fine; and whether to say in the offer that nothing bigger can be unpacked. */
+const WIDE = 1920, HIGH = 1080, CUSTOM = true, LIMIT = false;
+const sized = sdp => LIMIT ? sdp.replace(/(a=fmtp:\d+ [^\r\n]*profile-level-id=[^\r\n]*)/g, `$1;max-fs=${Math.ceil(WIDE / 16) * Math.ceil(HIGH / 16)};max-mbps=${Math.ceil(WIDE / 16) * Math.ceil(HIGH / 16) * 60}`) : sdp;
 const capped = sdp => CAP ? sdp.replace(/(m=video[^]*?\r\nc=[^\r\n]*\r\n)/, `$1b=AS:${CAP}\r\n`) : sdp;
-pc.createOffer().then(async o => { o = { type: 'offer', sdp: capped(o.sdp.replace(/useinbandfec=1/g, 'useinbandfec=1;stereo=1')) }; await pc.setLocalDescription(o); tv.offer(o.sdp) }).catch(e => end('offer ' + e.name));
+pc.createOffer().then(async o => { o = { type: 'offer', sdp: capped(o.sdp.replace(/useinbandfec=1/g, 'useinbandfec=1;stereo=1')) }; await pc.setLocalDescription(o); tv.offer(sized(o.sdp)) }).catch(e => end('offer ' + e.name));
 </script></body></html>

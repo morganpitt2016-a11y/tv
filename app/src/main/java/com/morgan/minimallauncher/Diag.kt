@@ -144,8 +144,8 @@ object Diag {
             cmd == "subload" -> thread(isDaemon = true) { send(app, "subload", try { LiveSubtitles.loadTest(app) } catch (e: Throwable) { "${e.javaClass.simpleName}: ${e.message}" }) }
             cmd == "ring" -> thread(isDaemon = true) { send(app, "ring", Ring.status(app)) }
             cmd == "ringalerts" -> thread(isDaemon = true) { send(app, "ring", Ring.tryAlerts(app)) }
-            cmd.startsWith("xboxtry") -> cmd.split(' ').let { a ->       // xboxtry <windows|android|tizen> <kbps>
-                XboxPlay.setPicture(app, a.getOrNull(1), a.getOrNull(2)?.toIntOrNull() ?: 0)
+            cmd.startsWith("xboxtry") -> {        // xboxtry <windows|android|…> <kbps> <1920x1080> <other sizes fine 0|1> <say the limit 0|1>; on its own: back to normal
+                Prefs.setString(app, XboxPlay.PICTURE, cmd.removePrefix("xboxtry").trim().ifEmpty { null })
                 send(app, "xbox", "picture now: ${XboxPlay.picture(app)}")
             }
             cmd.startsWith("ringtry") -> cmd.split(' ').let { a ->       // ringtry <h264|h265|auto> <ms>
