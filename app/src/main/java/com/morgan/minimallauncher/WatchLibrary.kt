@@ -361,7 +361,9 @@ internal fun WatchActivity.buildCategory(token: Int, type: String) {
         val saved = rows; rows = host           // rows may point at another tab by now
         for (i in from until minOf(to, all.size)) {
             val (key, title, load) = all[i]
-            val more: () -> Unit = if (key.startsWith("g")) {
+            val more: () -> Unit = if (key == "stoner") {
+                { openStoner(type) }
+            } else if (key.startsWith("g")) {
                 { openCollection("$title $what", catalogue(shorts(), types = listOf(type), genre = key.substringAfter("_"))) }
             } else {
                 { openCollection("All $what", catalogue(shorts(), types = listOf(type), sort = if (key == "trend") "TRENDING" else "POPULAR")) }

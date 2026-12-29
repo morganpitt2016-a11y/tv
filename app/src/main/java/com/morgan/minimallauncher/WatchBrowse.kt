@@ -69,10 +69,8 @@ internal fun WatchActivity.buildHome(token: Int) {
     }
     // A hand-picked Stoner Section - tap through for the full films + series collection.
     titleRow(token, "stoner", "Stoner Section", quietFail = true,
-        more = { openCollection("Stoner Section", listOf(
-            Triple<String, String, TitleLoader>("s_films", "Films") { d -> WatchCatalog.byNames(this, StonerPicks.films, "MOVIE", d) },
-            Triple<String, String, TitleLoader>("s_shows", "Series") { d -> WatchCatalog.byNames(this, StonerPicks.series, "SHOW", d) })) }) { done ->
-        WatchCatalog.byNames(this, StonerPicks.films, "MOVIE", done)
+        more = { openStoner("MOVIE") }) { done ->
+        WatchCatalog.byNames(this, StonerPicks.films.take(StonerPicks.ROW), "MOVIE", done)
     }
     WatchCatalog.history(this).firstOrNull()?.let { last ->
         val row = titleRow(token, "because", "Because You Watched ${last.name}") { done ->
@@ -118,6 +116,12 @@ internal fun WatchActivity.refreshPersonalRows() {
 }
 
 /** The rows of the Films / Shows tabs: (key, title, loader). */
+internal fun WatchActivity.openStoner(first: String) {
+    val films = Triple<String, String, TitleLoader>("s_films", "Films") { d -> WatchCatalog.byNames(this, StonerPicks.films, "MOVIE", d) }
+    val series = Triple<String, String, TitleLoader>("s_shows", "Series") { d -> WatchCatalog.byNames(this, StonerPicks.series, "SHOW", d) }
+    openCollection("Stoner Section", if (first == "SHOW") listOf(series, films) else listOf(films, series))
+}
+
 internal fun WatchActivity.categoryLoads(type: String): List<Triple<String, String, TitleLoader>> {
     val what = if (type == "MOVIE") "Films" else "Shows"
     val list = mutableListOf<Triple<String, String, TitleLoader>>()
@@ -141,7 +145,7 @@ internal fun WatchActivity.categoryLoads(type: String): List<Triple<String, Stri
     row("new", "New $what", emptyList(), "TRENDING") { newest(it) }
     row("best", "Best Rated $what", emptyList()) { best(it) }
     list += Triple<String, String, TitleLoader>("stoner", "Stoner Section") { d ->
-        WatchCatalog.byNames(this, if (type == "MOVIE") StonerPicks.films else StonerPicks.series, type, d) }
+        WatchCatalog.byNames(this, (if (type == "MOVIE") StonerPicks.films else StonerPicks.series).take(StonerPicks.ROW), type, d) }
     list += Triple<String, String, TitleLoader>("pop", "All $what") { d -> WatchCatalog.titles(this, packages = shorts(), types = listOf(type), first = 60, done = d) }
     for ((g, name) in railGenres) row("g_$g", name, listOf(g)) { it?.take(40) }
     // A few extras for the big genres.

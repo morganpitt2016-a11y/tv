@@ -225,21 +225,25 @@ object WatchCatalog {
     }
 
     /**
-     * Resolve a curated list of title names into real catalogue entries (best match for each), in the order given.
+     * Resolve a curated list of titles (name to year) into real catalogue entries, in the order given.
+     * A match from another year is a different title, so it's left out.
      * Used for hand-picked collections like the Stoner Section where there's no genre to search by.
      */
-    fun byNames(c: Context, names: List<String>, type: String, done: (List<Title>?) -> Unit) {
+    fun byNames(c: Context, names: List<Pair<String, Int>>, type: String, done: (List<Title>?) -> Unit) {
         if (names.isEmpty()) { done(emptyList()); return }
         val out = arrayOfNulls<Title>(names.size)
         val seen = BooleanArray(names.size)
         var remaining = names.size
-        names.forEachIndexed { i, nm ->
+        names.forEachIndexed { i, (nm, year) ->
             titles(c, search = nm, types = listOf(type), first = 1) { l ->
-                if (out[i] == null) out[i] = l?.firstOrNull()
+                if (out[i] == null) out[i] = l?.firstOrNull()?.takeIf { sameYear(it.year, year) }
                 if (!seen[i]) { seen[i] = true; remaining--; if (remaining == 0) done(out.filterNotNull().distinctBy { it.id }) }
             }
         }
     }
+
+    /** Release years differ by one between countries. */
+    fun sameYear(found: Int, wanted: Int) = kotlin.math.abs(found - wanted) <= 1
 
     /** How old a row can be before it's refreshed (an hour: new releases show within the hour). */
     const val FRESH_MS = 60 * 60_000L
