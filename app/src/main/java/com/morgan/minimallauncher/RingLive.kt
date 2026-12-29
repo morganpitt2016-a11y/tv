@@ -110,7 +110,7 @@ internal class RingLive(c: Context, val cam: Ring.Camera, private var events: Ev
 const v=document.getElementById('v'),ms=new MediaStream(),late=[];let said=false;
 const pc=new RTCPeerConnection({iceServers:['stun:stun.kinesisvideo.us-east-1.amazonaws.com:443','stun:stun.kinesisvideo.us-east-2.amazonaws.com:443','stun:stun.kinesisvideo.us-west-2.amazonaws.com:443','stun:stun.l.google.com:19302'].map(u=>({urls:u}))});
 pc.addTransceiver('audio',{direction:'recvonly'});const vt=pc.addTransceiver('video',{direction:'recvonly'}),want='FORMAT',hold=HOLD;
-try{if(want){const a=RTCRtpReceiver.getCapabilities('video').codecs,m=x=>x.mimeType.toLowerCase()==='video/'+want;vt.setCodecPreferences(a.filter(m).concat(a.filter(x=>!m(x))))}}catch(e){}
+try{if(want){const a=RTCRtpReceiver.getCapabilities('video').codecs,is=(x,n)=>x.mimeType.toLowerCase()==='video/'+n;if(a.some(x=>is(x,want)))vt.setCodecPreferences(a.filter(x=>[want,'rtx','red','ulpfec'].some(n=>is(x,n))))}}catch(e){}
 try{if(hold)pc.getTransceivers().forEach(t=>t.receiver.jitterBufferTarget=hold)}catch(e){}
 let was=null;async function look(){const r=[...(await pc.getStats()).values()],i=r.find(x=>x.type==='inbound-rtp'&&x.kind==='video');if(!i)return;
 const p=r.find(x=>x.type==='candidate-pair'&&x.nominated)||{},c=r.find(x=>x.id===i.codecId)||{},lc=r.find(x=>x.id===p.localCandidateId)||{},rc=r.find(x=>x.id===p.remoteCandidateId)||{},o=was||{timestamp:i.timestamp-1e4,bytesReceived:0,packetsReceived:0,packetsLost:0,framesDecoded:0,qpSum:0},s=(i.timestamp-o.timestamp)/1000,g=i.packetsReceived-o.packetsReceived,l=i.packetsLost-o.packetsLost,f=i.framesDecoded-o.framesDecoded;was=i;
