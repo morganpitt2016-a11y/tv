@@ -16,7 +16,10 @@ jobs:
           pip install -q sherpa-onnx soundfile soxr scipy numpy onnx onnxruntime &
           B=https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models
           (curl -sSL --fail -O $B/silero_vad.onnx) &
-          for m in sherpa-onnx-moonshine-base-en-quantized-2026-02-27 sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8 sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8 sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8; do (curl -sSL --fail $B/$m.tar.bz2 | tar xj) & done
+          for m in sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8; do (curl -sSL --fail $B/$m.tar.bz2 | tar xj) & done
+          Q=https://github.com/k2-fsa/sherpa-onnx/releases/download
+          for m in tiny mini; do (curl -sSL --fail $Q/audio-tagging-models/sherpa-onnx-ced-$m-audio-tagging-2024-04-19.tar.bz2 | tar xj) & done
+          for m in 3dspeaker_speech_campplus_sv_en_voxceleb_16k wespeaker_en_voxceleb_resnet34_LM wespeaker_en_voxceleb_CAM++_LM nemo_en_titanet_small; do (curl -sSL --fail -O $Q/speaker-recongition-models/$m.onnx) & done
           (curl -sSL --fail -o esc.zip https://github.com/karolpiczak/ESC-50/archive/master.zip && unzip -q esc.zip) &
           wait
           ls sherpa-onnx-*; ls ESC-50-master/audio | wc -l; python -c "import sherpa_onnx as s; print(s.__version__, [m for m in dir(s.OfflineRecognizer) if m.startswith('from_')])"
@@ -27,4 +30,8 @@ jobs:
           curl -sSL --fail -o sintel.flac https://media.xiph.org/sintel/sintel-master-51.flac &
           curl -sSL --fail -o tos.srt https://download.blender.org/demo/movies/ToS/subtitles/TOS-en.srt
           curl -sSL --fail -o sintel.srt https://durian.blender.org/wp-content/content/subtitles/sintel_en.srt
-          wait; python tools/subs-test/film.py
+          wait; python tools/subs-test/voices.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heard
+          path: out
