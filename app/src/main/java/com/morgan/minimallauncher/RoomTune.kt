@@ -9,6 +9,7 @@ import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -33,7 +34,7 @@ object RoomTune {
     val BANDS = DoubleArray(19) { 100.0 * 2.0.pow(it / 3.0) }
 
     /** What one sweep sounded like: the level of each band in dB, or null where it couldn't be heard clearly. */
-    class Heard(val levels: List<Double?>) { val clear get() = levels.count { it != null } }
+    class Heard(val levels: List<Double?>, /** How it was heard, for the TV's log. */ val how: String = "") { val clear get() = levels.count { it != null } }
 
     class Result(val levels: List<Double?>, val peaks: List<Peak>, /** How uneven the room is, in dB. */ val uneven: Double)
 
@@ -64,10 +65,12 @@ object RoomTune {
 
     private const val WIN = 4096
     private const val HOP = 1024
+    private const val EARLY = 16             // how far out of step the sweep can be, in hops: about a second early, two late
+    private const val LATE = 30
 
     /**
-     * Picks the sweep out of a recording. Each band is only counted if it stood well clear of the room's own noise, and
-     * was loudest at the moment the sweep went through it - so talking or a passing car isn't taken for the room.
+     * Picks the sweep out of a recording. Each band is only counted if it stood well clear of the room's own noise at the
+     * moment the sweep went through it - so talking or a passing car isn't taken for the room.
      */
     fun hear(rec: FloatArray): Heard {
         val frames = (rec.size - WIN) / HOP + 1
@@ -83,19 +86,27 @@ object RoomTune {
             fft(re, im)
             for (b in BANDS.indices) { var s = 0.0; for (i in lo[b]..hi[b]) s += re[i] * re[i] + im[i] * im[i]; power[b][f] = s }
         }
-        val loudest = IntArray(BANDS.size) { b -> power[b].indices.maxByOrNull { power[b][it] } ?: 0 }
         val noise = DoubleArray(BANDS.size) { b -> power[b].sorted()[frames / 2] + 1e-9 }
-        val stands = BANDS.indices.filter { power[it][loudest[it]] > noise[it] * 10 }
-        if (stands.size < 5) return Heard(BANDS.map { null })
-        fun at(b: Int) = (loudest[b] * HOP + WIN / 2).toDouble() / RATE - timeOf(BANDS[b])
-        val late = stands.map { at(it) }.sorted()[stands.size / 2]
-        return Heard(BANDS.indices.map { b ->
-            if (b !in stands || abs(at(b) - late) > 0.35) null
+        // The sweep climbs through the bands at a known pace, so it's looked for as one line, however late it arrives.
+        // (Going by each band's loudest moment, a single thump as the microphone came on hid the whole sweep.)
+        fun frame(b: Int, late: Int) = ((timeOf(BANDS[b]) * RATE - WIN / 2) / HOP).roundToInt() + late
+        val late = (-EARLY..LATE).maxByOrNull { d ->
+            BANDS.indices.sumOf { b -> power[b].getOrNull(frame(b, d))?.let { log10(it / noise[b]).coerceIn(0.0, 3.0) } ?: 0.0 }
+        }!!
+        val clearBy = DoubleArray(BANDS.size)
+        val levels = BANDS.indices.map { b ->
+            val mid = frame(b, late)
+            val peak = (mid - 4..mid + 4).maxOf { power[b].getOrElse(it) { 0.0 } }
+            clearBy[b] = 10 * log10(peak / noise[b] + 1e-9)
+            // It has to beat nearly all of the rest of the recording too, or talking could pass for it.
+            val rest = power[b].filterIndexed { f, _ -> abs(f - mid) > 6 }.sorted()
+            if (peak < noise[b] * 6 || peak < rest[rest.size * 9 / 10] * 2) null
             else {
-                val near = (loudest[b] - 6).coerceAtLeast(0)..(loudest[b] + 6).coerceAtMost(frames - 1)
+                val near = (mid - 6).coerceAtLeast(0)..(mid + 6).coerceAtMost(frames - 1)
                 10 * log10((near.sumOf { power[b][it] } - noise[b] * near.count()).coerceAtLeast(1e-9))
             }
-        })
+        }
+        return Heard(levels, "late ${(late * HOP * 1000L / RATE)} ms, clear by ${clearBy.joinToString(" ") { it.roundToInt().toString() }} dB")
     }
 
     /** How far apart two goes were, in dB, once their overall loudness is evened out. Null: not enough heard in both. */

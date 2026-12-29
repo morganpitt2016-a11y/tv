@@ -50,6 +50,36 @@ class RoomTuneTest {
         assertNull(RoomTune.apart(RoomTune.hear(FloatArray(9 * rate)), RoomTune.hear(inRoom(emptyList(), 1))))
     }
 
+    /** 29 Dec 2026, on the real remote: a thump as the microphone came on left only three bands of 19, every time. */
+    @Test fun aThumpAsTheMicrophoneComesOnDoesNotHideTheSweep() {
+        val room = listOf(RoomTune.Peak(200f, 8f, 2f))
+        fun thumped(seed: Long): FloatArray {
+            val x = inRoom(room, seed); val rnd = Random(seed + 50)
+            for (i in 0 until rate / 10) x[rate / 10 + i] += (rnd.nextGaussian() * kotlin.math.exp(-i / (0.02 * rate))).toFloat()
+            return x
+        }
+        val a = RoomTune.hear(thumped(1)); val b = RoomTune.hear(thumped(2))
+        assertTrue("heard ${a.clear}: ${a.how}", a.clear >= 17)
+        assertTrue(RoomTune.apart(a, b)!! < 1.0)
+        assertTrue(RoomTune.work(a, b).peaks.first().let { it.db < -3f && it.hz in 150f..260f })
+    }
+
+    @Test fun someSoundLostAtTheStartDoesNotMatter() {
+        assertTrue(RoomTune.hear(inRoom(emptyList(), 1).let { it.copyOfRange(rate * 8 / 10, it.size) }).clear >= 17)
+    }
+
+    @Test fun talkingIsNotTakenForTheSweep() {
+        val rnd = Random(9); var loud = 0f
+        for (go in 1..5) {
+            val x = FloatArray(9 * rate) { i ->
+                if (i % 2_400 == 0) loud = if (rnd.nextFloat() < 0.4f) rnd.nextFloat() else 0f
+                rnd.nextGaussian().toFloat() * (0.0005f + 0.05f * loud)
+            }
+            val h = RoomTune.hear(x)
+            assertTrue("go $go heard ${h.clear}: ${h.how}", h.clear < 10)
+        }
+    }
+
     @Test fun twoGoesAtTheSameRoomAgree() {
         val room = listOf(RoomTune.Peak(300f, 6f, 2f))
         assertTrue(RoomTune.apart(RoomTune.hear(inRoom(room, 1)), RoomTune.hear(inRoom(room, 2)))!! < 1.0)

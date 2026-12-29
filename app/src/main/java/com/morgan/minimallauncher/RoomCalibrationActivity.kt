@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
@@ -76,7 +77,7 @@ class RoomCalibrationActivity : Activity() {
     private fun begin() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7); return }
         choices()
-        measuring = true
+        measuring = true; loudness = 0.22f
         Thread({ measure() }, "room-tune").start()
     }
 
@@ -90,9 +91,15 @@ class RoomCalibrationActivity : Activity() {
     private fun measure() {
         val notes = StringBuilder()
         fun end(show: () -> Unit) { measuring = false; Diag.send(applicationContext, "sound", "room tune: $notes"); ui(show) }
-        val a = listen("Listening", "Hold the remote still. This is the first of three sweeps.", emptyList()) ?: return end { failed("The remote’s microphone didn’t come on. Press any button on it, then try again.") }
+        var a = listen("Listening", "Hold the remote still. This is the first of three sweeps.", emptyList()) ?: return end { failed("The remote’s microphone didn’t come on. Press any button on it, then try again.") }
         if (!running) return
         notes.append("first ${show(a)}")
+        if (a.clear < 10) {
+            loudness = 0.45f
+            a = listen("Once More, a Little Louder", "Hold the remote up in front of you and keep still.", emptyList()) ?: a
+            if (!running) return
+            notes.append("\nlouder ${show(a)}")
+        }
         if (a.clear < 10) return end { failed("The microphone couldn’t hear enough of the sweep. Turn the volume up a little and hold the remote in front of you.") }
         val b = listen("Listening Again", "The same sweep, to make sure of what it heard.", emptyList())
         if (!running) return
@@ -120,7 +127,12 @@ class RoomCalibrationActivity : Activity() {
         }
     }
 
-    private fun show(h: RoomTune.Heard) = h.levels.joinToString(" ") { it?.roundToInt()?.toString() ?: "-" }
+    private fun show(h: RoomTune.Heard) = h.levels.joinToString(" ") { it?.roundToInt()?.toString() ?: "-" } + " (${h.how}; $mic)"
+
+    /** How loud the sweep plays, out of 1. */
+    private var loudness = 0.22f
+    /** Which microphone it was and how loud it heard things, for the TV's log. */
+    private var mic = ""
 
     private fun inWords(p: RoomTune.Peak): String {
         val what = when { p.hz < 180 -> "bass"; p.hz < 450 -> "warmth"; p.hz < 1_000 -> "boxiness"; p.hz < 4_200 -> "voices"; else -> "sharpness" }
@@ -133,9 +145,9 @@ class RoomCalibrationActivity : Activity() {
         ui { say(heading, words); graph.live.clear() }
         val rate = 48_000
         val x = RoomTune.corrected(RoomTune.sweep(rate), fix, rate)
-        val pcm = ShortArray(x.size * 2) { (x[it / 2] * 0.22f * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort() }
+        val pcm = ShortArray(x.size * 2) { (x[it / 2] * loudness * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort() }
         val secs = RoomTune.LEAD_SECS + RoomTune.SWEEP_SECS
-        val all = FloatArray(((secs + 2.0) * RoomTune.RATE).toInt()); var got = 0
+        val all = FloatArray(((secs + 2.0) * RoomTune.RATE).toInt()); var got = 0; var from = ""
         val min = AudioRecord.getMinBufferSize(RoomTune.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = try {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RoomTune.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RoomTune.RATE * 4))
@@ -145,15 +157,22 @@ class RoomCalibrationActivity : Activity() {
             rec.startRecording()
             val buf = ShortArray(800)
             val began = SystemClock.uptimeMillis()
-            var played = 0L
-            while (running && got < all.size && SystemClock.uptimeMillis() - began < (secs + 6) * 1000) {
+            var played = 0L; var remote = 0L
+            while (running && got < all.size && SystemClock.uptimeMillis() - began < (secs + 8) * 1000) {
                 val n = rec.read(buf, 0, buf.size)
                 if (n <= 0) { if (n < 0) return null; continue }
-                // The sweep starts once the microphone is really giving sound: the remote takes a moment to wake.
-                if (played == 0L) { if (SystemClock.uptimeMillis() - began < 300) continue; play(pcm, rate); played = SystemClock.uptimeMillis() }
+                // The TV listens to its own empty microphone first and changes to the remote's about half a second in, with a
+                // thump and a gap. Nothing is kept or played until that's over (or 2.5 seconds, where there's no change).
+                if (played == 0L) {
+                    val now = SystemClock.uptimeMillis()
+                    if (remote == 0L && rec.routedDevice?.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX) remote = now
+                    if (now - began < 2_500 && (remote == 0L || now - remote < 900)) continue
+                    play(pcm, rate); played = now
+                }
                 var sum = 0.0
                 for (i in 0 until minOf(n, all.size - got)) { val v = buf[i] / 32768f; all[got + i] = v; sum += v * v }
                 got += minOf(n, all.size - got)
+                if (from.isEmpty()) from = "${rec.routedDevice?.type}, ready after ${played - began} ms"
                 val at = ((SystemClock.uptimeMillis() - played) / 1000.0 - RoomTune.LEAD_SECS) / RoomTune.SWEEP_SECS
                 val db = 10 * log10(sum / n + 1e-9)
                 if (at in 0.0..1.0) ui { graph.live += at.toFloat() to ((db + 70) / 60).toFloat().coerceIn(0.02f, 1f); graph.invalidate() }
@@ -161,6 +180,10 @@ class RoomCalibrationActivity : Activity() {
         } catch (e: Exception) { return null } finally { stopSound(); try { rec.stop() } catch (_: Exception) {}; rec.release() }
         // Silence all the way through means the remote never opened its microphone.
         if (got < all.size / 2 || all.all { abs(it) < 1e-4f }) return null
+        val quarter = RoomTune.RATE / 4
+        mic = "microphone $from, by quarter second " + (0 until got / quarter).joinToString(" ") { q ->
+            (10 * log10((0 until quarter).sumOf { (all[q * quarter + it] * all[q * quarter + it]).toDouble() } / quarter + 1e-9)).roundToInt().toString()
+        }
         return RoomTune.hear(all.copyOf(got))
     }
 
