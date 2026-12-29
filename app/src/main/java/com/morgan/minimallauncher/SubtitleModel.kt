@@ -30,8 +30,12 @@ object SubtitleModel {
         val url get() = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$folder.tar.bz2"
     }
 
-    /** The one this TV should use: "subs_model" is set to "moonshine" where Parakeet can't keep up. */
-    private fun wanted(c: Context) = if (Prefs.string(c, "subs_model") == "moonshine") Model.MOONSHINE else Model.PARAKEET
+    /**
+     * The one this TV should use: [SLOW] is set where Parakeet can't keep up. (An older "subs_model" isn't read any more:
+     * it was set after a single busy minute, even on TVs that keep up well.)
+     */
+    private const val SLOW = "subs_too_slow"
+    private fun wanted(c: Context) = if (Prefs.bool(c, SLOW, false)) Model.MOONSHINE else Model.PARAKEET
     fun dir(c: Context, m: Model) = File(c.filesDir, "stt/${m.folder}")
     private fun has(c: Context, m: Model) = m.files.all { File(dir(c, m), it).let { f -> f.exists() && f.length() > 0 } }
 
@@ -40,7 +44,13 @@ object SubtitleModel {
     fun ready(c: Context) = current(c) != null
 
     /** Parakeet couldn't keep up with a film on this TV: the lighter one from now on. */
-    fun tooSlow(c: Context) = Prefs.setString(c, "subs_model", "moonshine")
+    fun tooSlow(c: Context) = Prefs.setBool(c, SLOW, true)
+
+    /**
+     * Is Parakeet more than this TV can manage? Only after three minutes of speech, when writing it takes nearly as long as
+     * saying it and the lines are only just ahead of the film: a busy minute (just updated, or just started) isn't a slow TV.
+     */
+    fun cantKeepUp(heardMs: Long, workMs: Long, leadMs: Long) = heardMs > 180_000 && workMs > heardMs * 85 / 100 && leadMs < 10_000
 
     /** This TV already makes subtitles, but not with the wanted model: fetch it while nothing is playing. Off the main thread. */
     fun upgrade(c: Context) {
