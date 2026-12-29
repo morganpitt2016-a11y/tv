@@ -103,7 +103,7 @@ class XboxActivity : Activity() {
         burst()
         Thread.sleep(2_600)
         runOnUiThread {
-            Diag.send(this, "xbox", "power-up rehearsed: hit at ${script.hit?.toInt()} ms, ${ring?.frames} frames, ${ring?.late} late")
+            Diag.send(this, "xbox", "power-up rehearsed: hit at ${script.hit?.toInt()} ms, ${ring?.frames} frames, ${ring?.late} late, sound ${sound?.said}")
             if (!gone) finish()
         }
     }
@@ -113,7 +113,7 @@ class XboxActivity : Activity() {
         if (gone) return true
         val asked = since()
         val said = Xbox.show(this) { say("Allow this on your TV", "Your LG TV is asking for permission. Choose Yes with the TV’s own remote. It only asks once.") }
-        Diag.send(this, "xbox", "hit at ${script.hit?.toInt()} ms, TV asked at $asked, answered at ${since()}: $said")
+        Diag.send(this, "xbox", "hit at ${script.hit?.toInt()} ms, TV asked at $asked, answered at ${since()}: $said, sound ${sound?.said}")
         if (said != LgTv.Said.DONE) return false
         PowerUp.away = true
         Thread.sleep(1_500)
@@ -130,7 +130,7 @@ class XboxActivity : Activity() {
     override fun onStop() {
         super.onStop()
         if (::script.isInitialized) {
-            if (waking && !called && !PowerUp.homeShowing) { woke(); PowerUp.away = true; script.ready(since().toFloat()) }
+            if (waking && !called && !PowerUp.homeShowing) { Diag.send(this, "xbox", "it took the TV by itself"); woke(); PowerUp.away = true; script.ready(since().toFloat()) }
             else if (script.hit == null) lights?.cancel()
             sound?.stop()
         }

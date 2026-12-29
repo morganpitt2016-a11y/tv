@@ -248,7 +248,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         PowerUp.homeShowing = true
-        if (!PowerUp.away) backFromXbox()
+        if (!PowerUp.justLeft()) backFromXbox()
         // An Xbox on this network gets its own tile (looked for now and then, once the screen has settled).
         if (android.os.SystemClock.elapsedRealtime().let { xboxLookedAt == 0L || it - xboxLookedAt > 10 * 60_000L }) {
             xboxLookedAt = android.os.SystemClock.elapsedRealtime()

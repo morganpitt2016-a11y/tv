@@ -15,6 +15,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTimestamp
 import android.media.AudioTrack
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
 import kotlin.math.PI
@@ -35,6 +36,10 @@ import kotlin.math.tanh
 object PowerUp {
     /** The TV has gone to the Xbox and the lights were left a low green: the home screen underneath leaves them alone. */
     @Volatile var away = false
+        set(v) { field = v; if (v) awayAt = SystemClock.uptimeMillis() }
+    private var awayAt = 0L
+    /** Home coming back this soon is only this page closing underneath the Xbox; any later, someone has come back. */
+    fun justLeft() = away && SystemClock.uptimeMillis() - awayAt < 6_000L
     /** The lights are still as this left them. */
     @Volatile var left = false
     /** The home screen is what's on this box's picture. */
@@ -105,7 +110,12 @@ object PowerUp {
 
         init {
             val room = if (LightsMode.followsTv(app) && PhilipsLights.syncOn(app) && PhilipsLights.allowed(app)) PhilipsLights.room(app) else null
-            if (room != null) Thread({ run(room) }, "power-up-lights").apply { isDaemon = true }.start()
+            if (room != null) Thread({
+                // The box goes to sleep the moment the Xbox takes the TV: it has to stay up long enough to finish.
+                val awake = (app.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "launcher:power-up")
+                awake.acquire(60_000L)
+                try { run(room) } finally { SystemClock.sleep(700); if (awake.isHeld) awake.release() }
+            }, "power-up-lights").apply { isDaemon = true }.start()
         }
 
         /** Called off: they go back as they were. */
@@ -170,9 +180,12 @@ object PowerUp {
     class Sound(c: Context, private val script: Script, private val start: Long) {
         @Volatile private var stopped = false
         // A bang at full volume belongs in a film, not on a button; at night it's quieter still.
-        private val gain = if (NightDim.isOn(c)) 0.18f else 0.55f
+        private val gain = if (NightDim.isOn(c)) 0.25f else 0.55f
+        /** For the log. */
+        @Volatile var said = "not started"; private set
 
-        init { if (Prefs.sounds(c)) Thread({ try { run() } catch (_: Exception) {} }, "power-up-sound").apply { isDaemon = true; priority = Thread.MAX_PRIORITY }.start() }
+        // Not under Sound Effects, which is the menus' clicks: with those off this was silent too.
+        init { Thread({ try { run() } catch (e: Exception) { said = "failed: ${e.javaClass.simpleName} ${e.message}" } }, "power-up-sound").apply { isDaemon = true; priority = Thread.MAX_PRIORITY }.start() }
 
         fun stop() { stopped = true }
 
@@ -188,7 +201,7 @@ object PowerUp {
                 val at = AudioTimestamp()
                 val began = (SystemClock.uptimeMillis() - start).toFloat()
                 var shift = 60f; var sent = 0L; var fade = 1f
-                track.play()
+                track.play(); said = "playing"
                 while (true) {
                     val h = script.hit
                     val now = began + shift + sent * 1000f / rate
@@ -204,8 +217,10 @@ object PowerUp {
                         buf[2 * i] = (two[0] * gain * fade * 32767).toInt().toShort()
                         buf[2 * i + 1] = (two[1] * gain * fade * 32767).toInt().toShort()
                     }
-                    if (track.write(buf, 0, buf.size) < 0) break
+                    val wrote = track.write(buf, 0, buf.size)
+                    if (wrote < 0) { said = "stopped: $wrote"; break }
                     sent += 480
+                    said = "${sent / 48} ms played, ${shift.toInt()} ms behind"
                     if (fade <= 0f || (h != null && from > h + Bass.LENGTH) || from > 120_000f) break
                 }
                 track.stop()
@@ -223,8 +238,8 @@ object PowerUp {
         private val turn = Matrix()
         private val hot = SweepGradient(0f, 0f, IntArray(STEPS + 1) { shade((STEPS - it) / STEPS.toFloat()) }, null)
         private val strokes = arrayOf(26f to 13, 14f to 31, 7f to 90, 3f to 255).map { (w, a) ->
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = w * d; shader = hot; alpha = a } }
-        private val head = Paint().apply { shader = RadialGradient(0f, 0f, 36 * d, intArrayOf(0xF2FFFFFF.toInt(), 0x8CC8FFCD.toInt(), 0x003CC850), floatArrayOf(0f, 0.18f, 1f), Shader.TileMode.CLAMP) }
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = w * d; shader = hot; alpha = a } }
+        private val head = Paint().apply { shader = RadialGradient(0f, 0f, 36 * d, intArrayOf(0xF2FFFFFF.toInt(), 0xA0B4FFBE.toInt(), 0x3C50DC64, 0x1232B446, 0x0028A03C), floatArrayOf(0f, 0.10f, 0.26f, 0.55f, 1f), Shader.TileMode.CLAMP) }
         private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
         private val wave = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xFFA0FFAA.toInt() }
         private val burst = Paint(Paint.DITHER_FLAG); private val haze = Paint(Paint.DITHER_FLAG)
