@@ -30,8 +30,4 @@ jobs:
           curl -sSL --fail -o sintel.flac https://media.xiph.org/sintel/sintel-master-51.flac &
           curl -sSL --fail -o tos.srt https://download.blender.org/demo/movies/ToS/subtitles/TOS-en.srt
           curl -sSL --fail -o sintel.srt https://durian.blender.org/wp-content/content/subtitles/sintel_en.srt
-          wait; python tools/subs-test/voices.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: heard
-          path: out
+          wait; python tools/subs-test/extramem.py
