@@ -23,6 +23,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.morgan.minimallauncher.GlassUi.dp
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.roundToInt
@@ -70,7 +72,7 @@ class RoomCalibrationActivity : Activity() {
     }
 
     private fun intro() {
-        say("Tune to This Room", "Sit where you normally watch, with the volume where you usually have it.\nHold the remote up in front of you and keep the room quiet for half a minute.")
+        say("Tune to This Room", "Sit where you normally watch, with the volume where you usually have it.\nHold the remote up in front of you and keep the room quiet. It takes under a minute.")
         choices("Start" to { begin() }, "Not Now" to { finish() })
     }
 
@@ -91,17 +93,18 @@ class RoomCalibrationActivity : Activity() {
     private fun measure() {
         val notes = StringBuilder()
         fun end(show: () -> Unit) { measuring = false; Diag.send(applicationContext, "sound", "room tune: $notes"); ui(show) }
-        var a = listen("Listening", "Hold the remote still. This is the first of three sweeps.", emptyList()) ?: return end { failed("The remote’s microphone didn’t come on. Press any button on it, then try again.") }
+        var a = sweep("Listening", "Hold the remote still. This is the first of three sweeps.", emptyList()) ?: return end { failed("The remote’s microphone didn’t come on. Press any button on it, then try again.") }
         if (!running) return
         notes.append("first ${show(a)}")
         if (a.clear < 10) {
             loudness = 0.45f
-            a = listen("Once More, a Little Louder", "Hold the remote up in front of you and keep still.", emptyList()) ?: a
+            if (!pressOk("Once More, a Little Louder", "Not enough of that was heard. Hold the remote up in front of you and press OK.")) return end { failed("Nothing was pressed, so the test stopped.") }
+            a = sweep("Once More, a Little Louder", "Hold the remote up in front of you and keep still.", emptyList()) ?: a
             if (!running) return
             notes.append("\nlouder ${show(a)}")
         }
         if (a.clear < 10) return end { failed("The microphone couldn’t hear enough of the sweep. Turn the volume up a little and hold the remote in front of you.") }
-        val b = listen("Listening Again", "The same sweep, to make sure of what it heard.", emptyList())
+        val b = sweep("Listening Again", "The same sweep, to make sure of what it heard.", emptyList())
         if (!running) return
         val apart = b?.let { RoomTune.apart(a, it) }
         notes.append("\nsecond ${b?.let { show(it) }}\napart $apart dB")
@@ -110,7 +113,9 @@ class RoomCalibrationActivity : Activity() {
         notes.append("\nuneven ${r.uneven} dB, corrections ${RoomTune.encode(r.peaks)}")
         ui { graph.before = RoomTune.standsOut(r.levels) }
         if (r.peaks.isEmpty()) return end { finished("Your Room Is Already Even", "Nothing stood out from where you sit, so nothing needed changing.", kept = false) }
-        val after = listen("Checking", "Once more, with your room evened out.", r.peaks)
+        // The remote turns its microphone off about 20 seconds after its last button press, which is as long as two sweeps take.
+        val after = if (pressOk("One More to Go", "Press OK on the remote, then hold it still where it was for the last sweep."))
+            sweep("Checking", "The last sweep, with your room evened out.", r.peaks) else null
         if (!running) return
         // Compared only where all the sweeps were heard clearly.
         val both = r.levels.indices.filter { r.levels[it] != null && after?.levels?.get(it) != null }
@@ -125,6 +130,21 @@ class RoomCalibrationActivity : Activity() {
             graph.after = RoomTune.standsOut(after.levels)
             finished("Tuned to This Room", r.peaks.take(3).joinToString(". ") { inWords(it) } + ".\nMeasured from where you sit: ${((1 - now / was) * 100).roundToInt()}% more even.", kept = true)
         }
+    }
+
+    /** One sweep, asking for a press of the remote and going again if its microphone had gone to sleep. */
+    private fun sweep(heading: String, words: String, fix: List<RoomTune.Peak>): RoomTune.Heard? =
+        listen(heading, words, fix)
+            ?: if (running && pressOk("The Microphone Went to Sleep", "Press OK on the remote to wake it, then hold it still where it was.")) listen(heading, words, fix) else null
+
+    /** Waits for a press of the remote, which wakes its microphone. False: nobody pressed for a minute and a half, or they've left. */
+    private fun pressOk(heading: String, words: String): Boolean {
+        val pressed = CountDownLatch(1)
+        measuring = false
+        ui { say(heading, words); graph.live.clear(); graph.invalidate(); choices("Continue" to { choices(); pressed.countDown() }) }
+        val yes = pressed.await(90, TimeUnit.SECONDS)
+        measuring = true
+        return yes && running
     }
 
     private fun show(h: RoomTune.Heard) = h.levels.joinToString(" ") { it?.roundToInt()?.toString() ?: "-" } + " (${h.how}; $mic)"

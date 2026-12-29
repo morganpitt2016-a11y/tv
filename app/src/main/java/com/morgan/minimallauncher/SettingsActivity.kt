@@ -795,7 +795,7 @@ class SettingsActivity : AppCompatActivity() {
         val done = RoomTune.done(this)
         val d = GlassDialog(this).title("Tune to This Room")
             .message((if (done) SoundProfile.describe(SoundProfile.get(this)) + "\n\n" else "") +
-                "Sit where you watch, with the remote in your hand. Three short sweeps play, and its microphone hears what your room does to them. It takes about half a minute.\n\n" +
+                "Sit where you watch, with the remote in your hand. Three short sweeps play, and its microphone hears what your room does to them. It takes under a minute.\n\n" +
                 "To choose by ear instead, open Sound while something’s playing and pick Listening Test.")
             .button(if (done) "Tune Again" else "Start", GlassDialog.Style.BOLD) { startActivity(android.content.Intent(this, RoomCalibrationActivity::class.java)) }
         if (done) d.button(if (RoomTune.on(this)) "Turn Off" else "Turn On") { RoomTune.setOn(this, !RoomTune.on(this)); VirtualSurround.settings = SoundProfile.get(this); refreshValues() }
