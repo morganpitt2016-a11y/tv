@@ -155,7 +155,12 @@ class MainActivity : AppCompatActivity() {
             sayUp()
         }
 
-        addFocusScale(clockPill, 1.06f)
+        clockPill.setOnFocusChangeListener { v, on ->
+            Motion.focus(v, on, 1.06f)
+            // Growing or shrinking stops whatever else was moving it, such as fading back in when Home is pressed after a rest.
+            v.animate().translationY(if (inGrid) -dp(70).toFloat() else 0f)
+            fade(v, if (resting) 0f else 1f, 380L)
+        }
         clockPill.setOnClickListener { openQuickSettings() }
         clockPill.setOnLongClickListener { startActivity(Intent(this, WhoActivity::class.java)); true }
         applyDimming(animate = false)

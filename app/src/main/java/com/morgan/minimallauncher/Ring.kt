@@ -43,9 +43,10 @@ object Ring {
     fun setBell(c: Context, on: Boolean) { prefs(c).edit().putBoolean("bell", on).apply() }
     /**
      * How live video is asked for: the only format to take ("h264", "h265" or "" for any) and how long to hold it, in ms, so late pieces can still arrive.
-     * Ring likes H.265, which the Chromecast's decoder falls behind on; merely preferring H.264 is ignored.
+     * Left to choose, Ring sends H.265 and drops to a small H.264 picture when too much goes missing. Asking for H.264 alone gave no picture at all
+     * (29 Dec, twice), so any is the default.
      */
-    fun video(c: Context): Pair<String, Int> = prefs(c).let { (it.getString("format", "h264") ?: "") to it.getInt("hold", 0) }
+    fun video(c: Context): Pair<String, Int> = prefs(c).let { (it.getString("format", "") ?: "") to it.getInt("hold", 0) }
     fun setVideo(c: Context, format: String, hold: Int) { prefs(c).edit().putString("format", format.filter { it.isLetterOrDigit() }).putInt("hold", hold.coerceIn(0, 4000)).apply() }
     fun soundOn(c: Context) = prefs(c).getBoolean("sound", true)
     fun setSound(c: Context, on: Boolean) { prefs(c).edit().putBoolean("sound", on).apply() }
