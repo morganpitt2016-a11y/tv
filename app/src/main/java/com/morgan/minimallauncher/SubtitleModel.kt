@@ -53,6 +53,7 @@ object SubtitleModel {
             val ok = fetch(c, wanted(c))
             Diag.send(c, "player", "subtitle model ${wanted(c)}: " + if (ok) "ready" else "failed - $lastError")
         }
+        if (ready(c) && engineOk) SubtitleExtras.fetchMissing(c)
     }
 
     /** Can this TV run the engine at all (the 32-bit Android build is included; other kinds of box go without). */
@@ -74,14 +75,20 @@ object SubtitleModel {
     /** Any one of them, for the TV's own speed tests. */
     fun ensureFor(c: Context, m: Model): Boolean = has(c, m) || fetch(c, m)
 
-    @Synchronized private fun fetch(c: Context, m: Model): Boolean {
-        if (has(c, m)) return true
+    @Synchronized private fun fetch(c: Context, m: Model): Boolean =
+        has(c, m) || grab(c, m.url, m.sha256, dir(c, m), m.files, needMb = 250)
+
+    /**
+     * Fetch [url] into the folder [d] (blocking - off the main thread): the wanted [files] out of a .tar.bz2, or the one
+     * file itself. Checked against its fingerprint as it downloads; if that doesn't match, nothing is kept.
+     */
+    @Synchronized fun grab(c: Context, url: String, sha256: String, d: File, files: Set<String>, needMb: Int): Boolean {
         val free = c.filesDir.usableSpace
-        if (free < 260L * 1024 * 1024) { lastError = "not enough space on this TV (needs about 250 MB free)"; return false }
+        if (free < (needMb + 10L) * 1024 * 1024) { lastError = "not enough space on this TV (needs about $needMb MB free)"; return false }
         downloading = true; progress = 0; lastError = null
         val tmp = File(c.filesDir, "stt/.incoming").apply { deleteRecursively(); mkdirs() }
         try {
-            val conn = URL(m.url).openConnection() as HttpURLConnection
+            val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 15_000; conn.readTimeout = 30_000; conn.instanceFollowRedirects = true
             conn.setRequestProperty("User-Agent", Net.USER_AGENT)
             if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP ${conn.responseCode}")
@@ -96,11 +103,12 @@ object SubtitleModel {
                 }
             }
             DigestInputStream(counting.buffered(1 shl 16), md).use { digest ->
-                TarArchiveInputStream(BZip2CompressorInputStream(digest)).use { tar ->
+                if (!url.endsWith(".tar.bz2")) File(tmp, files.single()).outputStream().use { digest.copyTo(it) }
+                else TarArchiveInputStream(BZip2CompressorInputStream(digest)).use { tar ->
                     while (true) {
                         val e = tar.nextEntry ?: break
                         val name = e.name.substringAfterLast('/')
-                        if (e.isDirectory || name !in m.files) continue
+                        if (e.isDirectory || name !in files) continue
                         File(tmp, name).outputStream().use { tar.copyTo(it) }
                     }
                     // Read to the very end so the fingerprint covers the whole download.
@@ -109,9 +117,9 @@ object SubtitleModel {
             }
             conn.disconnect()
             val got = md.digest().joinToString("") { "%02x".format(it) }
-            if (got != m.sha256) throw SecurityException("fingerprint didn't match")
-            if (!m.files.all { File(tmp, it).length() > 0 }) throw java.io.IOException("files missing")
-            val d = dir(c, m); d.deleteRecursively(); d.parentFile?.mkdirs()
+            if (got != sha256) throw SecurityException("fingerprint didn't match")
+            if (!files.all { File(tmp, it).length() > 0 }) throw java.io.IOException("files missing")
+            d.deleteRecursively(); d.parentFile?.mkdirs()
             if (!tmp.renameTo(d)) throw java.io.IOException("couldn't move into place")
             return true
         } catch (e: Exception) {

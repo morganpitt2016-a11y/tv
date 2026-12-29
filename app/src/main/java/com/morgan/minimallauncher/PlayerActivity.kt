@@ -168,6 +168,10 @@ class PlayerActivity : Activity() {
     private var ourSubsOn = false
     private var ourOffset = 0L
     private var ourShown: OurSubtitles.Line? = null
+    /** The caption on screen for a sound ("[Explosion]"), and which of the extras you want: see [SubtitleExtras]. */
+    private var ourSound: OurSubtitles.Line? = null
+    private val soundsWanted by lazy { SubtitleExtras.Part.SOUNDS.on(this) }
+    private val voicesWanted by lazy { SubtitleExtras.Part.VOICES.on(this) }
     /** Morgan's Subtitles being made as you watch (see [LiveSubtitles]), and the film's key for saving them. */
     private var liveSubs: LiveSubtitles? = null
     private var liveKey: String? = null
@@ -194,14 +198,16 @@ class PlayerActivity : Activity() {
                 }
             }
             val pos = p.currentPosition + ourOffset
-            val now = lines.firstOrNull { pos in it.start..it.end }
+            val now = lines.firstOrNull { !it.sound && pos in it.start..it.end }
+            val sound = if (soundsWanted) lines.firstOrNull { it.sound && pos in it.start..it.end } else null
             // Nothing written yet: say so where the words will be, rather than leave you wondering.
-            val waiting = now == null && lines.isEmpty() && liveSubs != null && android.os.SystemClock.uptimeMillis() < subsWaitUntil
-            if (now !== ourShown || waiting != waitShown) {
-                ourShown = now; waitShown = waiting
+            val waiting = now == null && sound == null && lines.isEmpty() && liveSubs != null && android.os.SystemClock.uptimeMillis() < subsWaitUntil
+            if (now !== ourShown || sound !== ourSound || waiting != waitShown) {
+                val newWords = now !== ourShown
+                ourShown = now; ourSound = sound; waitShown = waiting
                 view.subtitleView?.setCues(if (waiting) listOf(androidx.media3.common.text.Cue.Builder().setText("Subtitles are getting ready…").build())
-                    else if (now == null) emptyList() else listOf(androidx.media3.common.text.Cue.Builder().setText(now.text).build()))
-                if (now != null) {
+                    else if (now == null && sound == null) emptyList() else listOf(androidx.media3.common.text.Cue.Builder().setText(ourWords(now, sound)).build()))
+                if (now != null && newWords) {
                     val line = now.text.replace('\n', ' ')
                     if (transcript.lastOrNull()?.endsWith(line) != true) transcript += "[%d:%02d] %s".format(p.currentPosition / 60_000, (p.currentPosition / 1000) % 60, line)
                 }
@@ -210,6 +216,21 @@ class PlayerActivity : Activity() {
             view.subtitleView?.visibility = if (ourSubsOn || buried || subsUntil > 0) View.VISIBLE else View.INVISIBLE
             handler.postDelayed(this, 100)
         }
+    }
+
+    /** Our line as it's drawn: a sound in brackets above the words, ♪ round a song, and the voice's colour. */
+    private fun ourWords(now: OurSubtitles.Line?, sound: OurSubtitles.Line?): CharSequence {
+        val out = android.text.SpannableStringBuilder()
+        fun add(t: String, colour: Int?) {
+            if (out.isNotEmpty()) out.append('\n')
+            val at = out.length; out.append(t)
+            if (colour != null) out.setSpan(android.text.style.ForegroundColorSpan(colour), at, out.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        sound?.let { add(it.text, null) }
+        now?.let { l -> add(if (l.sung && soundsWanted) "♪ ${l.text} ♪" else l.text, if (voicesWanted && l.voice > 0) VOICE_COLOURS[(l.voice - 1) % VOICE_COLOURS.size] else null) }
+        // The larger Subtitle Styles ignore a file's own colours: these are ours, so they stay.
+        if (out.getSpans(0, out.length, android.text.style.ForegroundColorSpan::class.java).isNotEmpty()) view.subtitleView?.setApplyEmbeddedStyles(true)
+        return out
     }
 
     /**
@@ -279,11 +300,12 @@ class PlayerActivity : Activity() {
             runOnUiThread {
                 if (liveSubs !== me) return@runOnUiThread
                 // Re-read a stretch (after a rewind): its new lines replace the old ones rather than doubling up.
-                val from = lines.minOf { it.start }; val to = lines.maxOf { it.end }
-                ourSubs = (ourSubs.orEmpty().filter { it.start !in from until to } + lines).sortedBy { it.start }
+                ourSubs = OurSubtitles.merge(ourSubs.orEmpty(), lines)
                 if (first) { first = false; Diag.send(this, "player", "Morgan's Subtitles: first line made ${(android.os.SystemClock.uptimeMillis() - started) / 1000}s after starting") }
             }
-        }, { status -> Diag.send(app, "player", "Morgan's Subtitles: $status") })
+        }, { status -> Diag.send(app, "player", "Morgan's Subtitles: $status") }, { starts, colour ->
+            runOnUiThread { if (liveSubs === me) ourSubs = ourSubs.orEmpty().map { if (!it.sound && it.start in starts) it.copy(voice = colour) else it } }
+        })
         liveSubs = me
         handler.removeCallbacks(ourTick); handler.post(ourTick)
         if (announce) GlassUi.toast(this, "Morgan's Subtitles - made as you watch, ready in a few seconds")
@@ -2998,6 +3020,8 @@ class PlayerActivity : Activity() {
 
     companion object {
         private val MENU_KEYS = listOf(KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_INFO)
+        /** Soft enough to read like white from the sofa, different enough to tell apart: butter, sky, mint, peach, lilac. */
+        private val VOICE_COLOURS = intArrayOf(0xFFFFE9A3.toInt(), 0xFFA6D8FF.toInt(), 0xFFB4F0C2.toInt(), 0xFFFFC7A6.toInt(), 0xFFDCC8FF.toInt())
         /** How long to wait before each new go at a film whose server is briefly down. */
         private val SERVER_WAITS = longArrayOf(3_000, 6_000, 10_000, 15_000)
 
@@ -3011,7 +3035,7 @@ class PlayerActivity : Activity() {
             val lines = a.ourSubs.orEmpty()
             val near = lines.filter { it.start in (pos - 600_000)..(pos + 60_000) }
             "\"${a.titleText}\" at ${t(pos)} · ${lines.size} lines · ${if (a.liveSubs != null) "being made live" else "not being made"}\n" +
-                near.joinToString("\n") { "${t(it.start)} ${it.text.replace('\n', ' ')}" }
+                near.joinToString("\n") { "${t(it.start)} ${if (it.voice > 0) "(voice ${it.voice}) " else ""}${if (it.sung) "♪ " else ""}${it.text.replace('\n', ' ')}" }
         } ?: "(no film open)"
         /** True while this recording file is open in the player. */
         fun isPlayingFile(path: String): Boolean = onScreen?.get()?.let { a ->

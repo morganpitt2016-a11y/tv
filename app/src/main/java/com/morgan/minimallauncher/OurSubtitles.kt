@@ -15,7 +15,18 @@ import java.net.URLEncoder
  * films it finishes, so each one is only ever worked out once).
  */
 object OurSubtitles {
-    data class Line(val start: Long, val end: Long, val text: String)
+    /** [voice]: which colour (see [Voices]), 0 for white. [sound]: a caption for a sound, not words. [sung]: words of a song. */
+    data class Line(val start: Long, val end: Long, val text: String, val voice: Int = 0, val sound: Boolean = false, val sung: Boolean = false)
+
+    /** New lines for a stretch replace the ones already there (read again after a rewind) - words for words, sounds for sounds. */
+    fun merge(old: List<Line>, new: List<Line>): List<Line> {
+        if (new.isEmpty()) return old
+        val from = new.minOf { it.start }; val to = new.maxOf { it.end }; val sound = new[0].sound
+        return (old.filter { it.sound != sound || it.start !in from until to } + new).sortedBy { it.start }
+    }
+
+    /** With sounds and voice colours, a film is kept a second time under this name: TVs without them still read the plain one. */
+    private fun rich(k: String) = "$k-plus"
 
     private const val LIB = "https://ligqohydmupgahmlxqvy.supabase.co/rest/v1/subtitle_library"
     private const val LIBKEY = "sb_publishable_q0N-x_5djDRRq3ZHLfGAqQ_8_4_939Y"
@@ -39,18 +50,22 @@ object OurSubtitles {
     fun findSaved(c: Context, k: String): List<Line>? {
         // A TV on the lighter model still takes the better one's work when another TV has done this film.
         if (k.startsWith("${PREFIX}1-")) findSaved(c, k.replaceFirst("${PREFIX}1-", "${PREFIX}2-"))?.let { return it }
-        val f = file(c, k)
-        if (f.exists()) return parse(f.readText()).takeIf { it.size >= 20 }
-        libGet(k)?.let { srt -> val l = parse(srt); if (l.size >= 20) { save(f, srt); return l } }
+        for (name in listOf(rich(k), k)) {
+            val f = file(c, name)
+            if (f.exists()) parse(f.readText()).takeIf { l -> l.count { !it.sound } >= 20 }?.let { return it }
+            libGet(name)?.let { srt -> val l = parse(srt); if (l.count { !it.sound } >= 20) { save(f, srt); return l } }
+        }
         return null
     }
 
     /** A film the TV has finished: kept here and shared with your other TVs. Off the main thread. */
     fun store(c: Context, k: String, lines: List<Line>) {
-        if (lines.size < 20) return
-        val srt = toSrt(lines)
+        val words = lines.filter { !it.sound }
+        if (words.size < 20) return
+        val srt = toSrt(words.map { it.copy(voice = 0, sung = false) })
         save(file(c, k), srt)
         libPut(k, "en", srt)
+        if (lines.any { it.sound || it.sung || it.voice > 0 }) { val more = toSrt(lines); save(file(c, rich(k)), more); libPut(rich(k), "en", more) }
     }
 
     /** Once: the old downloaded subtitles (some were another film's) are cleared off this TV. */
@@ -97,6 +112,8 @@ object OurSubtitles {
 
     private val TIME = Regex("(\\d+):(\\d+):(\\d+)[,.](\\d+)\\s*-->\\s*(\\d+):(\\d+):(\\d+)[,.](\\d+)")
 
+    private val VOICE = Regex("<voice(\\d)>")
+
     fun parse(srt: String): List<Line> {
         val out = ArrayList<Line>()
         for (block in srt.replace("\r", "").removePrefix("﻿").split(Regex("\n\\s*\n"))) {
@@ -105,8 +122,9 @@ object OurSubtitles {
             if (ti < 0) continue
             val m = TIME.find(ls[ti])!!.groupValues
             fun ms(o: Int) = m[o].toLong() * 3_600_000 + m[o + 1].toLong() * 60_000 + m[o + 2].toLong() * 1000 + m[o + 3].padEnd(3, '0').take(3).toLong()
-            val text = ls.drop(ti + 1).joinToString("\n").replace(Regex("<[^>]*>|\\{\\\\[^}]*\\}"), "").trim()
-            if (text.isNotEmpty()) out += Line(ms(1), ms(5), text)
+            val raw = ls.drop(ti + 1).joinToString("\n")
+            val text = raw.replace(Regex("<[^>]*>|\\{\\\\[^}]*\\}"), "").trim()
+            if (text.isNotEmpty()) out += Line(ms(1), ms(5), text, VOICE.find(raw)?.groupValues?.get(1)?.toInt() ?: 0, raw.startsWith("<sound>"), "<sung>" in raw)
         }
         return out.sortedBy { it.start }
     }
@@ -114,7 +132,8 @@ object OurSubtitles {
     fun toSrt(lines: List<Line>): String {
         fun t(ms: Long) = "%02d:%02d:%02d,%03d".format(ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
         val sb = StringBuilder()
-        lines.sortedBy { it.start }.forEachIndexed { i, l -> sb.append(i + 1).append('\n').append(t(l.start)).append(" --> ").append(t(l.end)).append('\n').append(l.text).append("\n\n") }
+        lines.sortedBy { it.start }.forEachIndexed { i, l -> sb.append(i + 1).append('\n').append(t(l.start)).append(" --> ").append(t(l.end)).append('\n')
+            .append(if (l.sound) "<sound>" else "").append(if (l.voice > 0) "<voice${l.voice}>" else "").append(if (l.sung) "<sung>" else "").append(l.text).append("\n\n") }
         return sb.toString()
     }
 }

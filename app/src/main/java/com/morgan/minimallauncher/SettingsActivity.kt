@@ -212,6 +212,12 @@ class SettingsActivity : AppCompatActivity() {
             }
             vrow("Audio Output", { audioOutput() }, chevron = true) { pickAudioOutput() }
             vrow("Morgan's Subtitles", { onOff(Prefs.bool(this, "our_subs", true)) }) { Prefs.setBool(this, "our_subs", !Prefs.bool(this, "our_subs", true)); refreshValues() }
+            for ((name, part) in listOf("Sound Captions" to SubtitleExtras.Part.SOUNDS, "Voice Colours" to SubtitleExtras.Part.VOICES))
+                vrow(name, { onOff(part.on(this)) }) {
+                    Prefs.setBool(this, part.pref, !part.on(this)); refreshValues()
+                    val app = applicationContext
+                    if (part.on(this) && SubtitleModel.engineOk) Bg.run { SubtitleExtras.fetchMissing(app) }
+                }
             vrow("Auto Subtitles", { onOff(Prefs.bool(this, "auto_subs", true)) }) { Prefs.setBool(this, "auto_subs", !Prefs.bool(this, "auto_subs", true)); refreshValues() }
             vrow("Subtitle Style", { when (Prefs.string(this, ProfileManager.scope(this, "sub_style"))) { "large" -> "Large"; "box" -> "Large on a Dark Box"; else -> "Standard" } }) {
                 val k = ProfileManager.scope(this, "sub_style")
@@ -232,6 +238,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         footnote("Like Apple TV. Auto sends Dolby surround straight to a soundbar that supports it. Enhance Dialogue, Reduce Loud Sounds, the Equaliser and Tune to This Room shape everything the TV decodes itself - choose “Decode on TV” to use them on Dolby programmes too. These apply to films, episodes and live TV in the built-in player, for this profile.")
         footnote("Morgan's Subtitles: when a film or episode has no subtitles in its file, the TV makes them itself from the film's own dialogue, as you watch (turn them on in the player's Subtitles menu). Nothing leaves the TV. The speech model (about 100 MB, free and open-source) downloads the first time; a finished film is kept in your shared library, so every TV has it straight away next time.")
+        footnote("For Morgan's Subtitles only. Sound Captions adds what else is heard, like [Explosion] or [Music], and ♪ around songs. Voice Colours gives each main voice its own soft colour, once it’s been heard a few times; if the TV isn’t sure who’s talking, the words stay white. Each needs a small download (about 30 MB) the first time.")
         footnote("Auto Subtitles: when music or explosions drown out the voices (in 5.1 films and shows with subtitles), the subtitles appear for that line, then fade away. Night Sound: from 10 pm to 7 am loud bangs are evened out and quiet voices lifted. Still Watching?: late at night, after 90 minutes with nothing pressed, the TV checks - if you've nodded off, sound and lights fade over a minute, it pauses where you were, and the lights switch off.")
         group {
             vrow("Navigation Clicks", { onOff(Prefs.bool(this, "nav_clicks", true)) }) { Prefs.setBool(this, "nav_clicks", !Prefs.bool(this, "nav_clicks", true)); refreshValues() }
@@ -360,7 +367,7 @@ class SettingsActivity : AppCompatActivity() {
             row("Health Check", chevron = true) { Health.show(this) }
             row("Speech Credits", chevron = true) {
                 GlassDialog(this).title("Speech Credits").message("Morgan's Subtitles and voice are heard on this TV by Parakeet TDT-CTC 110M, by NVIDIA NeMo and Suno.ai " +
-                    "(licence CC BY 4.0, creativecommons.org/licenses/by/4.0), in the smaller version made by the sherpa-onnx project, or by Moonshine Base and Moonshine Tiny by Useful Sensors (MIT licence). The Ring doorbell link isn’t made or supported by Ring; it follows ring-client-api by Dusty Greif and push-receiver by Matthieu Lemoine (MIT licence).")
+                    "(licence CC BY 4.0, creativecommons.org/licenses/by/4.0), in the smaller version made by the sherpa-onnx project, or by Moonshine Base and Moonshine Tiny by Useful Sensors (MIT licence). Sounds are recognised by CED Tiny by Xiaomi (Apache 2.0), and voices told apart by WeSpeaker CAM++, trained on VoxCeleb (CC BY 4.0). The Ring doorbell link isn’t made or supported by Ring; it follows ring-client-api by Dusty Greif and push-receiver by Matthieu Lemoine (MIT licence).")
                     .button("Done", GlassDialog.Style.BOLD).show()
             }
             row("Photo Credits", chevron = true) {

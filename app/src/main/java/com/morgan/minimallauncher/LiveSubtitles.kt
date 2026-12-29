@@ -32,7 +32,8 @@ import java.util.concurrent.TimeUnit
  * ahead of you; speech is found (Silero VAD) and written out (see [SubtitleModel]), so the lines are ready before you reach them.
  * Skip and it starts again from where you landed. Everything happens on the TV - no sound leaves it.
  *
- * [playheadMs] is read to keep the reader just ahead; [onLines] gets every new batch of lines (on a worker thread).
+ * [playheadMs] is read to keep the reader just ahead; [onLines] gets every new batch of lines (on a worker thread): words,
+ * or a caption for a sound, never both at once. [onVoice]: the lines starting at these times turned out to be a main voice.
  */
 class LiveSubtitles(
     private val app: Context,
@@ -42,6 +43,7 @@ class LiveSubtitles(
     private val onLines: (List<OurSubtitles.Line>) -> Unit,
     /** Progress and problems, for the TV's log (so a silent failure can't hide). */
     private val onStatus: (String) -> Unit = {},
+    private val onVoice: (Set<Long>, Int) -> Unit = { _, _ -> },
 ) {
     companion object {
         private const val RATE = 16_000
@@ -119,7 +121,10 @@ class LiveSubtitles(
     private val thread = HandlerThread("live-subs-reader").apply { start() }
     private val h = Handler(thread.looper)
     private var player: ExoPlayer? = null
-    private val queue = LinkedBlockingQueue<Pair<Long, FloatArray>>()       // (media time ms of the chunk, 16 kHz mono samples)
+    /** A bit of sound at 16 kHz: [words] mostly the centre speaker, for the speech; [all] every speaker, for the sounds (null: the same). */
+    private class Chunk(val ms: Long, val words: FloatArray, val all: FloatArray?)
+    private val queue = LinkedBlockingQueue<Chunk>()
+    private val extras = SubtitleExtras(app)
     @Volatile private var running = true
     /** Bumped on every jump, so speech from before the jump is thrown away. */
     @Volatile private var generation = 0
@@ -198,7 +203,7 @@ class LiveSubtitles(
         private var rate = 48_000; private var channels = 2
         private var lastUs = AudioSink.CURRENT_POSITION_NOT_SET.toLong(); private var endUs = 0L
         private var ended = false; private var params = PlaybackParameters.DEFAULT; private var attrs: AudioAttributes? = null
-        private var resampler = Resampler(rate, RATE)
+        private var resampler = Resampler(rate, RATE); private var allResampler = Resampler(rate, RATE)
         /** The player's own timestamps run ~10^12 us ahead of the film's: this is the gap to take off. */
         private var offsetUs = androidx.media3.common.C.TIME_UNSET
         override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) { offsetUs = outputStreamOffsetUs }
@@ -214,10 +219,11 @@ class LiveSubtitles(
             else AudioSink.SINK_FORMAT_UNSUPPORTED
         override fun getCurrentPositionUs(sourceEnded: Boolean) = if (lastUs < 0) AudioSink.CURRENT_POSITION_NOT_SET.toLong() else endUs
         override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
-            rate = inputFormat.sampleRate.takeIf { it > 0 } ?: 48_000; channels = inputFormat.channelCount.coerceAtLeast(1); ended = false; resampler = Resampler(rate, RATE)
+            rate = inputFormat.sampleRate.takeIf { it > 0 } ?: 48_000; channels = inputFormat.channelCount.coerceAtLeast(1); ended = false
+            resampler = Resampler(rate, RATE); allResampler = Resampler(rate, RATE)
         }
         override fun play() {}
-        override fun handleDiscontinuity() { resampler.reset() }
+        override fun handleDiscontinuity() { resampler.reset(); allResampler.reset() }
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
             if (!running) { buffer.position(buffer.limit()); return true }
             var ms = filmUs(presentationTimeUs) / 1000
@@ -242,7 +248,10 @@ class LiveSubtitles(
                     mono[i] = v / 32768f
                 }
                 val out = resampler.run(mono)
-                queue.offer(ms to out)
+                // The bangs and the music are in the other speakers.
+                val all = if (channels >= 6 && extras.wantSounds) allResampler.run(FloatArray(frames) { i ->
+                    var s = 0f; for (ch in 0 until channels) s += sb.get(i * channels + ch); s / channels / 32768f }) else null
+                queue.offer(Chunk(ms, out, all))
                 readMs = ms
                 if (chunks++ == 0) onStatus("first sound read at ${ms / 1000}s (${secs()}s after starting, ${rate} Hz ${channels}ch)")
             }
@@ -267,12 +276,12 @@ class LiveSubtitles(
         override fun setVolume(volume: Float) {}
         override fun pause() {}
         override fun flush() {
-            ended = false; resampler.reset()
+            ended = false; resampler.reset(); allResampler.reset()
             // The player has just thrown away the sound from before the jump: the next sound is from where we jumped to.
             val p = pendingTarget
             if (p >= 0) { pendingTarget = -1; target = p }
         }
-        override fun reset() { ended = false; resampler.reset() }
+        override fun reset() { ended = false; resampler.reset(); allResampler.reset() }
     }
 
     // ---------- Writing it out ----------
@@ -282,7 +291,7 @@ class LiveSubtitles(
         val rec = try { acquire(app).also { onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s ($loaded)") } } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
         // The film carried on while the engine loaded: start from where you are now, not with what's already been said.
         android.os.Handler(android.os.Looper.getMainLooper()).post { if (running && generation == 0 && playheadMs() > coveredFromMs + 4_000) jumpTo(playheadMs()) }
-        try { workWith(rec) } finally { leave() }
+        try { workWith(rec) } finally { extras.close(); leave() }
     }
 
     private fun workWith(rec: OfflineRecognizer) {
@@ -315,6 +324,12 @@ class LiveSubtitles(
             if (b <= a) return FloatArray(0)
             return FloatArray((b - a).toInt()) { ring[((a + it) % ring.size).toInt()] }
         }
+        // The extras: what else is heard, and whose voice it is.
+        val captions = SoundCaptions(); val voices = Voices()
+        val bit = FloatArray((SoundCaptions.WINDOW_MS * RATE / 1000).toInt()); var bitN = 0; var bitMs = -1L
+        var gWho = Voices.NOBODY; var gWhoLen = 0L       // whose voice the waiting stretch is, going by its longest part
+        val linesOf = HashMap<Int, MutableSet<Long>>()   // the lines of a voice that has no colour yet
+        var soundsMade = 0; var coloured = 0
         fun write(out: MutableList<OurSubtitles.Line>) {
             if (gS < 0) return
             val from = maxOf(gS - pad, writtenTo); val to = minOf(gE + pad, fed)
@@ -324,9 +339,17 @@ class LiveSubtitles(
             writtenTo = to
             val began = android.os.SystemClock.uptimeMillis()
             val s = rec.createStream()
-            try { s.acceptWaveform(clip, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start)?.let { out += cards(it, start, end) } }
-            finally { s.release() }
+            val text = try { s.acceptWaveform(clip, RATE); rec.decode(s); clean(rec.getResult(s).text, end - start) } finally { s.release() }
             heardMs += clip.size * 1000L / RATE; workMs += android.os.SystemClock.uptimeMillis() - began
+            if (text == null) return
+            val said = if (extras.sounds) captions.said(start, end, text) else SoundCaptions.Said.TALKING
+            if (said == SoundCaptions.Said.NOBODY) return
+            val sung = said == SoundCaptions.Said.SINGING
+            val who = if (sung) Voices.NOBODY else gWho
+            val lines = cards(text, start, end).map { it.copy(voice = who.colour, sung = sung) }
+            if (who.colour > 0) coloured += lines.size
+            else if (who.id > 0) linesOf.getOrPut(who.id) { HashSet() } += lines.map { it.start }
+            out += lines
         }
         var lastReport = android.os.SystemClock.uptimeMillis()
         var segs = 0
@@ -334,7 +357,7 @@ class LiveSubtitles(
             while (running) {
                 if (android.os.SystemClock.uptimeMillis() - lastReport > 60_000) {
                     lastReport = android.os.SystemClock.uptimeMillis()
-                    onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines, ${workMs / 10 / (heardMs / 1000).coerceAtLeast(1)}% of real time")
+                    onStatus("working: read to ${readMs / 1000}s, you're at ${playheadMs() / 1000}s, ${queue.size} waiting, $segs bits of speech, $made lines, ${workMs / 10 / (heardMs / 1000).coerceAtLeast(1)}% of real time; ${extras.cost()}, $soundsMade captions, $coloured lines coloured")
                     // Speech has to be written well inside the time it takes to say it, or the lines fall behind the film.
                     if (loaded == SubtitleModel.Model.PARAKEET && heardMs > 60_000 && workMs > heardMs * 7 / 10) {
                         SubtitleModel.tooSlow(app); onStatus("Parakeet is too slow on this TV - the lighter model from the next film")
@@ -342,14 +365,30 @@ class LiveSubtitles(
                 }
                 val item = queue.poll(500, TimeUnit.MILLISECONDS) ?: continue
                 val made = ArrayList<OurSubtitles.Line>()
-                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); gS = -1; gE = -1; writtenTo = 0 }
-                val (ms, raw) = item
-                val samples = highPass.run(raw)
+                if (gen != generation) { gen = generation; vad.reset(); baseMs = -1; fed = 0; pending = FloatArray(0); highPass.reset(); gS = -1; gE = -1; writtenTo = 0; captions.jumped(); bitMs = -1 }
+                val ms = item.ms
+                val samples = highPass.run(item.words)
                 // A gap in the sound (a jump the reader made by itself): finish what was waiting, start counting again.
                 val expect = if (baseMs < 0) -1L else baseMs + fed * 1000 / RATE
                 if (baseMs < 0 || kotlin.math.abs(ms - expect) > 1500) {
                     write(made)
-                    vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0); writtenTo = 0
+                    vad.reset(); baseMs = ms; fed = 0; pending = FloatArray(0); writtenTo = 0; bitMs = -1
+                }
+                // The extras wait until the words are well ahead of you, and stand aside whenever they aren't.
+                val lead = ms - playheadMs()
+                if (lead > 20_000) extras.load { onStatus("problem: $it") }
+                if (extras.sounds) {
+                    val x = item.all ?: item.words
+                    var i = 0
+                    while (i < x.size) {
+                        if (bitMs < 0) { bitMs = ms + i * 1000L / RATE; bitN = 0 }
+                        val n = minOf(bit.size - bitN, x.size - i)
+                        System.arraycopy(x, i, bit, bitN, n); bitN += n; i += n
+                        if (bitN < bit.size) break
+                        if (lead > 5_000) extras.listen(bit)?.let { heard -> captions.hear(bitMs, heard, SoundCaptions.onsetMs(bit, RATE)) }
+                            ?.let { if (gen == generation) { soundsMade++; onLines(listOf(it)) } }
+                        bitMs = -1
+                    }
                 }
                 var buf = if (pending.isEmpty()) samples else pending + samples
                 var off = 0
@@ -367,9 +406,19 @@ class LiveSubtitles(
                     if (gen != generation) break
                     segs++
                     val s0 = seg.start.toLong(); val e0 = s0 + seg.samples.size
-                    // Close to the last stretch (a breath, not a new scene) and still sentence-sized: hear them as one.
-                    if (!tight && gS >= 0 && s0 - gE < RATE * 7 / 10 && e0 - gS < RATE * longest) gE = e0
-                    else { write(made); gS = s0; gE = e0 }
+                    val who = if (lead > 15_000 && extras.voices) extras.print(seg.samples)?.let { voices.hear(it, seg.samples.size / RATE.toFloat(), baseMs + s0 * 1000 / RATE) } ?: Voices.NOBODY else Voices.NOBODY
+                    // A voice heard often enough to be a main one: the lines it has said so far get its colour too.
+                    if (who.justGot) {
+                        if (gWho.id == who.id) gWho = who                    // the stretch still waiting...
+                        linesOf.remove(who.id)?.let { starts ->
+                            for (k in made.indices) if (made[k].start in starts) made[k] = made[k].copy(voice = who.colour)       // ...the lines about to go up...
+                            onVoice(starts, who.colour); coloured += starts.size                                                 // ...and those already up
+                        }
+                    }
+                    // Close to the last stretch (a breath, not a new scene, nor somebody else answering) and still sentence-sized: hear them as one.
+                    val another = gWho.id > 0 && who.id > 0 && gWho.id != who.id
+                    if (!tight && gS >= 0 && !another && s0 - gE < RATE * 7 / 10 && e0 - gS < RATE * longest) { gE = e0; if (e0 - s0 > gWhoLen) { gWho = who; gWhoLen = e0 - s0 } }
+                    else { write(made); gS = s0; gE = e0; gWho = who; gWhoLen = e0 - s0 }
                 }
                 // Nothing more said for a second and a half: write the waiting stretch out.
                 if (gS >= 0 && (tight || fed - gE > RATE * 3 / 2)) write(made)

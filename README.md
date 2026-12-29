@@ -160,7 +160,9 @@ Fonts: Roboto Flex, Oswald and Inter (SIL Open Font License). Icons: Lucide (ISC
 
 Morgan's Subtitles use [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by NVIDIA NeMo and
 Suno.ai ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), in the int8 version from
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), or Moonshine Base by Useful Sensors (MIT). `tools/subs-test` on the
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), or Moonshine Base by Useful Sensors (MIT). 
+Sound captions use [CED Tiny](https://huggingface.co/mispeech/ced-tiny) by Xiaomi (Apache 2.0); voice colours use
+[WeSpeaker](https://github.com/wenet-e2e/wespeaker) CAM++, trained on VoxCeleb (CC BY 4.0). `tools/subs-test` on the
 `test/subtitle-accuracy` branch measures them.
 
 ## Photo credits
