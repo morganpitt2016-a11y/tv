@@ -79,6 +79,11 @@ class AppAdapter(
             holder.image.scaleType = ImageView.ScaleType.CENTER_CROP
             holder.image.setPadding(0, 0, 0, 0)
             holder.image.setImageDrawable(banner)
+        } else if (BrandTiles.has(app.packageName)) {
+            // No TV banner of its own (the Xbox): the same tile it wears on the home screen.
+            holder.image.scaleType = ImageView.ScaleType.FIT_XY
+            holder.image.setPadding(0, 0, 0, 0)
+            holder.image.setImageBitmap(BrandTiles.draw(c, app.packageName, dp(c, 150f), dp(c, 84f)))
         } else {
             // No TV banner: the app's icon as a rounded square on the glass tile.
             holder.image.scaleType = ImageView.ScaleType.FIT_CENTER
