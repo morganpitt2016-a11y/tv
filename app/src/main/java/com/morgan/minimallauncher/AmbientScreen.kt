@@ -61,7 +61,7 @@ class AmbientScreen(private val c: Context, mode: String) {
     private val date = GlassUi.text(c, "", 16f, R.font.inter_medium)
     private val weather = GlassUi.text(c, "", 14f, R.font.inter_medium, 0xD9FFFFFF.toInt())
     private val place = GlassUi.text(c, "", 15f, R.font.inter_semibold)
-    private val credit = GlassUi.text(c, "", 10.5f, R.font.inter_regular, 0x99FFFFFF.toInt())
+    private val credit = GlassUi.text(c, "", 12f, R.font.inter_regular, 0xCCFFFFFF.toInt())
     private val music = LinearLayout(c)
     private val bars = Bars(c)
 
@@ -137,6 +137,7 @@ class AmbientScreen(private val c: Context, mode: String) {
         clock.alpha = 1f
         clock.translationX = 0f
         clock.translationY = 0f
+        clock.setPadding(dp(c, 6f), dp(c, 4f), dp(c, 12f), 0)
         clock.setTextColor(0xFFFFFFFF.toInt())
         listOf(clock, date, weather, place, credit, music).forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
         when (mode) {
@@ -161,11 +162,12 @@ class AmbientScreen(private val c: Context, mode: String) {
                 })
             }
             AERIAL -> {
-                scrim.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x59000000, 0x00000000, 0x00000000, 0x66000000))
+                scrim.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x73000000, 0x00000000, 0x00000000, 0x40000000, 0xBF000000.toInt()))
                 clock.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 46f)
                 GlassUi.flex(clock, 380, 90)
+                clock.setPadding(dp(c, 6f), dp(c, 4f), dp(c, 1f), 0)       // its last figure ends where the weather does
                 val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-                col.addView(clock)
+                col.addView(clock, lp(0f))
                 col.addView(weather.apply { gravity = Gravity.END }, lp(top = 2f))
                 overlay.addView(col, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
                     setMargins(0, dp(c, 34f), dp(c, 48f), 0)

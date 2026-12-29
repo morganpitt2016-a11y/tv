@@ -81,6 +81,12 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(c, 26f))
             addView(panel)
         }
+        // The weather and music turn up a moment later and push everything down: keep the tile you're on in view.
+        panel.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) panel.post {
+                panel.findFocus()?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, -dp(c, 14f), it.width, it.height + dp(c, 26f)), true) }
+            }
+        }
         root.addView(scroll, FrameLayout.LayoutParams(dp(c, 344f), -2, Gravity.END or Gravity.TOP).apply {
             setMargins(0, dp(c, 18f), dp(c, 18f), dp(c, 18f))
         })
@@ -132,9 +138,9 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         // Night mode: OK turns it on/off; Left/Right makes it lighter/darker (like the Sound tile).
         val night = host.isNightMode()
         fun nightText() = if (host.isNightMode()) "${NightDim.level(c)}%  ·  ◀ ▶" else "Off"
-        val nightTile = tile(if (night) R.drawable.ic_lucide_moon else R.drawable.ic_lucide_sun, "Night mode", nightText(), active = night) {
+        val nightTile = tile(if (night) R.drawable.ic_lucide_moon else R.drawable.ic_lucide_sun, "Night Mode", nightText(), active = night) {
             host.setNightMode(!host.isNightMode())
-            refocusAfterRebuild("Night mode")
+            refocusAfterRebuild("Night Mode")
         }
         nightTile.setOnKeyListener { v, code, e ->
             val delta = when (code) {
@@ -146,7 +152,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
                 val wasOn = host.isNightMode()
                 if (!wasOn && delta < 0) return@setOnKeyListener true
                 val n = NightDim.adjust(c, delta)
-                if (!wasOn) { host.setNightMode(true); refocusAfterRebuild("Night mode"); return@setOnKeyListener true }
+                if (!wasOn) { host.setNightMode(true); refocusAfterRebuild("Night Mode"); return@setOnKeyListener true }
                 ((v as? ViewGroup)?.getChildAt(1) as? ViewGroup)?.getChildAt(1)?.let {
                     (it as? android.widget.TextView)?.text = "$n%  ·  " + (if (n <= NightDim.MIN) "lightest" else if (n >= NightDim.MAX) "darkest" else "◀ ▶")
                 }

@@ -70,7 +70,8 @@ object AppTiles {
         // Drawn before (and the app hasn't updated since)? Read it back from disk - far quicker than drawing it again.
         val stamp = try { c.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime } catch (e: Exception) { 0L }
         // On the home screen: the app's own logo on its solid colour, where we have it (quick to draw, so not saved).
-        if (home) BrandTiles.draw(c, app.packageName, w, h)?.let { cache.put(key, it); return it }
+        // The Xbox isn't an app with a banner of its own, so it wears that tile everywhere.
+        if (home || app.packageName == Xbox.PKG) BrandTiles.draw(c, app.packageName, w, h)?.let { cache.put(key, it); return it }
         val look = if (home) "h1" else "g2"
         val file = java.io.File(java.io.File(c.cacheDir, "tiles").apply { mkdirs() }, "${app.packageName}_${w}x${h}_${stamp}_$look.png")
         if (file.exists()) android.graphics.BitmapFactory.decodeFile(file.path)?.let { cache.put(key, it); return it }
