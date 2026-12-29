@@ -115,13 +115,14 @@ internal fun WatchActivity.refreshPersonalRows() {
     recordingsRow("recordings")?.let { rows.addView(it, at) }
 }
 
-/** The rows of the Films / Shows tabs: (key, title, loader). */
+/** The whole Stoner Section, with [first] (MOVIE or SHOW) at the top. */
 internal fun WatchActivity.openStoner(first: String) {
     val films = Triple<String, String, TitleLoader>("s_films", "Films") { d -> WatchCatalog.byNames(this, StonerPicks.films, "MOVIE", d) }
     val series = Triple<String, String, TitleLoader>("s_shows", "Series") { d -> WatchCatalog.byNames(this, StonerPicks.series, "SHOW", d) }
     openCollection("Stoner Section", if (first == "SHOW") listOf(series, films) else listOf(films, series))
 }
 
+/** The rows of the Films / Shows tabs: (key, title, loader). */
 internal fun WatchActivity.categoryLoads(type: String): List<Triple<String, String, TitleLoader>> {
     val what = if (type == "MOVIE") "Films" else "Shows"
     val list = mutableListOf<Triple<String, String, TitleLoader>>()
