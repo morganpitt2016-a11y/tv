@@ -8,6 +8,6 @@ echo "build exit $r"
 # Tests can fail in a green build, so the whole log is searched, not only failed steps.
 log=$($gh run view "$1" --log 2>/dev/null | sed 's/.*Z //')
 print -r -- "$log" | grep -E "^e: |> .* FAILED|AssertionError|BUILD FAILED|tests completed" | head -40
-print -r -- "$log" | grep -q "Task :app:testDebugUnitTest$" && echo "unit tests ran, none failed" || echo "UNIT TESTS FAILED OR DID NOT RUN"
+print -r -- "$log" | grep -q "Task :app:testDebugUnitTest$" && ! print -r -- "$log" | grep -qE "testDebugUnitTest FAILED|tests completed, [0-9]+ failed" && echo "unit tests ran, none failed" || echo "UNIT TESTS FAILED OR DID NOT RUN"
 [ $r = 0 ] || exit $r
 mkdir -p "$2" && $gh run download "$1" -n preview-apk -D "$2" && ls -la "$2"

@@ -48,10 +48,11 @@ class RoomCues(private val haunted: Boolean) {
 
         /** The frames in [db] (from [first]) where a sudden sound starts: at least [rise] dB above what came just before, near the loudest there, [gap] frames apart. */
         internal fun onsets(db: FloatArray, first: Int, rise: Float, below: Float, gap: Int): List<Int> {
-            val top = (first until db.size).maxOfOrNull { db[it] } ?: return emptyList()
+            val start = max(first, 0)                       // the film's first window has nothing before it
+            val top = (start until db.size).maxOfOrNull { db[it] } ?: return emptyList()
             fun up(i: Int) = if (i < 5 || i >= db.size) 0f else db[i] - (db[i - 5] + db[i - 4] + db[i - 3] + db[i - 2]) / 4
             val out = ArrayList<Int>()
-            for (i in max(first, 5) until db.size) {
+            for (i in max(start, 5) until db.size) {
                 if (up(i) < rise || db[i] < top - below) continue
                 if (out.isEmpty() || i - out.last() >= gap) out += i
             }

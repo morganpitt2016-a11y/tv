@@ -306,7 +306,7 @@ class LiveSubtitles(
     /** The film's sound two seconds at a time: to the sound model, and from there to the captions and 4D Mode's script. */
     private inner class Listening(private val captions: SoundCaptions?) {
         private val bit = FloatArray((SoundCaptions.WINDOW_MS * RATE / 1000).toInt()); private var n = 0; private var at = -1L
-        var made = 0
+        var made = 0; private var cueTrouble = false
         fun gap() { at = -1 }
         fun take(c: Chunk, gen: Int) {
             val lead = c.ms - playheadMs()
@@ -323,7 +323,8 @@ class LiveSubtitles(
                 if (gen == generation) {
                     if (heard != null && captions != null) captions.hear(at, heard, SoundCaptions.onsetMs(bit, RATE))
                         ?.let { if (captionsOn) { made++; onLines(listOf(it)) } }
-                    cues?.hear(at, heard, bit, RATE, playheadMs())
+                    // The lights must never take the subtitles down with them.
+                    try { cues?.hear(at, heard, bit, RATE, playheadMs()) } catch (e: Exception) { if (!cueTrouble) { cueTrouble = true; onStatus("problem: room cues: ${e.javaClass.simpleName}: ${e.message}") } }
                 }
                 at = -1
             }
