@@ -40,7 +40,7 @@ class RoomCues(private val haunted: Boolean) {
         private const val SHOT_MS = 120f
         /** How far the room sinks while there's shooting, and how high the shots between full flashes reach (too little to count as a flash). */
         private const val FIREFIGHT = 0.35f
-        private const val BETWEEN = 0.12f
+        private const val BETWEEN = 0.07f
         /** As slow as blades look in films: well under the flashing limit. */
         private const val ROTOR_HZ = 2.5
 
