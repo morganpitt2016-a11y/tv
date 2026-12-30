@@ -304,7 +304,8 @@ class SettingsActivity : AppCompatActivity() {
             vrow("TV Colour Lights", { onOff(PhilipsLights.syncOn(this)) }) {
                 if (PhilipsLights.room(this) == null) findLights(thenTurnOn = true)
                 else {
-                    PhilipsLights.setSync(this, !PhilipsLights.syncOn(this)); refreshValues()
+                    if (PhilipsLights.syncOn(this)) PhilipsLights.setSync(this, false) else LightsMode.setMode(this, LightsMode.TV)
+                    refreshValues()
                 }
             }
             vrow("Cinema Room", { onOff(CinemaRoom.enabled(this)) }) {
@@ -1054,7 +1055,7 @@ class SettingsActivity : AppCompatActivity() {
             val ready = PhilipsLights.room(app) != null
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                if (thenTurnOn && ready) PhilipsLights.setSync(app, true)
+                if (thenTurnOn && ready) LightsMode.setMode(app, LightsMode.TV)
                 GlassUi.toast(this, when {
                     found == 0 -> "No Philips lights found - are they switched on and on the same Wi-Fi?"
                     !ready -> "Found your lights, but the TV doesn't have their WiZ key yet"

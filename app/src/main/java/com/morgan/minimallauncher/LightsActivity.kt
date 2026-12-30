@@ -187,13 +187,12 @@ class LightsActivity : Activity() {
     /** A colour, strength or brightness changed: switch to Colour mode and show it now. */
     private fun colourChanged() {
         if (LightsMode.mode(this) != LightsMode.COLOUR) { Prefs.setString(this, "lights_mode", LightsMode.COLOUR); PhilipsLights.setSync(this, false) }
-        if (!RoomLights.isDown(this)) {
-            val lights = PhilipsLights.room(this)
-            if (lights != null) {
-                val l = link ?: PhilipsLights.Link(lights).also { it.begin(); link = it }
-                val rgb = LightsMode.rgb(this)
-                l.colour(rgb[0], rgb[1], rgb[2])
-            }
+        PhilipsLights.handsOff = true
+        RoomLights.wake(this)
+        PhilipsLights.room(this)?.let { lights ->
+            val l = link ?: PhilipsLights.Link(lights).also { it.begin(); link = it }
+            val rgb = LightsMode.rgb(this)
+            l.colour(rgb[0], rgb[1], rgb[2])
         }
         refresh()
     }
@@ -234,7 +233,7 @@ class LightsActivity : Activity() {
 
     private fun statusLine(): String {
         if (PhilipsLights.room(this) == null) return "No lights found. Set them up in Settings, Philips Lights."
-        if (RoomLights.isDown(this)) return "Off for Night Mode. They come back when it ends."
+        if (RoomLights.isDown(this)) return "Off for Night Mode. Choose TV Mode or a colour to bring them back now."
         if (reachable == false) return "Can’t reach the lights. Check they’re switched on at the wall."
         return when (LightsMode.mode(this)) {
             LightsMode.TV -> "Following your films, and the wallpaper on Home"

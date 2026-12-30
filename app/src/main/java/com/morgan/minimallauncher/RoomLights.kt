@@ -40,6 +40,23 @@ object RoomLights {
         if (!isDown(app) || NightDim.isOn(app)) return
         Prefs.setBool(app, DOWN, false)
         PhilipsLights.switchBackOn(app)
+        glowBack(app)
+    }
+
+    /**
+     * Someone chose TV Mode or a colour while Night Mode had the lights off: their choice wins. The screen stays dimmed.
+     * (Choosing used to do nothing at all until Night Mode ended.)
+     */
+    fun wake(c: Context) {
+        val app = c.applicationContext
+        if (!isDown(app)) return
+        Prefs.setBool(app, DOWN, false)
+        PhilipsLights.forgetLit(app)          // they show what was chosen, not what they had before
+        glowBack(app)
+    }
+
+    /** The Govee strip, back to the brightness it had. */
+    private fun glowBack(app: Context) {
         val saved = try { JSONObject(Prefs.string(app, GOVEE) ?: return) } catch (e: Exception) { return }
         Prefs.setString(app, GOVEE, null)
         GoveeHelper.listDevices(app) { devices, _ ->

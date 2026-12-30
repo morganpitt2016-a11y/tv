@@ -50,7 +50,7 @@ object PhilipsLights {
     @Volatile var handsOff = false
 
     /** The lights in this room and the key they obey. */
-    class Room internal constructor(private val app: Context, @Volatile internal var ips: List<String>, internal val key: ByteArray) {
+    class Room internal constructor(internal val app: Context, @Volatile internal var ips: List<String>, internal val key: ByteArray) {
         /** The main light's address, if we've been told which it is. */
         @Volatile internal var main: String? = saved(app)[Prefs.string(app, KEY_MAIN).orEmpty()]
         private var lookedAt = 0L
@@ -273,6 +273,9 @@ object PhilipsLights {
         if (on.isNotEmpty()) Thread { ask(on, command("\"state\":true", room.key)) }.start()
     }
 
+    /** The lights have been told what to do since Lights Down: nothing to bring back when it ends. */
+    fun forgetLit(c: Context) = Prefs.setString(c, KEY_LIT, null)
+
     // ---------- Colours ----------
 
     /**
@@ -423,7 +426,8 @@ object PhilipsLights {
             if (!taken) busy = false
         }
 
-        private fun letGo() = follows && handsOff
+        /** Whatever follows the picture stops for a picked colour, and for Night Mode: it used to light the room again a moment after. */
+        private fun letGo() = follows && (handsOff || !allowed(room.app))
         private fun isMain(ip: String) = follows && ip == room.main
 
         /** No new colour: let the main light finish gliding, then say it once more, as these messages can get lost. */

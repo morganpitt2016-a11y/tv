@@ -1272,7 +1272,12 @@ class PlayerActivity : Activity() {
     }
 
     /** TV mode was chosen while this is playing: the lights join in now. */
-    fun lightsFollow() { if (player?.isPlaying == true) startColourSync() }
+    fun lightsFollow() {
+        if (player?.isPlaying == true) startColourSync()
+        // Paused, or behind the Lights page: a soft white straight away, so choosing it does something; the film takes over when it plays.
+        else if (colourSync == null) LightsMode.afterFilm(this)?.let { LightsMode.show(this, it, follows = true) }
+    }
+    private var lightsWhy = ""
 
     private fun startColourSync() {
         val lights = PhilipsLights.room(this)
@@ -1280,7 +1285,13 @@ class PlayerActivity : Activity() {
         if (houseLit) return
         // A film without TV Colour Lights: a dim glow in the film's colour stays for the film.
         if (r != null && !PhilipsLights.syncOn(this)) { r.hold(); return }
-        if (!PhilipsLights.syncOn(this) || lights == null || !PhilipsLights.allowed(this)) { if (tunnelled) r?.hold(); return }
+        if (!PhilipsLights.syncOn(this) || lights == null || !PhilipsLights.allowed(this)) {
+            val why = when { lights == null -> "no lights set up"; !PhilipsLights.allowed(this) -> "off for Night Mode"; else -> "TV mode isn't on" }
+            if (why != lightsWhy) { lightsWhy = why; Diag.send(this, "lights", "TV Colour Lights not running: $why") }
+            if (tunnelled) r?.hold()
+            return
+        }
+        lightsWhy = ""
         val sv = view.videoSurfaceView as? android.view.SurfaceView
         if (sv == null) { Diag.send(this, "lights", "TV Colour Lights: no SurfaceView (${view.videoSurfaceView?.javaClass?.simpleName})"); return }
         if (colourSync == null) Diag.send(this, "lights", "TV Colour Lights starting → $lights")

@@ -88,6 +88,10 @@ object LightsMode {
         Prefs.setString(app, KEY, m)
         PhilipsLights.setSync(app, m == TV)
         PhilipsLights.handsOff = m != TV
+        val night = RoomLights.isDown(app)
+        // Chosen by hand, so it beats Night Mode; and lights switched off by hand stay off when Night Mode ends.
+        if (m == TV || m == COLOUR) RoomLights.wake(app) else if (m == OFF) PhilipsLights.forgetLit(app)
+        Diag.send(app, "lights", "lights set to $m" + if (night) " (Night Mode had them off)" else "")
         when (m) {
             COLOUR -> show(app)
             OFF -> switchOff(app)
@@ -95,8 +99,8 @@ object LightsMode {
             TV -> android.os.Handler(android.os.Looper.getMainLooper()).post {
                 val film = PlayerActivity.onScreen?.get()
                 val home = WallpaperLights.onHome
-                if (film != null) film.lightsFollow()
-                else if (home != null && Prefs.bool(app, "wallpaper_lights", true)) home()
+                if (home != null && Prefs.bool(app, "wallpaper_lights", true)) home()      // only set while Home is the page showing
+                else if (film != null) film.lightsFollow()
                 else afterFilm(app)?.let { show(app, it, follows = true) }
             }
         }

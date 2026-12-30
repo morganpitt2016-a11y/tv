@@ -326,7 +326,7 @@ class RemoteServer(private val context: Context) {
                 }
                 if (body.has("set")) {
                     when (body.optString("set")) {
-                        "on" -> PhilipsLights.setSync(c, body.optBoolean("value"))
+                        "on" -> if (body.optBoolean("value")) LightsMode.setMode(c, LightsMode.TV) else PhilipsLights.setSync(c, false)
                         "style" -> Prefs.setInt(c, "lights_style", body.optInt("value").coerceIn(0, 2))
                         "bright" -> Prefs.setInt(c, "lights_bright", body.optInt("value").coerceIn(0, 2))
                         "wallpaper" -> Prefs.setBool(c, "wallpaper_lights", body.optBoolean("value"))
