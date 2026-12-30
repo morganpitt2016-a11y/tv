@@ -140,7 +140,9 @@ internal fun WatchActivity.openDetail(t: WatchCatalog.Title, from: View?, back: 
     fun cast(people: List<WatchCatalog.Person>) {
         if (people.isNotEmpty()) addRow("cast", "Cast & Crew", CAST_ROW, CastAdapter(people) { openPerson(it) }, first = true)
     }
-    fun alike(l: List<WatchCatalog.Title>) {
+    fun alike(all: List<WatchCatalog.Title>) {
+        // (A title opened from the Dodgy Box library is on a children's shelf already, and so are its neighbours.)
+        val l = if (Kids.isOn(this)) all.filter { x -> LibraryPick.of(x.id) != null || x.genres.any { g -> Kids.isKidsCategory(g) } } else all
         if (l.isNotEmpty()) addRow("more", "More Like This", TILE_ROW, CardAdapter(l, { p -> filmTile(p) }) { h, x -> bindFilm(h as TileHolder, x) }, first = false)
     }
 
@@ -197,9 +199,10 @@ internal fun WatchActivity.detailKey(event: KeyEvent): Boolean {
  */
 /**
  * While Dodgy Box is searched: a glass card with the title's poster, "Finding ..." and a shimmering
- * placeholder, so it's obvious something is happening. Returns a function that removes it.
+ * placeholder, so it's obvious something is happening. Back stops it, and no other button does anything meanwhile. Returns
+ * a function that removes it and says whether it was still wanted (false: Back was pressed, so start nothing).
  */
-internal fun WatchActivity.showFinding(t: WatchCatalog.Title): () -> Unit {
+internal fun WatchActivity.showFinding(t: WatchCatalog.Title): () -> Boolean {
     val c = this
     val overlay = FrameLayout(c).apply { setBackgroundColor(0x99000000.toInt()); isClickable = true; alpha = 0f }
     val card = LinearLayout(c).apply {
@@ -216,7 +219,7 @@ internal fun WatchActivity.showFinding(t: WatchCatalog.Title): () -> Unit {
     ImageLoader.load(poster, t.poster, ImageLoader.CARD)
     card.addView(poster, LinearLayout.LayoutParams(dp(c, 104f), dp(c, 156f)))
     val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-    col.addView(GlassUi.text(c, "DODGY BOX", 11f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply { letterSpacing = 0.12f })
+    col.addView(GlassUi.text(c, "Dodgy Box", 12f, R.font.inter_semibold, 0x99FFFFFF.toInt()))
     col.addView(GlassUi.text(c, "Finding ${t.name}", 21f, R.font.inter_semibold).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
         LinearLayout.LayoutParams(dp(c, 360f), -2).apply { topMargin = dp(c, 6f) })
     col.addView(GlassUi.text(c, if (t.type == "SHOW") "Pirating tf out of this series rn…" else "Pirating tf out of this movie rn…", 13f, R.font.inter_medium, 0xB3FFFFFF.toInt()),
@@ -239,13 +242,19 @@ internal fun WatchActivity.showFinding(t: WatchCatalog.Title): () -> Unit {
         start()
     }
     var gone = false
-    return {
-        if (!gone) {
+    val close = {
+        val was = !gone
+        if (was) {
             gone = true
+            finding = null
             shimmer.cancel()
             overlay.animate().alpha(0f).setDuration(160).withEndAction { root.removeView(overlay) }.start()
         }
+        was
     }
+    finding?.invoke()
+    finding = close
+    return close
 }
 
 internal fun WatchActivity.watchOnDodgyBox(t: WatchCatalog.Title) {
@@ -280,8 +289,7 @@ internal fun WatchActivity.watchOnDodgyBox(t: WatchCatalog.Title) {
             Bg.run {
                 val eps = try { Xtream.episodes(app, sr) } catch (e: Exception) { emptyList() }
                 runOnUiThread {
-                    done()
-                    if (isDestroyed) return@runOnUiThread
+                    if (!done() || isDestroyed) return@runOnUiThread
                     if (eps.isEmpty()) GlassUi.toast(this, "${t.name} has no episodes on Dodgy Box right now") else chooseEpisode(t, eps)
                 }
             }
@@ -300,8 +308,7 @@ internal fun WatchActivity.watchOnDodgyBox(t: WatchCatalog.Title) {
         } catch (e: Exception) {}
         Perf.note("Dodgy Box: found ${t.name}", t0)
         runOnUiThread {
-            dismiss()
-            if (isDestroyed) return@runOnUiThread
+            if (!dismiss() || isDestroyed) return@runOnUiThread
             val f = film
             when {
                 f != null -> playFilm(t, Xtream.vodUrl(app, f))
@@ -419,7 +426,6 @@ internal fun WatchActivity.moreWays(t: WatchCatalog.Title, note: String? = null)
         }
         d.button("${o.provider.displayName}  ·  $how") { useOffer(t, o) }
     }
-    d.button("Search Google TV") { WatchCatalog.searchGoogleTv(this, t.name) }
     d.button("Cancel").show()
 }
 

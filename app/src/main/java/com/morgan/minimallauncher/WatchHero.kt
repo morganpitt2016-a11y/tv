@@ -142,7 +142,7 @@ internal fun WatchActivity.showProgrammeHero(ch: LiveGuide.Channel, p: LiveGuide
     heroTitle.text = p.title
     heroMeta.text = listOf(ch.name, timeRange(p), p.episode).filter { it.isNotBlank() }.joinToString("  ·  ")
     heroText.text = p.desc
-    heroWhere.text = if (LiveGuide.hasTiviMate(this) && p.isOn()) "Press OK to watch on Dodgy Box · hold OK for more" else if (LiveGuide.hasTiviMate(this)) "Hold OK for options" else ""
+    heroWhere.text = if (canWatchLive() && p.isOn()) "Press OK to watch on Dodgy Box · hold OK for more" else if (canWatchLive()) "Hold OK for options" else ""
     setHeroImage(p.image)
 }
 

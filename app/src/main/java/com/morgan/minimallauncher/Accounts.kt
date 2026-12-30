@@ -91,7 +91,10 @@ object Accounts {
         save(c, all(c).map { if (it.id == id) it.copy(passcodeHash = passcode?.takeIf { p -> p.isNotBlank() }?.let(::hash)) else it })
 
     fun remove(c: Context, id: String) {
+        // Their people's history, lists and settings go with them.
+        val people = (c.getSharedPreferences(prefsNameFor(id), Context.MODE_PRIVATE).getString("profiles", null) ?: "").split(",").filter { it.isNotBlank() }
         val left = all(c).filter { it.id != id }
+        for (p in people) ProfileManager.moveKept(c, if (id == LEGACY) p else "$id:$p", null, recordingsTo = "")
         save(c, left)
         c.getSharedPreferences(prefsNameFor(id), Context.MODE_PRIVATE).edit().clear().apply()
         if (active(c)?.id == id || prefs(c).getString("active", null) == id) left.firstOrNull()?.let { setActive(c, it.id) }

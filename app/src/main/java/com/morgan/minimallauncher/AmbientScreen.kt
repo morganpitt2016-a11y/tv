@@ -103,7 +103,7 @@ class AmbientScreen(private val c: Context, mode: String) {
     fun stop() {
         running = false
         handler.removeCallbacksAndMessages(null)
-        listOf(photoA, photoB, clock, place, video).forEach { it.animate().cancel() }
+        listOf(photoA, photoB, clock, place, video, overlay).forEach { it.animate().cancel() }
         releaseVisualizer()
         releasePlayer()
         playingVideo = false
@@ -202,15 +202,18 @@ class AmbientScreen(private val c: Context, mode: String) {
             updateClock()
             if (mode == AMBIENT) refreshMusic()
             // Sleep clock drifts a little every minute so nothing stays lit in one place.
-            if (mode == SLEEP && Calendar.getInstance().get(Calendar.SECOND) == 0) drift()
+            // (The clock and weather over photos and films do too, by less: they're on for hours on an OLED screen.)
+            if (Calendar.getInstance().get(Calendar.SECOND) == 0) { if (mode == SLEEP) drift() else wander() }
             handler.postDelayed(this, 1000)
         }
     }
 
     private fun updateClock() {
         val now = Calendar.getInstance()
-        clock.text = DateFormat.format(if (DateFormat.is24HourFormat(c)) "H:mm" else "h:mm", now)
-        date.text = DateFormat.format("EEEE d MMMM", now)
+        val time = DateFormat.format(if (DateFormat.is24HourFormat(c)) "H:mm" else "h:mm", now).toString()
+        if (clock.text.toString() != time) clock.text = time
+        val day = DateFormat.format("EEEE d MMMM", now).toString()
+        if (date.text.toString() != day) date.text = day
         if (now.get(Calendar.MINUTE) % 15 == 0 && now.get(Calendar.SECOND) == 0) refreshWeather()
     }
 
@@ -221,6 +224,11 @@ class AmbientScreen(private val c: Context, mode: String) {
         }
     }
 
+    private fun wander() {
+        overlay.animate().translationX(Random.nextInt(-dp(c, 32f), dp(c, 32f)).toFloat()).translationY(Random.nextInt(-dp(c, 24f), dp(c, 24f)).toFloat())
+            .setDuration(30_000).setInterpolator(LinearInterpolator()).start()
+    }
+
     private fun drift() {
         val dx = Random.nextInt(-dp(c, 140f), dp(c, 140f)).toFloat()
         val dy = Random.nextInt(-dp(c, 90f), dp(c, 90f)).toFloat()
@@ -228,7 +236,7 @@ class AmbientScreen(private val c: Context, mode: String) {
     }
 
     private val musicTitle = GlassUi.text(c, "", 14f, R.font.inter_semibold)
-    private val musicArtist = GlassUi.text(c, "", 11.5f, R.font.inter_medium, 0xB3FFFFFF.toInt())
+    private val musicArtist = GlassUi.text(c, "", 12f, R.font.inter_medium, 0xB3FFFFFF.toInt())
     private val musicArt = ImageView(c)
 
     private fun buildMusic() {

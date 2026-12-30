@@ -220,13 +220,15 @@ class VoiceActivity : AppCompatActivity() {
         heading.text = "Finding it…"; words.visibility = android.view.View.GONE
         Bg.run {
             val t0 = android.os.SystemClock.uptimeMillis()
-            val found = try { Xtream.heard(app, what, run = cw == null && pw == null) } catch (e: Exception) { emptyList() }
+            val found = try { Xtream.heard(app, what, run = cw == null && pw == null).filter { h -> h.film?.let { Kids.film(app, it) } ?: h.show?.let { Kids.series(app, it) } ?: true } }
+                        catch (e: Exception) { emptyList() }
             val exact = (found.firstOrNull()?.sure ?: 0f) > 1f
             val clear = Xtream.certain(found, run = what.takeIf { cw == null && pw == null })
             // "Put BBC One on" is a channel first; "Play Friends" is the series, even if a channel has that name too.
             val channel = (if (cw != null || (!exact && (pw != null || what.split(' ').size <= 3))) findChannel(app, what, bySound = cw != null) else null)
                 // A film or series that's clearly the one beats a channel that only has those words in its name.
                 ?.takeIf { cw != null || !clear || TextMatch.normalise(it.name) == TextMatch.normalise(what) }
+                ?.takeIf { Kids.channel(app, it) }
             Diag.send(app, "voice", "\"$what\" → " + (if (channel != null) "channel ${channel.name}" else (if (clear) "plays " else "asks ") +
                 found.joinToString(" / ") { "${it.name} ${(it.sure * 100).toInt()}" }) + " in ${android.os.SystemClock.uptimeMillis() - t0} ms")
             runOnUiThread {
@@ -268,6 +270,7 @@ class VoiceActivity : AppCompatActivity() {
     /** "Play the bit where…": Claude names the episode and the minute; Dodgy Box plays it from just before then. */
     private fun playTheBit(said: String) {
         val app = applicationContext
+        if (Kids.isOn(app)) { search(said); return }
         if (ClaudeChat.getApiKey(app) == null) { GlassUi.toast(this, "Add your Anthropic API key in Settings › Claude first"); search(said); return }
         GlassUi.toast(this, "Finding that moment…")
         Bg.run {
@@ -277,14 +280,14 @@ class VoiceActivity : AppCompatActivity() {
                 "For a film set film true and season/episode 0. Give your best estimate of when in the episode it happens."
             val text = (chat.send(ask) as? ClaudeChat.Reply.Text)?.text.orEmpty()
             val o = try { org.json.JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)) } catch (e: Exception) { null }
-            if (o == null) { runOnUiThread { GlassUi.toast(this, "Couldn't place that scene - try describing it another way") }; return@run }
+            if (o == null) { runOnUiThread { GlassUi.toast(this, "Couldn’t place that scene. Try describing it another way"); finish() }; return@run }
             val show = o.optString("show"); val film = o.optBoolean("film"); val se = o.optInt("season"); val ep = o.optInt("episode")
             val at = (o.optInt("minute") * 60 + o.optInt("second") - 15).coerceAtLeast(0)
             val scene = o.optString("scene").ifBlank { "that moment" }
             if (film) {
                 val v = try { Xtream.searchLibrary(app, show, 3).first.firstOrNull() } catch (e: Exception) { null }
                 runOnUiThread {
-                    if (v == null) { GlassUi.toast(this, "$show isn't on Dodgy Box"); return@runOnUiThread }
+                    if (v == null) { GlassUi.toast(this, "$show isn’t on Dodgy Box"); finish(); return@runOnUiThread }
                     val url = Xtream.vodUrl(app, v)
                     Prefs.setInt(app, WatchHistory.posKey(app, url), at)
                     PlayerActivity.play(this, url, Xtream.clean(v.name), live = false, subtitle = scene.replaceFirstChar { it.uppercase() }, eyebrow = "THE BIT WHERE…", image = v.icon)
@@ -296,7 +299,7 @@ class VoiceActivity : AppCompatActivity() {
             val list = found?.second.orEmpty()
             val e = list.firstOrNull { it.season == se && it.number == ep }
             runOnUiThread {
-                if (e == null) { GlassUi.toast(this, if (found == null) "$show isn't on Dodgy Box" else "$show S$se E$ep isn't on Dodgy Box"); return@runOnUiThread }
+                if (e == null) { GlassUi.toast(this, if (found == null) "$show isn’t on Dodgy Box" else "$show S$se E$ep isn’t on Dodgy Box"); finish(); return@runOnUiThread }
                 val url = Xtream.episodeUrl(app, e)
                 Prefs.setInt(app, WatchHistory.posKey(app, url), at)
                 val rest = list.dropWhile { it.id != e.id }.drop(1).map { Triple(Xtream.episodeUrl(app, it), it.season, it.number) }
@@ -349,7 +352,7 @@ class VoiceActivity : AppCompatActivity() {
     /** "That film where they defend an outpost in Afghanistan": Claude names it, then it plays. */
     private fun nameTheFilm(raw: String) {
         val app = applicationContext
-        if (ClaudeChat.getApiKey(app) == null) { search(raw); return }
+        if (Kids.isOn(app) || ClaudeChat.getApiKey(app) == null) { search(raw); return }
         GlassUi.toast(this, "Thinking which film that is…")
         Bg.run {
             val chat = ClaudeChat(app, "You identify films and TV series from descriptions. Reply with the title only, nothing else.", quick = true)
@@ -424,7 +427,7 @@ class VoiceActivity : AppCompatActivity() {
     }
 
     private fun openApp(name: String) {
-        val apps = AppListHelper.loadLaunchableTvApps(this)
+        val apps = Kids.apps(this, AppListHelper.loadLaunchableTvApps(this))
         val a = apps.firstOrNull { it.label.equals(name, true) } ?: apps.firstOrNull { it.label.lowercase().startsWith(name) }
             ?: apps.firstOrNull { it.label.lowercase().contains(name) }
         if (a?.launchIntent == null) { GlassUi.toast(this, "Couldn’t find an app called “$name”"); finish(); return }

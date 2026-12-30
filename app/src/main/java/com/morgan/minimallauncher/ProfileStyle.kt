@@ -70,8 +70,13 @@ object ProfileStyle {
         val s = of(c, old)
         setAvatar(c, new, s.avatar); setColour(c, new, s.colour); setAccent(c, new, s.accent)
         setClock(c, new, s.clockAccent); setIcons(c, new, s.iconAccent); setDog(c, new, s.dog)
-        setAvatar(c, old, ""); setColour(c, old, -1); setAccent(c, old, 0); setClock(c, old, false); setIcons(c, old, false); setDog(c, old, true)
         try { Avatars.file(c, old).renameTo(Avatars.file(c, new)) } catch (e: Exception) {}
+        forget(c, old)
+    }
+
+    fun forget(c: Context, name: String) {
+        setAvatar(c, name, ""); setColour(c, name, -1); setAccent(c, name, 0); setClock(c, name, false); setIcons(c, name, false); setDog(c, name, true)
+        try { Avatars.file(c, name).delete() } catch (e: Exception) {}
     }
 
     /** The highlight colour for whoever is watching (0 = standard). */

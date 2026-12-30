@@ -418,19 +418,7 @@ object WatchCatalog {
                 } catch (e: Exception) {}
             }
         }
-        searchGoogleTv(activity, title.name)
-    }
-
-    fun searchGoogleTv(activity: android.app.Activity, query: String) {
-        val tries = listOf(
-            Intent("android.search.action.GLOBAL_SEARCH").putExtra(android.app.SearchManager.QUERY, query),
-            Intent(Intent.ACTION_SEARCH).putExtra(android.app.SearchManager.QUERY, query),
-            Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, query),
-        )
-        for (i in tries) {
-            try { activity.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (e: Exception) {}
-        }
-        GlassUi.toast(activity, "Search isn’t available on this TV")
+        GlassUi.toast(activity, "Couldn’t open ${offer.provider.displayName}")
     }
 
     // ---------- Continue watching (titles opened from here, per profile) ----------

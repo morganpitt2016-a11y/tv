@@ -38,26 +38,27 @@ import java.util.Date
 internal fun WatchActivity.armSaver() { handler.removeCallbacks(showSaver); handler.postDelayed(showSaver, SAVER_MS) }
 
 internal fun WatchActivity.startSaver() {
-    if (saver != null || isFinishing || detail != null) return
+    if (saver != null || isFinishing) return
+    if (finding != null) { armSaver(); return }
     // Typing on the keyboard or a pop-up open: those keys never reach this screen, so wait rather than cover them.
     if (currentFocus is android.widget.EditText || !hasWindowFocus()) { armSaver(); return }
     // Projector Mode: a projector's light source has limited hours and runs hot, so idle goes to black rather than a
     // bright photo slideshow - saves the laser and the heat. Any button brings the launcher straight back.
-    if (ProjectorUi.on(this)) {
-        val black = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f }
-        root.addView(black, FrameLayout.LayoutParams(-1, -1))
-        saver = black
-        black.animate().alpha(1f).setDuration(1200).start()
-        return
-    }
     // What you're watching first, then your list, then what's featured - always the wide artwork when there is one.
     val slides = ResumeStore.forTab(this, "home").mapNotNull { r ->
         val name = r.series ?: r.title
         (resumeTitles[name]?.backdrop ?: Prefs.string(this, "rart_$name") ?: r.image)?.let { Triple(it, name, r as Any) }
     } + WatchCatalog.myList(this).mapNotNull { t -> (t.backdrop ?: t.poster)?.let { Triple(it, t.name, t as Any) } } +
         featured.mapNotNull { t -> t.backdrop?.let { Triple(it, t.name, t as Any) } }
-    if (slides.isEmpty()) return
     stopTrailer()
+    // (Nothing to show: black too, rather than the same page left on an OLED screen all night.)
+    if (ProjectorUi.on(this) || slides.isEmpty()) {
+        val black = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f }
+        root.addView(black, FrameLayout.LayoutParams(-1, -1))
+        saver = black
+        black.animate().alpha(1f).setDuration(1200).start()
+        return
+    }
     val c = this
     val sv = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()); alpha = 0f }
     // Two slots to cross-fade between. Each: a blurred, dimmed fill behind, and the picture itself.

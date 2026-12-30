@@ -248,14 +248,17 @@ internal fun WatchActivity.bindProgramme(h: Holder, ch: LiveGuide.Channel, p: Li
 
 /** On now: straight to that channel in TiviMate. Later (or no TiviMate): the options. Hold OK for options any time. */
 internal fun WatchActivity.playOrAsk(ch: LiveGuide.Channel, p: LiveGuide.Programme) {
-    if (p.isOn() && LiveGuide.hasTiviMate(this)) LiveGuide.openTiviMate(this, ch) else programmeDialog(ch, p)
+    if (p.isOn() && canWatchLive()) LiveGuide.openTiviMate(this, ch) else programmeDialog(ch, p)
 }
+
+/** Channels can be opened here: signed in to Dodgy Box, or through TiviMate. */
+internal fun WatchActivity.canWatchLive() = Xtream.isSetUp(this) || LiveGuide.hasTiviMate(this)
 
 internal fun WatchActivity.programmeDialog(ch: LiveGuide.Channel, p: LiveGuide.Programme) {
     val d = GlassDialog(this).title(p.title)
     d.message(listOf("${ch.name}  ·  ${timeRange(p)}" + (if (p.episode.isNotBlank()) "  ·  ${p.episode}" else ""), p.desc.take(300))
         .filter { it.isNotBlank() }.joinToString("\n\n"))
-    if (LiveGuide.hasTiviMate(this)) {
+    if (canWatchLive()) {
         d.button("Watch on Dodgy Box", GlassDialog.Style.BOLD) { LiveGuide.openTiviMate(this, ch) }
         when {
             p.isOn() -> d.button("Record on Dodgy Box") { TiviRecorder.recordNow(this, ch) }
@@ -264,8 +267,9 @@ internal fun WatchActivity.programmeDialog(ch: LiveGuide.Channel, p: LiveGuide.P
                 GlassUi.toast(this, "Recording cancelled")
             }
             p.start > System.currentTimeMillis() -> d.button("Record This Episode") {
+                val other = TiviRecorder.clash(this, ch, p)
                 TiviRecorder.schedule(this, ch, p)
-                GlassUi.toast(this, "TiviMate will record ${p.title} - keep the TV on")
+                GlassUi.toast(this, "Will record ${p.title}" + (other?.let { ". It overlaps $it, and Dodgy Box may only allow one at a time" } ?: ""))
             }
         }
         // Series link: every episode on this channel, as the guide shows them.
@@ -396,6 +400,7 @@ internal fun WatchActivity.tonightOpen(ch: LiveGuide.Channel, p: LiveGuide.Progr
                 p.isOn() -> playLive(live)
                 else -> GlassDialog(this).title(p.title).message("${ch.name}  ·  ${timeRange(p)}" + if (p.desc.isNotBlank()) "\n\n" + p.desc.take(260) else "")
                     .button(if (Reminders.has(this, live.id, p.start)) "Reminder Set ✓" else "Remind Me", GlassDialog.Style.BOLD) {
+                        if (Reminders.has(this, live.id, p.start)) { Reminders.remove(this, live.id, p.start); GlassUi.toast(this, "Reminder removed"); return@button }
                         Reminders.add(this, Reminders.Item(live.id, live.name, live.category, p.title, p.start))
                         GlassUi.toast(this, "We’ll remind you when ${p.title} starts")
                     }

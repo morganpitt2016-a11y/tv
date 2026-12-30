@@ -114,18 +114,23 @@ class DogPet(context: Context) : View(context) {
     // still smooth for a pixel pet, and the home screen stops using most of the processor.
     private val frameGapNs = if (Device.lite(context)) 100_000_000L else 31_000_000L
     private val maxStep = if (Device.lite(context)) 0.12f else 0.07f
+    /** Asleep, four steps a second are plenty; sitting still, ten. Each one draws the home screen again. */
+    private fun gapNs() = if (state == S.SLEEP) 250_000_000L else if (state == S.IDLE) maxOf(frameGapNs, 100_000_000L) else frameGapNs
     private val frame = object : Choreographer.FrameCallback {
         private var last = 0L
+        private fun next(ms: Long) = Choreographer.getInstance().postFrameCallbackDelayed(this, ms.coerceAtLeast(0))
         override fun doFrame(now: Long) {
-            // 30 frames a second is plenty for a pixel pet, and halves the work; resting while the screen is dimmed.
-            if (PetClock.resting || (last != 0L && now - last < frameGapNs)) { if (running) Choreographer.getInstance().postFrameCallback(this); if (PetClock.resting) last = 0L; return }
-            if (last != 0L) { step(((now - last) / 1e9f).coerceAtMost(maxStep)); invalidate() }
+            if (!running) { last = 0L; return }
+            if (PetClock.resting) { last = 0L; next(400); return }          // resting while the screen is dimmed
+            val gap = gapNs()
+            if (last != 0L && now - last < gap) { next((gap - (now - last)) / 1_000_000L - 8); return }
+            if (last != 0L) { step(((now - last) / 1e9f).coerceAtMost(maxOf(maxStep, gap / 1e9f * 1.3f))); invalidate() }
             last = now
-            if (running) Choreographer.getInstance().postFrameCallback(this) else last = 0L
+            next(gap / 1_000_000L - 12)
         }
     }
 
-    fun resume() { if (!running && visibility == VISIBLE) { running = true; Choreographer.getInstance().postFrameCallback(frame) } }
+    fun resume() { if (!running && visibility == VISIBLE) { running = true; Choreographer.getInstance().apply { removeFrameCallback(frame); postFrameCallback(frame) } } }
     fun pause() { running = false }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); resume() }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); pause() }

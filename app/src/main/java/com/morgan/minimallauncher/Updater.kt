@@ -54,6 +54,11 @@ object Updater {
         }
     }
 
+    private fun buildIn(c: Context, f: File): Int = try {
+        c.packageManager.getPackageArchiveInfo(f.path, 0)?.takeIf { it.packageName == c.packageName }
+            ?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else @Suppress("DEPRECATION") it.versionCode } ?: -1
+    } catch (e: Exception) { -1 }
+
     private fun run(c: Context, asked: Boolean = false): String {
         val stamp = System.currentTimeMillis()
         // GitHub's file servers can hand out an old copy for a few minutes; its API is always current.
@@ -65,22 +70,28 @@ object Updater {
         }
         val have = installedBuild(c)
         if (latest <= have) return "Up to date (build $have)"
+        // Everything that can say "not now" comes before the download: a waiting update used to be fetched again every
+        // twenty minutes, over the same internet the film was using.
+        val pending = Prefs.string(c, "upd_pending")?.split(":")
+        if (!asked && pending != null && pending.size == 2 && pending[0].toIntOrNull() == latest && System.currentTimeMillis() - (pending[1].toLongOrNull() ?: 0L) < 3 * 60_000L)
+            return "Build $latest was already sent to the installer - waiting for it to finish"
+        // Never cut into what someone is watching: it installs when the screen goes off or the TV is idle.
+        // Even when sent from the phone/Claude ("update"): only "update!" may interrupt.
+        fun notNow() = !(asked && forceNow) && busy(c)
+        if (notNow()) return "Build $latest is out - it will install when nobody is watching"
+        if (Build.VERSION.SDK_INT >= 26 && !c.packageManager.canRequestPackageInstalls())
+            return "Build $latest is ready but this TV hasn't allowed the launcher to install updates yet"
         val file = File(c.cacheDir, "update.apk")
-        val viaApi = Net.download("https://api.github.com/repos/morganpitt2016-a11y/tv/contents/dist/app-debug.apk?ref=main", file,
+        // Someone started watching as it finished last time: it's still here.
+        val here = if (file.exists()) buildIn(c, file) else -1
+        val viaApi = here == latest || Net.download("https://api.github.com/repos/morganpitt2016-a11y/tv/contents/dist/app-debug.apk?ref=main", file,
             mapOf("Accept" to "application/vnd.github.raw"))
         if (!viaApi && !Net.download("$BASE/app-debug.apk?t=$stamp", file)) return "Build $latest found but the download failed"
         val info = c.packageManager.getPackageArchiveInfo(file.path, 0)
         if (info != null && info.packageName != c.packageName) { file.delete(); return "Downloaded file isn't this launcher - not installed" }
         val got = info?.let { if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toInt() else @Suppress("DEPRECATION") it.versionCode } ?: -1
         if (got <= have) { file.delete(); return "Downloaded file is build $got, not newer than $have - waiting for the next one" }
-        val pending = Prefs.string(c, "upd_pending")?.split(":")
-        if (!asked && pending != null && pending.size == 2 && pending[0].toIntOrNull() == latest && System.currentTimeMillis() - (pending[1].toLongOrNull() ?: 0L) < 3 * 60_000L)
-            return "Build $latest was already sent to the installer - waiting for it to finish"
-        // Never cut into what someone is watching: it installs when the screen goes off or the TV is idle.
-        // Even when sent from the phone/Claude ("update"): only "update!" may interrupt.
-        if (!(asked && forceNow) && busy(c)) return "Build $latest is downloaded - it will install when nobody is watching"
-        if (Build.VERSION.SDK_INT >= 26 && !c.packageManager.canRequestPackageInstalls())
-            return "Build $latest is ready but this TV hasn't allowed the launcher to install updates yet"
+        if (notNow()) return "Build $latest is downloaded - it will install when nobody is watching"
         Prefs.setString(c, "upd_pending", "$latest:${System.currentTimeMillis()}")
         askedNow = asked; pendingBuild = latest
         install(c, file)

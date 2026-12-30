@@ -218,7 +218,7 @@ class WhoActivity : Activity() {
         return cell
     }
 
-    private fun addPerson() {
+    private fun addPerson() = Kids.guard(this) {
         val d = GlassDialog(this).title("Add Person").message("They get their own apps, wallpaper and watch list.").input("Name")
         d.button("Add", GlassDialog.Style.BOLD) {
             val name = d.inputText.replace(",", "").trim()
@@ -232,7 +232,7 @@ class WhoActivity : Activity() {
         d.show()
     }
 
-    private fun personMenu(name: String) {
+    private fun personMenu(name: String) = Kids.guard(this) {
         val d = GlassDialog(this).title(name)
         d.button("Customise…", GlassDialog.Style.BOLD) {
             startActivity(Intent(this, ProfileStyleActivity::class.java).putExtra(ProfileStyleActivity.EXTRA_NAME, name))
@@ -244,7 +244,9 @@ class WhoActivity : Activity() {
             r.show()
         }
         if (ProfileManager.getProfiles(this).size > 1) d.button("Remove $name", GlassDialog.Style.DESTRUCTIVE) {
-            ProfileManager.removeProfile(this, name); show(WHO)
+            GlassDialog(this).title("Remove $name?").message("Their apps, My List and watch history on this TV are deleted.")
+                .button("Remove", GlassDialog.Style.DESTRUCTIVE) { ProfileManager.removeProfile(this, name); show(WHO) }
+                .button("Cancel", GlassDialog.Style.BOLD).focusButton(1).show()
         }
         d.button("Cancel")
         d.show()
@@ -264,7 +266,7 @@ class WhoActivity : Activity() {
             row.addView(card, cardLp(i > 0))
             if (a.id == active?.id) focus = card
         }
-        row.addView(accountCard("Add Account", "New people") { setUp(first = false) }, cardLp(row.childCount > 0))
+        row.addView(accountCard("Add Account", "New people") { Kids.guard(this) { setUp(first = false) } }, cardLp(row.childCount > 0))
         content.addView(row, lp(top = 40f))
         content.addView(subtitle("Hold OK on an account to rename it, change its passcode or remove it.").apply { textSize = 12f; alpha = 0.7f },
             lp(top = 36f))
@@ -291,7 +293,12 @@ class WhoActivity : Activity() {
     }
 
     private fun open(a: Accounts.Account) {
-        if (a.passcodeHash == null || a.id == Accounts.active(this)?.id) { Accounts.setActive(this, a.id); show(WHO); return }
+        if (a.id == Accounts.active(this)?.id) { show(WHO); return }
+        Kids.guard(this) { openGuarded(a) }
+    }
+
+    private fun openGuarded(a: Accounts.Account) {
+        if (a.passcodeHash == null) { Accounts.setActive(this, a.id); show(WHO); return }
         val d = GlassDialog(this).title(a.name).message("Enter the passcode for ${a.name}.").input("Passcode", secret = true)
         d.button("Continue", GlassDialog.Style.BOLD) {
             if (Accounts.checkPasscode(a, d.inputText)) { Accounts.setActive(this, a.id); show(WHO) }
@@ -301,7 +308,7 @@ class WhoActivity : Activity() {
         d.show()
     }
 
-    private fun accountMenu(a: Accounts.Account) {
+    private fun accountMenu(a: Accounts.Account) = Kids.guard(this) {
         val unlock = { action: () -> Unit ->
             if (a.passcodeHash == null) action() else {
                 val p = GlassDialog(this).title(a.name).message("Enter the passcode for ${a.name}.").input("Passcode", secret = true)

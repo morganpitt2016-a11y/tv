@@ -38,8 +38,11 @@ object ProfileManager {
         val prefs = context.getSharedPreferences(Accounts.profilesPrefs(context), Context.MODE_PRIVATE)
         prefs.edit()
             .putString(KEY_PROFILES, profiles.joinToString(","))
-            .remove(KEY_PINNED_PREFIX + name)
+            .remove(KEY_PINNED_PREFIX + name).remove("fav_$name").remove("wall_$name")
             .apply()
+        // Nothing of theirs is left for the next person with the same name; their recordings pass to whoever is first.
+        moveKept(context, Accounts.scoped(context, name), null, recordingsTo = Accounts.scoped(context, profiles[0]))
+        ProfileStyle.forget(context, name)
         if (getActiveProfile(context) == name) setActiveProfile(context, profiles[0])
     }
 
@@ -65,11 +68,33 @@ object ProfileManager {
         if (prefs.getString(KEY_ACTIVE, null) == old) e.putString(KEY_ACTIVE, name)
         e.apply()
         ProfileStyle.rename(context, old, name)
-        // History and My List are stored by name too: move them across.
-        val from = Accounts.scoped(context, old); val to = Accounts.scoped(context, name)
-        for (prefix in listOf("watch_history_", "watch_list_")) Prefs.string(context, prefix + from)?.let {
-            Prefs.setString(context, prefix + to, it); Prefs.setString(context, prefix + from, null)
+        // Everything else they have is stored by name too (places in films, the Kids lock, subtitle style…): all of it moves.
+        val to = Accounts.scoped(context, name)
+        moveKept(context, Accounts.scoped(context, old), to, recordingsTo = to)
+    }
+
+    /** Everything kept for the person [from] ("…@Sam" and a few older lists) moves to [to], or is deleted if that's null. */
+    internal fun moveKept(context: Context, from: String, to: String?, recordingsTo: String) {
+        val p = context.getSharedPreferences("launcher_settings", Context.MODE_PRIVATE)
+        val e = p.edit()
+        for ((k, v) in p.all) {
+            val name = when {
+                k.endsWith("@$from") || k == "watch_history_$from" || k == "watch_list_$from" -> k.removeSuffix(from) + to
+                k.startsWith("last_title_${from}_") -> "last_title_${to}_" + k.removePrefix("last_title_${from}_")
+                else -> continue
+            }
+            e.remove(k)
+            if (to != null) when (v) {
+                is Boolean -> e.putBoolean(name, v); is Int -> e.putInt(name, v); is Long -> e.putLong(name, v)
+                is Float -> e.putFloat(name, v); is String -> e.putString(name, v)
+            }
         }
+        for (k in listOf("recordings", "rec_schedule", "rec_series")) try {
+            val a = org.json.JSONArray(p.getString(k, null) ?: continue)
+            for (i in 0 until a.length()) a.getJSONObject(i).let { if (it.optString("o") == from) it.put("o", recordingsTo) }
+            e.putString(k, a.toString())
+        } catch (x: Exception) {}
+        e.apply()
     }
 
     fun setActiveProfile(context: Context, name: String) {

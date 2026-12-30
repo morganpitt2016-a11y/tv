@@ -474,7 +474,9 @@ class MainActivity : AppCompatActivity() {
                 }.start()
             }
         }
-        dateText.text = DateFormat.format("EEEE d MMMM", now)
+        // (Setting it every second, the same or not, laid the whole home screen out again every second.)
+        val day = DateFormat.format("EEEE d MMMM", now).toString()
+        if (dateText.text.toString() != day) dateText.text = day
     }
 
     /** An update is downloaded and Android wants a confirmation: ask here, once per version, never over a film. */
@@ -909,14 +911,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildAppGrid(allApps: List<AppEntry>) {
         val installed = allApps.map { it.packageName }
-        val key = listOf(System.identityHashCode(allApps), dockPackages, ProfileStyle.of(this))
+        val key = listOf(System.identityHashCode(allApps), dockPackages, ProfileStyle.of(this), Kids.isOn(this), ProfileManager.getActiveProfile(this))
         if (key == gridKey && gridBox.childCount > 0) return
         val appsChanged = gridKey != null && (gridKey as? List<*>)?.firstOrNull() != key.first()
         gridKey = key
         if (appsChanged) hero.appsChanged()
         val byPkg = allApps.associateBy { it.packageName }
-        val below = HomeRow.split(ProfileManager.getDockOrder(this), installed, GRID_HIDDEN).second.mapNotNull { byPkg[it] }
-        val missing = AppTiles.STORE.filter { AppTiles.installedPackage(installed.toSet(), it) == null }
+        val below = HomeRow.split(ProfileManager.getDockOrder(this), installed, GRID_HIDDEN).second.mapNotNull { byPkg[it] }.let { Kids.apps(this, it) }
+        val missing = if (Kids.isOn(this)) emptyList() else AppTiles.STORE.filter { AppTiles.installedPackage(installed.toSet(), it) == null }
         val side = px((960 - HomeRow.COLS * HomeRow.TILE_W - (HomeRow.COLS - 1) * HomeRow.GAP) / 2)
         rails.setPadding(side, 0, side, dp(60))
         fun fill(box: LinearLayout, items: List<Any>) {

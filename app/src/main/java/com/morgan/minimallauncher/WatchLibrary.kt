@@ -80,8 +80,7 @@ internal fun WatchActivity.openLibraryPage(v: Xtream.Vod?, s: Xtream.Series?) {
         pick.detail = WatchCatalog.Detail(runtime = info?.minutes ?: 0, age = info?.age.orEmpty(), seasons = 0,
             cast = info?.cast.orEmpty(), directors = info?.directors.orEmpty(), trailer = info?.trailer, similar = similar)
         runOnUiThread {
-            dismiss()
-            if (isDestroyed) return@runOnUiThread
+            if (!dismiss() || isDestroyed) return@runOnUiThread
             val t = if (info == null) base else base.copy(
                 year = base.year.takeIf { it > 0 } ?: info.year,
                 backdrop = info.backdrop ?: base.backdrop,
@@ -120,8 +119,9 @@ internal fun WatchActivity.bindSeries(h: Holder, s: Xtream.Series) {
     h.root.setOnClickListener { openLibrarySeries(s) }
     val rest: () -> Unit = {
         showPlainHero("DODGY BOX  ·  SERIES", name, "Press OK for the episodes."); setHeroImage(resumeTitles[name]?.backdrop ?: s.cover)
+        // Ready for OK, once you've stopped on it (asking for every one passed over sent Dodgy Box a burst of requests).
         val app = applicationContext
-        Thread { try { Xtream.episodes(app, s) } catch (_: Exception) {} }.apply { priority = Thread.MIN_PRIORITY }.start()   // ready for OK
+        h.root.postDelayed({ if (h.root.isFocused && !isDestroyed) Bg.run { Xtream.episodes(app, s) } }, 600)
     }
     if (h is TileHolder) tileFocus(h, rest) else focusEffect(h.root, rest)
 }

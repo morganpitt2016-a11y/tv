@@ -240,7 +240,7 @@ class RemoteServer(private val context: Context) {
                 send(out, 200, "image/png", png)
             }
             "/api/launch" -> {
-                val app = AppListHelper.loadLaunchableTvApps(context).firstOrNull { it.packageName == body.optString("pkg") }
+                val app = Kids.apps(context, AppListHelper.loadLaunchableTvApps(context)).firstOrNull { it.packageName == body.optString("pkg") }
                 val ok = app?.launchIntent?.let { intent ->
                     RecentAppsTracker.recordOpened(context, app.packageName)
                     start(intent)
@@ -283,9 +283,9 @@ class RemoteServer(private val context: Context) {
                 val q = req.query["q"].orEmpty().trim()
                 val o = JSONObject()
                 if (q.isEmpty() || !Xtream.isSetUp(context)) { json(out, o.put("films", JSONArray()).put("series", JSONArray()).put("channels", JSONArray())); return }
-                val (films, shows) = try { Xtream.searchLibrary(context, q, 25) } catch (e: Exception) { emptyList<Xtream.Vod>() to emptyList() }
+                val (films, shows) = try { Xtream.searchLibrary(context, q, 25).let { (f, s) -> f.filter { Kids.film(context, it) } to s.filter { Kids.series(context, it) } } } catch (e: Exception) { emptyList<Xtream.Vod>() to emptyList() }
                 val want = TextMatch.normalise(q)
-                val chans = try { Xtream.best(Xtream.live(context)).filter { TextMatch.normalise(it.name).contains(want) }.take(15) } catch (e: Exception) { emptyList() }
+                val chans = try { Xtream.best(Xtream.live(context)).filter { TextMatch.normalise(it.name).contains(want) && Kids.channel(context, it) }.take(15) } catch (e: Exception) { emptyList() }
                 o.put("films", JSONArray().apply { films.forEach { put(JSONObject().put("id", it.id).put("name", Xtream.clean(it.name)).put("icon", it.icon ?: "")) } })
                 o.put("series", JSONArray().apply { shows.forEach { put(JSONObject().put("id", it.id).put("name", Xtream.clean(it.name)).put("icon", it.cover ?: "")) } })
                 o.put("channels", JSONArray().apply { chans.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("icon", it.icon ?: "")) } })
@@ -295,11 +295,11 @@ class RemoteServer(private val context: Context) {
                 val c = context
                 val ok = try {
                     when (body.optString("kind")) {
-                        "film" -> Xtream.vod(c).firstOrNull { it.id == body.optInt("id") }?.let { v ->
+                        "film" -> Xtream.vod(c).firstOrNull { it.id == body.optInt("id") }?.takeIf { Kids.film(c, it) }?.let { v ->
                             PlayerActivity.play(c, Xtream.vodUrl(c, v), Xtream.clean(v.name), live = false, eyebrow = "FILM", image = v.icon); true } ?: false
-                        "series" -> Xtream.series(c).firstOrNull { it.id == body.optInt("id") }?.let { s ->
+                        "series" -> Xtream.series(c).firstOrNull { it.id == body.optInt("id") }?.takeIf { Kids.series(c, it) }?.let { s ->
                             start(Intent(c, EpisodesActivity::class.java).putExtra(EpisodesActivity.EXTRA_NAME, Xtream.clean(s.name)).putExtra(EpisodesActivity.EXTRA_IMAGE, s.cover)) } ?: false
-                        "live" -> Xtream.live(c).firstOrNull { it.id == body.optInt("id") }?.let { ch ->
+                        "live" -> Xtream.live(c).firstOrNull { it.id == body.optInt("id") }?.takeIf { Kids.channel(c, it) }?.let { ch ->
                             PlayerActivity.play(c, Xtream.liveUrl(c, ch.id), ch.name, live = true, subtitle = LiveGuide.nowNext(c, ch.name), eyebrow = "LIVE",
                                 alt = Xtream.liveUrl(c, ch.id, hls = true), liveId = ch.id, liveCat = ch.category); true } ?: false
                         "url" -> body.optString("url").trim().takeIf { it.startsWith("http") }?.let { u ->

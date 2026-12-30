@@ -19,7 +19,7 @@ class AllAppsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_all_apps)
         GlassUi.installBackdrop(findViewById<FrameLayout>(R.id.appsRoot))
 
-        val apps = AppListHelper.loadLaunchableTvApps(this)
+        val apps = Kids.apps(this, AppListHelper.loadLaunchableTvApps(this))
         findViewById<TextView>(R.id.appsSubtitle).text = "${apps.size} apps"
 
         val grid = findViewById<RecyclerView>(R.id.allAppsGrid)

@@ -84,6 +84,8 @@ class WatchActivity : AppCompatActivity() {
     internal var tab = "home"
     // The glass pop-up that's open (title menu or sidebar), and where the highlight goes back to.
     internal var popMenu: FrameLayout? = null
+    /** "Finding…" is up: this stops it (see [showFinding]). */
+    internal var finding: (() -> Boolean)? = null
     internal var popReturn: View? = null
     /** Where the highlight is inside the open menu. */
     internal var menuAt: View? = null
@@ -346,8 +348,9 @@ class WatchActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (VoiceActivity.isVoiceKey(event)) return VoiceActivity.key(this, event)
+        finding?.let { stop -> if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) stop(); return true }
         // A glass pop-up is open: it gets the keys (Back closes it).
-        if (popMenu != null) { popMenuKey(event)?.let { return it }; return super.dispatchKeyEvent(event) }
+        if (popMenu != null) { if (event.action == KeyEvent.ACTION_DOWN) armSaver(); popMenuKey(event)?.let { return it }; return super.dispatchKeyEvent(event) }
         // Screensaver up: any button puts it away (OK on a show you're watching carries on with it).
         saver?.let { sv ->
             if (event.action == KeyEvent.ACTION_DOWN) {

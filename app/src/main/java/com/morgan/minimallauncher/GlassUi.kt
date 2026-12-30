@@ -232,7 +232,12 @@ object GlassUi {
      * and dims as it opens, and clears again when it closes (Android 12+;
      * just dims on older versions).
      */
+    private val blurs = java.util.WeakHashMap<Activity, Int>()
     fun blurBehind(activity: Activity, on: Boolean) {
+        // Counted: when one pop-up leads to another, the first one's goodbye arrives after the second one's hello.
+        val n = ((blurs[activity] ?: 0) + if (on) 1 else -1).coerceAtLeast(0)
+        blurs[activity] = n
+        if (on && n > 1 || !on && n > 0) return
         val content = activity.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) ?: return
         // Applied once (re-blurring the whole screen every animation frame drops frames
         // on TV hardware); the dialog's own fade in/out provides the transition.

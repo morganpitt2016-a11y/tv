@@ -87,6 +87,8 @@ class GlassDialog(private val context: Context) {
     fun show(): Dialog {
         val c = context
         val dialog = Dialog(c, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        // The page was closed while this was on its way ("Checking…", then Back): showing it would crash the launcher.
+        (c as? android.app.Activity)?.let { if (it.isFinishing || it.isDestroyed) return dialog }
 
         val root = FrameLayout(c).apply { setBackgroundColor(0x99000000.toInt()); clipChildren = false }
         // Narrow like Apple's, unless there's a lot to read or type.
@@ -165,9 +167,10 @@ class GlassDialog(private val context: Context) {
                 textSize = 15f
                 setSingleLine(true)
                 imeOptions = EditorInfo.IME_ACTION_DONE
-                inputType = if (inputSecret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                inputType = if (inputSecret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                             else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
                 if (guard) { imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING; if (numbers) inputType = InputType.TYPE_CLASS_NUMBER; if (dots) transformationMethod = android.text.method.PasswordTransformationMethod.getInstance() }
+                typeface = GlassUi.font(c, R.font.inter_regular)              // (a password box switches to typewriter letters)
                 setPadding(dp(c, 16f), dp(c, 12f), dp(c, 16f), dp(c, 12f))
                 background = android.graphics.drawable.StateListDrawable().apply {
                     addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {

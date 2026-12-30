@@ -188,7 +188,7 @@ class SettingsActivity : AppCompatActivity() {
             vrow("Recordings", { Recordings.shown(this).size.let { if (it == 0) "" else "$it" } }, chevron = true) { manageRecordings() }
             vrow("TV Guide", { if (LiveGuide.customUrl(this) != null) "Your Guide Link" else "Freeview" }) { editGuide() }
         }
-        footnote("Share with Claude: while it’s on, the tuning log and a snapshot of TiviMate’s screen are sent to a private mailbox so Claude can see what’s going wrong and try channel picks for you. Nothing from other apps and never any passwords. Turn it off and nothing is sent.")
+        footnote("Share with Claude: while it’s on, the tuning log and a snapshot of TiviMate’s screen are sent to a private mailbox so Claude can see what’s going wrong and try channel picks for you. If something goes wrong, the words on the screen in front of you may be sent too (whichever app it is), but never any passwords. Turn it off and nothing is sent.")
         footnote("Sign in with your TV provider’s login (server, username, password - the same as in TiviMate › Settings › Playlists) and channels, films and series play straight away in the app. The login stays on this TV. Without it, the app works through TiviMate.")
 
         section("iPhone Remote")
@@ -460,11 +460,11 @@ class SettingsActivity : AppCompatActivity() {
                 Kids.guardLeave(this, p) { ProfileManager.setActiveProfile(this, p); refreshValues() }
             }
         }
-        d.button("Add Person…") { showAddProfile() }
+        d.button("Add Person…") { Kids.guard(this) { showAddProfile() } }
         if (profiles.size > 1) {
-            d.button("Delete “$active”", GlassDialog.Style.DESTRUCTIVE) {
+            d.button("Delete “$active”", GlassDialog.Style.DESTRUCTIVE) { Kids.guard(this) {
                 GlassDialog(this).title("Delete “$active”?")
-                    .message("Their dock apps will be forgotten.")
+                    .message("Their apps, My List and watch history on this TV are deleted.")
                     .button("Delete", GlassDialog.Style.DESTRUCTIVE) {
                         ProfileManager.removeProfile(this, active); refreshValues()
                         GlassUi.toast(this, "Deleted $active")
@@ -472,7 +472,7 @@ class SettingsActivity : AppCompatActivity() {
                     .button("Cancel", GlassDialog.Style.BOLD)
                     .focusButton(1)
                     .show()
-            }
+            } }
         }
         d.button("Cancel", GlassDialog.Style.BOLD)
         d.focusButton(profiles.indexOf(active).coerceAtLeast(0)).show()
@@ -497,7 +497,7 @@ class SettingsActivity : AppCompatActivity() {
         val active = ProfileManager.getActiveProfile(this)
         val pinned = ProfileManager.getPinnedApps(this, active).toMutableSet()
         val d = GlassDialog(this).title("Dock Apps")
-            .message("Choose the apps for $active’s dock. Up to 9 fit; with none chosen, the dock shows your first 9 apps.")
+            .message("Choose the apps for $active’s bar. The first ${HomeRow.IN_BAR} sit in the bar and the rest go below it.${if (Kids.isOn(this)) " A Kids profile only sees the apps chosen here." else ""}")
             .scrolling()
         for (app in AppListHelper.loadLaunchableTvApps(this)) {
             d.toggle(app.label, app.packageName in pinned) {
@@ -668,7 +668,7 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 d.button("Cancel").show()
             } else GlassDialog(this).title("Make This a Kids Profile?")
-                .message("Only children's channels, films and series. Leaving the profile or turning this off needs the PIN.")
+                .message("Only children’s channels, films and series, and the apps you choose for its bar. Leaving the profile or turning this off needs the PIN.")
                 .button("Make Kids", GlassDialog.Style.BOLD) { on() }.button("Cancel").show()
         } else {
             val d = GlassDialog(this).title("Enter PIN").message("Enter the PIN to turn off Kids for this profile.").input("PIN", secret = true)

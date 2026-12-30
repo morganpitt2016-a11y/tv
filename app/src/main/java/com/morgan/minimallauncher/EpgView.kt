@@ -55,6 +55,12 @@ class EpgView(context: Context) : View(context) {
         background = null
     }
 
+    private val dayName = SimpleDateFormat("EEEE", Locale.UK)
+    private fun dayOf(t: Long, now: Long): String {
+        fun day(x: Long) = java.util.Calendar.getInstance().apply { timeInMillis = x }.let { it.get(java.util.Calendar.YEAR) * 1000 + it.get(java.util.Calendar.DAY_OF_YEAR) }
+        return if (day(t) == day(now)) "Today" else if (day(t) == day(now + 24 * 3600_000L)) "Tomorrow" else dayName.format(Date(t))
+    }
+
     private fun floorHalfHour(t: Long) = t - t % 1_800_000L
 
     fun setRows(list: List<Row>) {
@@ -254,7 +260,7 @@ class EpgView(context: Context) : View(context) {
 
         // Time header
         text.typeface = fontBold; text.textSize = 12 * d; text.color = 0xB3FFFFFF.toInt()
-        c.drawText("Today", 12 * d, headH * 0.68f, text)
+        c.drawText(dayOf((winStart + ((scrollX / pxPerMin) * 60_000L).toLong()), now), 12 * d, headH * 0.68f, text)
         c.save(); c.clipRect(chW, 0f, w, headH)
         var t = winStart
         while (timeX(t) < w) {
@@ -273,10 +279,11 @@ class EpgView(context: Context) : View(context) {
             p.style = Paint.Style.FILL
             p.color = 0xFFFF453A.toInt(); c.drawCircle(nx, headH - 3 * d, 4 * d, p)
         }
-        // Keep it moving with the clock.
-        postInvalidateDelayed(30_000L)
+        // Keep it moving with the clock. (One redraw waiting, not one more for every frame drawn.)
+        removeCallbacks(redraw); postDelayed(redraw, 30_000L)
     }
 
+    private val redraw = Runnable { invalidate() }
     private val rect = RectF()
 
     /** Programmes set to record (or recording now) get a red dot, like Sky's. */

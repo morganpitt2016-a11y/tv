@@ -200,7 +200,7 @@ internal fun WatchActivity.search(query: String, focusResults: Boolean = true) {
         val q = query.lowercase().trim()
         val words = q.split(Regex("\\s+")).filter { it.length > 1 }
         // Every word, in any order ("doctor who", "who doctor"); exact phrase first.
-        val hits = channels.flatMap { ch -> ch.upcoming().filter { p -> val t = p.title.lowercase(); t.contains(q) || words.isNotEmpty() && words.all { it in t } }.map { ch to it } }
+        val hits = channels.filter { !Kids.isOn(this) || Kids.isKidsCategory(it.name) }.flatMap { ch -> ch.upcoming().filter { p -> val t = p.title.lowercase(); t.contains(q) || words.isNotEmpty() && words.all { it in t } }.map { ch to it } }
             .sortedBy { (_, p) -> if (p.title.lowercase().startsWith(q)) 0 else if (p.title.lowercase().contains(q)) 1 else 2 }.take(20)
         if (hits.isEmpty()) return@load
         val r = row("ontv", "On TV")

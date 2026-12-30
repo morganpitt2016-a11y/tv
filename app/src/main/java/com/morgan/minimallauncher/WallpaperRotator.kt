@@ -49,6 +49,10 @@ class WallpaperRotator(
     private var showingA = false
     private var running = false
     private var loading = false
+    /** The wallpaper was changed while a photo was loading: that one is dropped for the new choice. */
+    private var again = false
+    private var shownAt = 0L
+    private fun top() = if (showingA) viewA else viewB
 
     private val tick = Runnable { showNext() }
 
@@ -60,8 +64,19 @@ class WallpaperRotator(
             photos = latest
             order = photos.take(1) + photos.drop(1).shuffled()
             index = 0
+            shownAt = 0L
         }
         running = true
+        if (loading) return                     // the one on its way carries on from here
+        // The photo you left is still there and not due to change: leave it alone. (Every return home used to load a new one,
+        // fade it in and zoom it, just as you were starting to move about.)
+        val left = ROTATE_EVERY_MS - (android.os.SystemClock.uptimeMillis() - shownAt)
+        if (shownAt > 0L && left > 0 && top().drawable != null) {
+            top().alpha = 1f
+            (if (showingA) frontA else frontB).let { if (it.visibility == View.VISIBLE) it.alpha = 1f }
+            handler.postDelayed(tick, left)
+            return
+        }
         showNext()
     }
 
@@ -82,8 +97,9 @@ class WallpaperRotator(
     fun reload() {
         photos = WallpaperLibrary.forProfile(context)
         order = photos.take(1) + photos.drop(1).shuffled()
-        index = 0
-        if (running && !loading) {
+        index = 0; shownAt = 0L
+        if (loading) again = true
+        else if (running) {
             handler.removeCallbacks(tick)
             showNext()
         }
@@ -96,6 +112,8 @@ class WallpaperRotator(
             index = 0
         }
         val photo = order[index++]
+        // Only one photo chosen, and it's up: nothing to change.
+        if (photo == current && shownAt > 0L && top().drawable != null) { shownAt = android.os.SystemClock.uptimeMillis(); handler.postDelayed(tick, ROTATE_EVERY_MS); return }
         current = photo
         loading = true
         Thread {
@@ -103,7 +121,8 @@ class WallpaperRotator(
             val front = if (bitmap != null) WallpaperLibrary.decodeFront(context, photo) else null
             handler.post {
                 loading = false
-                if (!running) return@post
+                if (!running) { again = false; return@post }
+                if (again) { again = false; showNext(); return@post }
                 if (bitmap != null) crossfadeTo(bitmap, front)
                 handler.postDelayed(tick, ROTATE_EVERY_MS)
             }
@@ -116,6 +135,7 @@ class WallpaperRotator(
         val inFront = if (showingA) frontB else frontA
         val outFront = if (showingA) frontA else frontB
         showingA = !showingA
+        shownAt = android.os.SystemClock.uptimeMillis()
 
         incoming.setImageBitmap(bitmap)
         incoming.alpha = 0f
