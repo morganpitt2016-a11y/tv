@@ -258,9 +258,53 @@ object Xtream {
 
     // ---------- Lists (blocking; call off the main thread) ----------
 
-    @Volatile private var liveMem: List<Live>? = null
-    @Volatile private var vodMem: List<Vod>? = null
-    @Volatile private var seriesMem: List<Series>? = null
+    /** One of the big lists, kept in memory and fetched again quietly once it's two hours old (this app is the home screen: it runs for weeks). */
+    private class Shelf<T>(val name: String) {
+        @Volatile var list: List<T>? = null
+        @Volatile var at = 0L
+        @Volatile var renewing = false
+    }
+    private const val KEEP_MS = 2 * 3600_000L
+    private val liveShelf = Shelf<Live>("get_live_streams")
+    private val vodShelf = Shelf<Vod>("get_vod_streams")
+    private val seriesShelf = Shelf<Series>("get_series")
+    /** Goes up when the account changes, so a list still on its way for the old one is thrown away. */
+    @Volatile private var account = 0
+
+    private fun <T> keep(c: Context, s: Shelf<T>, load: (Boolean) -> List<T>): List<T> {
+        val app = c.applicationContext
+        s.list?.let { l ->
+            if (System.currentTimeMillis() - s.at > KEEP_MS && !s.renewing && !PlayerActivity.watching)
+                Thread({ renew(s, load) }, "dodgy-list").apply { priority = Thread.MIN_PRIORITY }.start()
+            return l
+        }
+        // One download, however many ask at once.
+        return synchronized(s) {
+            s.list ?: load(false).also { l -> if (l.isNotEmpty()) { s.at = File(dir(app), "${s.name}.bin").lastModified(); s.list = l } }
+        }
+    }
+
+    private fun <T> renew(s: Shelf<T>, load: (Boolean) -> List<T>) {
+        synchronized(s) { if (s.renewing) return; s.renewing = true }
+        val was = account
+        try {
+            val l = load(true)
+            if (l.isNotEmpty() && was == account) { s.list = l; s.at = System.currentTimeMillis() }
+        } catch (e: Exception) {
+            if (was == account) s.at = System.currentTimeMillis() - KEEP_MS + 20 * 60_000L           // no answer: again in twenty minutes
+        } finally { s.renewing = false }
+    }
+
+    /** The hourly look for new films, shows and channels: waits for them, and has the indexes ready too. Off the main thread. */
+    fun refreshLists(c: Context) {
+        if (!isSetUp(c)) return
+        val app = c.applicationContext
+        val now = System.currentTimeMillis()
+        if (vodShelf.list != null && now - vodShelf.at > KEEP_MS) renew(vodShelf) { loadVod(app, it) }
+        if (seriesShelf.list != null && now - seriesShelf.at > KEEP_MS) renew(seriesShelf) { loadSeries(app, it) }
+        if (liveShelf.list != null && now - liveShelf.at > KEEP_MS) renew(liveShelf) { loadLive(app, it) }
+        vodByKey(app); seriesByKey(app)
+    }
 
     private fun dir(c: Context) = File(c.cacheDir, "xtream").apply { mkdirs() }
 
@@ -284,7 +328,11 @@ object Xtream {
     }
 
     fun clearCache(c: Context) {
-        liveMem = null; vodMem = null; seriesMem = null; catMem = null
+        account++
+        liveShelf.list = null; vodShelf.list = null; seriesShelf.list = null
+        catMem = null; vodCatMem = null; seriesCatMem = null
+        liveCatMem.clear(); episodeMem.clear(); infoMem.clear(); tmdbCache.clear(); spareCopies.clear()
+        vodIndex = null; seriesIndex = null
         dir(c).listFiles()?.forEach { it.delete() }
     }
 
@@ -297,18 +345,19 @@ object Xtream {
      */
     private fun <T> list(
         c: Context, action: String, enc: (java.io.DataOutputStream, T) -> Unit, dec: (java.io.DataInputStream) -> T,
-        extra: String = "", cacheName: String = action, parse: (JsonReader) -> T?,
+        extra: String = "", cacheName: String = action, kept: Boolean = false, force: Boolean = false, parse: (JsonReader) -> T?,
     ): List<T> {
+        val was = account
         val bin = File(dir(c), "$cacheName.bin")
         fun write(items: List<T>) {
-            if (items.isEmpty()) return
+            if (items.isEmpty() || was != account) return
             val tmp = File(bin.path + ".part")
             java.io.DataOutputStream(java.io.BufferedOutputStream(tmp.outputStream(), 64 * 1024)).use { o ->
                 o.writeInt(MAGIC); o.writeInt(items.size); items.forEach { enc(o, it) }
             }
             tmp.renameTo(bin)
         }
-        if (bin.exists()) {
+        if (!force && bin.exists()) {
             val items = try {
                 java.io.DataInputStream(java.io.BufferedInputStream(bin.inputStream(), 64 * 1024)).use { i ->
                     if (i.readInt() != MAGIC) throw java.io.IOException("format")
@@ -316,14 +365,14 @@ object Xtream {
                 }
             } catch (e: Exception) { bin.delete(); null }
             if (!items.isNullOrEmpty()) {
-                if (System.currentTimeMillis() - bin.lastModified() > 2 * 3600_000L) {
+                if (!kept && System.currentTimeMillis() - bin.lastModified() > KEEP_MS) {
                     bin.setLastModified(System.currentTimeMillis())      // one refresh at a time
                     Thread { try { write(listJson(c, action, extra, cacheName, parse, force = true)) } catch (e: Exception) {} }.start()
                 }
                 return items
             }
         }
-        return listJson(c, action, extra, cacheName, parse, force = false).also { write(it) }
+        return listJson(c, action, extra, cacheName, parse, force).also { write(it) }
     }
 
     private fun <T> listJson(c: Context, action: String, extra: String, cacheName: String, parse: (JsonReader) -> T?, force: Boolean): List<T> {
@@ -509,13 +558,14 @@ object Xtream {
 
     private fun java.io.DataOutputStream.str(x: String?) = writeUTF((x ?: "").take(600))
 
-    fun live(c: Context): List<Live> = liveMem ?: list(c, "get_live_streams",
+    fun live(c: Context): List<Live> = keep(c, liveShelf) { loadLive(c.applicationContext, it) }
+    private fun loadLive(c: Context, force: Boolean): List<Live> = list(c, "get_live_streams",
         { o, v: Live -> o.writeInt(v.id); o.writeInt(v.num); o.str(v.name); o.str(v.icon); o.str(v.category) },
-        { i -> Live(i.readInt(), i.readInt(), i.readUTF(), i.readUTF().ifEmpty { null }, i.readUTF()) }) { r ->
+        { i -> Live(i.readInt(), i.readInt(), i.readUTF(), i.readUTF().ifEmpty { null }, i.readUTF()) }, kept = true, force = force) { r ->
         val m = obj(r)
         val id = m["stream_id"]?.toIntOrNull() ?: return@list null
         Live(id, m["num"]?.toIntOrNull() ?: 0, m["name"].orEmpty().trim(), icon(m["stream_icon"]), m["category_id"].orEmpty())
-    }.also { liveMem = it }
+    }
 
     /** The provider's "what's on" listings for a channel, as raw JSON. */
     fun shortEpg(c: Context, streamId: Int, limit: Int = 14): String =
@@ -531,7 +581,7 @@ object Xtream {
     }
 
     private fun liveInCategoryLoad(c: Context, categoryId: String): List<Live> =
-        liveMem?.filter { it.category == categoryId }?.takeIf { it.isNotEmpty() } ?: list(c, "get_live_streams",
+        liveShelf.list?.filter { it.category == categoryId }?.takeIf { it.isNotEmpty() } ?: list(c, "get_live_streams",
             { o, v: Live -> o.writeInt(v.id); o.writeInt(v.num); o.str(v.name); o.str(v.icon); o.str(v.category) },
             { i -> Live(i.readInt(), i.readInt(), i.readUTF(), i.readUTF().ifEmpty { null }, i.readUTF()) },
             extra = "&category_id=$categoryId", cacheName = "live_cat_$categoryId") { r ->
@@ -613,21 +663,23 @@ object Xtream {
     }
     fun liveById(c: Context, ids: Set<Int>): List<Live> = try { live(c).filter { it.id in ids } } catch (e: Exception) { emptyList() }
 
-    fun vod(c: Context): List<Vod> = vodMem ?: list(c, "get_vod_streams",
+    fun vod(c: Context): List<Vod> = keep(c, vodShelf) { loadVod(c.applicationContext, it) }
+    private fun loadVod(c: Context, force: Boolean): List<Vod> = list(c, "get_vod_streams",
         { o, v: Vod -> o.writeInt(v.id); o.str(v.name); o.str(v.ext); o.str(v.icon); o.str(v.category) },
-        { i -> Vod(i.readInt(), i.readUTF(), i.readUTF(), i.readUTF().ifEmpty { null }, i.readUTF()) }) { r ->
+        { i -> Vod(i.readInt(), i.readUTF(), i.readUTF(), i.readUTF().ifEmpty { null }, i.readUTF()) }, kept = true, force = force) { r ->
         val m = obj(r)
         val id = m["stream_id"]?.toIntOrNull() ?: return@list null
         Vod(id, m["name"].orEmpty().trim(), m["container_extension"]?.takeIf { it.isNotBlank() } ?: "mp4", icon(m["stream_icon"]), m["category_id"].orEmpty())
-    }.also { vodMem = it }
+    }
 
-    fun series(c: Context): List<Series> = seriesMem ?: list(c, "get_series",
+    fun series(c: Context): List<Series> = keep(c, seriesShelf) { loadSeries(c.applicationContext, it) }
+    private fun loadSeries(c: Context, force: Boolean): List<Series> = list(c, "get_series",
         { o, v: Series -> o.writeInt(v.id); o.str(v.name); o.str(v.cover); o.str(v.category) },
-        { i -> Series(i.readInt(), i.readUTF(), i.readUTF().ifEmpty { null }, i.readUTF()) }) { r ->
+        { i -> Series(i.readInt(), i.readUTF(), i.readUTF().ifEmpty { null }, i.readUTF()) }, kept = true, force = force) { r ->
         val m = obj(r)
         val id = m["series_id"]?.toIntOrNull() ?: return@list null
         Series(id, m["name"].orEmpty().trim(), icon(m["cover"]), m["category_id"].orEmpty())
-    }.also { seriesMem = it }
+    }
 
     private val episodeMem = java.util.concurrent.ConcurrentHashMap<Int, Pair<Long, List<Episode>>>()
 
@@ -743,7 +795,11 @@ object Xtream {
         return when { "uhd" in s || "4k" in s -> 2; "fhd" in s -> 4; "hd" in s -> 3; "sd" in s -> 0; else -> 1 }
     }
 
-    internal fun yearOf(n: String) = Regex("\\b(19|20)\\d{2}\\b").find(n)?.value?.toIntOrNull()
+    /** The year a name gives: the one in brackets if there is one ("1917 (2019)" is from 2019). */
+    internal fun yearOf(n: String) = bracketYear(n) ?: ANY_YEAR.find(n)?.value?.toIntOrNull()
+    private val ANY_YEAR = Regex("\\b(19|20)\\d{2}\\b")
+    private val BRACKET_YEAR = Regex("[(\\[]((?:19|20)\\d{2})[)\\]]")
+    private fun bracketYear(n: String) = BRACKET_YEAR.find(n)?.groupValues?.get(1)?.toIntOrNull()
 
     // Name → titles, built once per list (scanning tens of thousands of names on every press took seconds).
     @Volatile private var vodIndex: Pair<List<Vod>, Map<String, List<Vod>>>? = null
@@ -767,6 +823,8 @@ object Xtream {
         }
     }
     private val indexLock = Any()
+    /** Goes up whenever [TextMatch.vodKey] changes, so keys saved the old way are made again. */
+    private const val KEYS_VERSION = 2L
 
     /** Each title's tidied name, saved next to the list (tidying 50,000 names is the slow part). */
     private fun keysFor(c: Context, cacheName: String, n: Int, name: (Int) -> String): List<String> {
@@ -775,7 +833,7 @@ object Xtream {
         // Fingerprint of every name in order: the same size list in a new order must not reuse old keys.
         var h = 1125899906842597L
         for (i in 0 until n) h = 31 * h + name(i).hashCode()
-        val stamp = bin.length() xor n.toLong() xor h
+        val stamp = bin.length() xor n.toLong() xor h xor (KEYS_VERSION shl 48)
         if (f.exists()) try {
             java.io.DataInputStream(java.io.BufferedInputStream(f.inputStream(), 64 * 1024)).use { i ->
                 if (i.readLong() == stamp && i.readInt() == n) return List(n) { i.readUTF() }
@@ -803,19 +861,31 @@ object Xtream {
      */
     fun otherFilmCopies(c: Context, title: String, tried: Set<String>): List<String> {
         val wanted = TiviTuner.vodKey(title)
-        val year = yearOf(title)
+        val year = bracketYear(title)
         val rank = mapOf("mkv" to 0, "mp4" to 0, "ts" to 1, "m4v" to 1, "avi" to 3)
         return vodByKey(c)[wanted].orEmpty()
             .filter { TiviTuner.vodKey(it.name) == wanted }
-            .filter { year == null || yearOf(it.name).let { y -> y == null || y == year } }
+            .filter { year == null || bracketYear(it.name).let { y -> y == null || y == year } }
             .sortedBy { rank[it.ext.lowercase()] ?: 2 }
             .map { vodUrl(c, it) }.filter { it !in tried }.distinct()
     }
 
     fun findVod(c: Context, title: String, year: Int): Vod? {
         val wanted = TiviTuner.vodKey(title)
-        val hits = vodByKey(c)[wanted].orEmpty().filter { TiviTuner.vodKey(it.name) == wanted }   // never trust a stale index
-        return hits.firstOrNull { year > 0 && yearOf(it.name) == year } ?: hits.firstOrNull { yearOf(it.name) == null || year <= 0 } ?: hits.firstOrNull()
+        if (wanted.isEmpty()) return null
+        val all = vodByKey(c)
+        val hits = all[wanted].orEmpty().filter { TiviTuner.vodKey(it.name) == wanted }   // never trust a stale index
+        return rightYear(hits, year) { it.name } ?: if (year > 0) all["$wanted $year"]?.firstOrNull() else null
+    }
+
+    /**
+     * The one from [year] (or that doesn't say, or a year out: countries differ). Never one that says it's from another
+     * year: that's a different film with the same name (Extraction, 2015 and 2020).
+     */
+    internal fun <T> rightYear(hits: List<T>, year: Int, name: (T) -> String): T? {
+        if (year <= 0) return hits.firstOrNull { bracketYear(name(it)) == null } ?: hits.firstOrNull()
+        return hits.firstOrNull { bracketYear(name(it)) == year } ?: hits.firstOrNull { bracketYear(name(it)) == null }
+            ?: hits.firstOrNull { kotlin.math.abs((bracketYear(name(it)) ?: 0) - year) == 1 }
     }
 
     /** The picture and sound of a film (its file info) or a show (its first episode with file info), from the server. */

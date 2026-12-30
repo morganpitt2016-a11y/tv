@@ -62,6 +62,23 @@ class TextMatchTest {
         assertEquals("1917", TextMatch.vodKey("1917"))
     }
 
+    @Test fun aHyphenInTheNameIsNotALanguageTag() {
+        assertEquals("ant man", TextMatch.vodKey("Ant-Man (2015)"))
+        assertEquals("ant man", TextMatch.vodKey("EN - Ant-Man (2015) 4K"))
+        assertEquals("non stop", TextMatch.vodKey("Non-Stop"))
+        assertEquals("re animator", TextMatch.vodKey("Re-Animator (1985)"))
+        assertEquals("the batman", TextMatch.vodKey("EN-The Batman"))
+        assertEquals("x men", TextMatch.vodKey("X-Men"))
+    }
+
+    @Test fun accentsAndOtherAlphabets() {
+        assertEquals("amelie", TextMatch.vodKey("Amélie (2001)"))
+        assertEquals("leon", TextMatch.vodKey("FR - Léon"))
+        assertEquals("les miserables", TextMatch.vodKey("Les Misérables"))
+        assertFalse(TextMatch.vodKey("Брат").isEmpty())
+        assertFalse(TextMatch.vodKey("Брат") == TextMatch.vodKey("Сестра"))
+    }
+
     @Test fun punctuationInTitlesDoesNotStopAMatch() {
         assertEquals("spider man no way home", TextMatch.vodKey("Spider-Man: No Way Home"))
         assertEquals(TextMatch.vodKey("Spider-Man: No Way Home"), TextMatch.vodKey("EN - Spider Man No Way Home (2021) HD"))

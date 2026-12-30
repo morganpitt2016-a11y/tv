@@ -189,7 +189,7 @@ private val WAR_PICKS = listOf(
 
 /** The War Films row: the picks Dodgy Box has (ones you haven't seen first), then its own war shelf. Off the main thread. */
 internal fun warFilms(c: Context): List<Xtream.Vod> {
-    val picks = WAR_PICKS.mapNotNull { (name, year) -> (Xtream.findVod(c, name, year) ?: name.takeIf { ':' in it }?.let { Xtream.findVod(c, it.substringBefore(':'), year) })?.takeIf { v -> Xtream.yearOf(v.name).let { it == null || kotlin.math.abs(it - year) <= 1 } } }
+    val picks = WAR_PICKS.mapNotNull { (name, year) -> (Xtream.findVod(c, name, year) ?: name.takeIf { ':' in it }?.let { Xtream.findVod(c, it.substringBefore(':'), year) }) }
     val seen = picks.filter { WatchHistory.playedFilm(c, Xtream.clean(it.name)) || WatchHistory.playedFilm(c, it.name) }
     val shelf = try {
         val cats = Xtream.vodCategories(c).filterValues { n -> Regex("\\b(war|military|army)\\b", RegexOption.IGNORE_CASE).containsMatchIn(n) }.keys

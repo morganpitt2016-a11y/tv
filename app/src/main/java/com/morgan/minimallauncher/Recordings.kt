@@ -77,7 +77,7 @@ object Recordings {
         val id = (channel + title + System.currentTimeMillis() / 60_000).hashCode().toUInt().toString(16)
         val safe = title.replace(Regex("[^A-Za-z0-9 ]"), "").trim().take(40).ifBlank { "Recording" }
         val file = File(dir(app), "$safe-$id.ts").path
-        upsert(app, Rec(id, title, channel, System.currentTimeMillis(), stop + 2 * 60_000, file, image, false, owner ?: ProfileManager.activeKey(app)))
+        upsert(app, Rec(id, title, channel, System.currentTimeMillis(), stop + OVERRUN_MS, file, image, false, owner ?: ProfileManager.activeKey(app)))
         Shield.protect(app, title, stop)
         return try {
             ContextCompat.startForegroundService(app, Intent(app, RecordService::class.java)
@@ -96,7 +96,7 @@ object Recordings {
         val app = c.applicationContext
         val id = (channel + title + System.currentTimeMillis() / 60_000).hashCode().toUInt().toString(16)
         val safe = title.replace(Regex("[^A-Za-z0-9 ]"), "").trim().take(40).ifBlank { "Recording" }
-        val r = Rec(id, title, channel, System.currentTimeMillis(), stop + 2 * 60_000, File(dir(app), "$safe-$id.ts").path, image, false, ProfileManager.activeKey(app))
+        val r = Rec(id, title, channel, System.currentTimeMillis(), stop + OVERRUN_MS, File(dir(app), "$safe-$id.ts").path, image, false, ProfileManager.activeKey(app))
         upsert(app, r)
         return r
     }
@@ -111,10 +111,41 @@ object Recordings {
     internal fun finished(c: Context, id: String) {
         list(c).firstOrNull { it.id == id }?.let { r ->
             val f = File(r.file)
-            if (!f.exists() || f.length() < 512 * 1024) { f.delete(); save(c, list(c).filter { it.id != id }) }
+            if (!f.exists() || f.length() < 512 * 1024) {
+                f.delete(); save(c, list(c).filter { it.id != id })
+                // (Not when you stopped it yourself a moment after it started.)
+                if (System.currentTimeMillis() >= r.stop - OVERRUN_MS) note(c, "Couldn’t record ${r.title}: nothing came through from Dodgy Box")
+            }
             else { upsert(c, r.copy(done = true, stop = System.currentTimeMillis())); RecordingAnalyzer.enqueue(c, r.file) }
         }
     }
+
+    // ---------- Telling you ----------
+
+    /** Something went wrong with a recording: said on the home screen next time it's up (nobody's watching at 3 in the morning). */
+    @Synchronized internal fun note(c: Context, text: String) {
+        val before = Prefs.string(c, "rec_note")?.split("\n").orEmpty()
+        if (text !in before) Prefs.setString(c, "rec_note", (before + text).takeLast(3).joinToString("\n"))
+        Diag.send(c, "record", text)
+    }
+    fun mention(a: android.app.Activity) {
+        val n = Prefs.string(a, "rec_note") ?: return
+        Prefs.setString(a, "rec_note", null)
+        GlassUi.toast(a, n)
+    }
+
+    // ---------- One at a time ----------
+    // Dodgy Box allows one connection. Recordings run a little over in case the programme does, but not into the next one.
+
+    internal const val OVERRUN_MS = 2 * 60_000L
+
+    /** When [r] should really stop: its extra minutes are given up if [others] has one waiting to start. */
+    internal fun endOf(r: Rec, others: List<Rec>, now: Long): Long =
+        if (others.any { it.id != r.id && !it.done && it.start <= now && it.stop > r.stop }) r.stop - OVERRUN_MS else r.stop
+
+    /** Should [r] hold on for a moment, because one that's running is within three minutes of its proper end? */
+    internal fun mustWait(r: Rec, others: List<Rec>, now: Long): Boolean =
+        others.any { it.id != r.id && !it.done && it.start < r.start && it.stop < r.stop && it.stop - OVERRUN_MS - now in 1..3 * 60_000L }
 
     fun isRecording(r: Rec) = !r.done && System.currentTimeMillis() < r.stop
     /** Being recorded right now (started, not finished). */
@@ -216,32 +247,53 @@ class RecordService : Service() {
         val app = applicationContext
         try {
             val rec = Recordings.list(app).firstOrNull { it.id == id } ?: return
-            val live = Xtream.findLive(app, channel) ?: run { Diag.send(app, "record", "recording \"${rec.title}\": no Dodgy Box channel matches \"$channel\""); return }
+            fun over() = System.currentTimeMillis() >= Recordings.endOf(rec, Recordings.list(app), System.currentTimeMillis()) || Thread.currentThread().isInterrupted
+            // The channel list not answering once used to lose the whole recording: keep asking while the programme's on.
+            var live: Xtream.Live? = null
+            var unknown = 0
+            while (live == null && !over()) {
+                live = try { Xtream.findLive(app, channel).also { if (it == null) unknown++ } } catch (e: java.io.IOException) { null } catch (e: RuntimeException) { null }
+                if (live != null) break
+                if (unknown >= 3) { Recordings.note(app, "Couldn’t record ${rec.title}: Dodgy Box has no channel called $channel"); return }
+                Thread.sleep(15_000)
+            }
+            val from = live ?: return
+            while (Recordings.mustWait(rec, Recordings.list(app), System.currentTimeMillis()) && !over()) Thread.sleep(1_000)
             val out = FileOutputStream(File(rec.file), true)
             val buf = ByteArray(64 * 1024)
             out.use {
                 // Keep going until the programme ends; reconnect if the stream drops.
-                while (System.currentTimeMillis() < rec.stop && !Thread.currentThread().isInterrupted) {
-                    if (Recordings.dir(app).usableSpace < 300L * 1024 * 1024) break  // TV nearly full
+                var misses = 0
+                while (!over()) {
+                    if ((File(rec.file).parentFile ?: Recordings.dir(app)).usableSpace < 300L * 1024 * 1024) {
+                        Recordings.note(app, "${rec.title} stopped recording early: the storage is nearly full"); break
+                    }
+                    var got = 0L
                     var conn: HttpURLConnection? = null
                     try {
-                        conn = URL(Xtream.liveUrl(app, live.id)).openConnection() as HttpURLConnection
+                        conn = URL(Xtream.liveUrl(app, from.id)).openConnection() as HttpURLConnection
                         conn.connectTimeout = 15_000; conn.readTimeout = 20_000
                         // The same player name as watching uses: servers often refuse anything that isn't a video player.
                         conn.setRequestProperty("User-Agent", Xtream.PLAYER_AGENT)
                         if (conn.responseCode !in 200..299) { Diag.send(app, "record", "recording \"${rec.title}\": HTTP ${conn.responseCode} (often: Dodgy Box allows one connection and something else is playing)"); throw java.io.IOException("HTTP ${conn.responseCode}") }
                         conn.inputStream.use { input ->
-                            while (System.currentTimeMillis() < rec.stop && !Thread.currentThread().isInterrupted) {
+                            var checkAt = 0L
+                            while (!Thread.currentThread().isInterrupted) {
+                                val now = System.currentTimeMillis()
+                                if (now > checkAt) { checkAt = now + 5_000; if (over()) break }
                                 val n = input.read(buf)
                                 if (n < 0) break
-                                out.write(buf, 0, n)
+                                out.write(buf, 0, n); got += n
                             }
                         }
-                        if (System.currentTimeMillis() < rec.stop && !Thread.currentThread().isInterrupted) Diag.send(app, "record", "recording \"${rec.title}\": stream ended early, reconnecting")
+                        if (!over()) Diag.send(app, "record", "recording \"${rec.title}\": stream ended early, reconnecting")
                     } catch (e: Exception) {
-                        if (System.currentTimeMillis() < rec.stop) Diag.send(app, "record", "recording \"${rec.title}\": stream dropped (${e.javaClass.simpleName}), reconnecting")
-                        try { Thread.sleep(3000) } catch (ie: InterruptedException) { break }
+                        if (!over() && (misses < 3 || misses % 20 == 0)) Diag.send(app, "record", "recording \"${rec.title}\": stream dropped (${e.javaClass.simpleName}), reconnecting")
                     } finally { conn?.disconnect() }
+                    if (over()) break
+                    // A breather before asking again, longer each time nothing came (a server that closes at once was asked non-stop).
+                    misses = if (got > 1_000_000) 0 else misses + 1
+                    try { Thread.sleep(minOf(3_000L * (misses + 1), 20_000L)) } catch (ie: InterruptedException) { break }
                 }
             }
         } catch (e: Exception) {

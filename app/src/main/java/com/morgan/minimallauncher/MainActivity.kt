@@ -286,6 +286,7 @@ class MainActivity : AppCompatActivity() {
         Fleet.checkin(this)
         NewEpisodes.mention(this)
         DodgyAlerts.mention(this)
+        Recordings.mention(this)
         offerUpdate()
         applyDimming(animate = false)
         handler.post(ambientTick)

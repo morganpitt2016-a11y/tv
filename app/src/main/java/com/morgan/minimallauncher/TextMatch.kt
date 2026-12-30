@@ -34,7 +34,16 @@ object TextMatch {
         return candidate.length <= wanted.length + 14 && re.containsMatchIn(candidate)
     }
 
-    private val vodPrefix = Regex("^\\s*(\\[[^\\]]*\\]|\\|[^|]*\\||[a-z]{2,3}\\s*[-|])\\s*")
+    /** "EN - ", "[EN]", "|UK|" or "EN|" in front. A bare hyphen is part of the name (Ant-Man, Non-Stop, Re-Animator). */
+    private val vodPrefix = Regex("^\\s*(\\[[^\\]]*\\]|\\|[^|]*\\||[a-z]{2,3}\\s*\\||[a-z]{2,3}(\\s+-|-\\s+)|(en|eng|uk|gb|fr|nl|pl|tr)-)\\s*")
+    private val accents = Regex("\\p{Mn}+")
+
+    /** "amélie" -> "amelie". Plain names (nearly all of them) come straight back. */
+    internal fun plain(s: String): String {
+        if (s.all { it.code < 128 }) return s
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(accents, "")
+            .replace("æ", "ae").replace("œ", "oe").replace("ø", "o").replace("ß", "ss").replace("ł", "l").replace("đ", "d").replace("ı", "i")
+    }
     private val bracketYear = Regex("[(\\[](19|20)\\d{2}[)\\]]")
     private val nonWord = Regex("[^a-z0-9 ]+")
     private val vodNoise = Regex("\\b(4k|uhd|fhd|hd|sd|hevc|multi|sub|subs|dub|dubbed|vod)\\b")
@@ -43,7 +52,7 @@ object TextMatch {
      * "EN - The Batman (2022) 4K" -> "the batman". Only a year in brackets is dropped, so
      * "2012" and "Blade Runner 2049" keep their numbers.
      */
-    fun vodKey(s: String): String = s.lowercase()
+    fun vodKey(s: String): String = plain(s.lowercase())
         .replace(vodPrefix, "")
         .replace(bracketYear, " ")
         .replace("²", " 2").replace("³", " 3")          // "The Accountant²" is the second one
@@ -51,4 +60,6 @@ object TextMatch {
         .replace(nonWord, " ")
         .replace(vodNoise, " ")
         .replace(spaces, " ").trim()
+        // Nothing left (a name in another alphabet): compare it as it's written, not as "".
+        .ifEmpty { s.lowercase().replace(spaces, " ").trim() }
 }

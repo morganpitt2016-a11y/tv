@@ -546,24 +546,36 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
     }
 }
 
-/** Control Centre's Sleep Timer: Off → 15 → 30 → 60 → 90 minutes, then the TV goes to sleep (whatever is on). */
+/** The Sleep Timer: one for the whole TV, whether it's set in Control Centre or in a film, so changing film keeps it. */
 object SleepTimer {
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val handler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private var endsAt = 0L
+    private var setFor = 0
     private val steps = listOf(0, 15, 30, 60, 90)
     private val sleep = Runnable {
-        endsAt = 0L
+        endsAt = 0L; setFor = 0
+        if (PlayerActivity.sleepNow()) return@Runnable
         PlayerActivity.pauseForHome()
         HomeRedirectService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
     }
-    private fun minutesLeft() = if (endsAt == 0L) 0 else ((endsAt - System.currentTimeMillis()) / 60_000L + 1).toInt().coerceAtLeast(0)
+    val on get() = endsAt > 0L
+    private fun minutesLeft() = if (endsAt == 0L) 0 else ((endsAt - System.currentTimeMillis()) / 60_000L + 1).toInt().coerceAtLeast(1)
     fun label() = minutesLeft().let { if (it == 0) "Off" else "$it min left" }
-    fun next(a: android.app.Activity) {
-        val now = minutesLeft()
-        val n = steps.firstOrNull { it > now } ?: 0
+
+    /** Sleep in [minutes]; 0 turns it off. */
+    fun set(minutes: Int) {
         handler.removeCallbacks(sleep)
-        endsAt = if (n == 0) 0L else System.currentTimeMillis() + n * 60_000L
-        if (n > 0) handler.postDelayed(sleep, n * 60_000L)
+        setFor = minutes
+        endsAt = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
+        if (minutes > 0) handler.postDelayed(sleep, minutes * 60_000L)
+    }
+
+    /** What the next press gives: the step after the one it was set to (not after what's left), then off. */
+    internal fun after(setTo: Int) = steps.firstOrNull { it > setTo } ?: 0
+
+    fun next(a: android.app.Activity) {
+        val n = after(setFor)
+        set(n)
         GlassUi.toast(a, if (n == 0) "Sleep Timer off" else "The TV will sleep in $n minutes")
     }
 }

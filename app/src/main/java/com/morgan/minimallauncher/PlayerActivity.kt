@@ -96,9 +96,7 @@ class PlayerActivity : Activity() {
     /** A press we've already acted on: its key-up mustn't also pop up the controls. */
     private var swallowOkUp = false
     /** Sleep timer: when to stop (0 = off), or stop at the end of this episode. */
-    private var sleepAt = 0L
-    private var sleepAfterEpisode = false
-    private val sleepHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var sleepAfterEpisode = false        // the timed one is the whole TV's: see [SleepTimer]
     private var titleText = ""
     private var seriesTitle: String? = null
     private var liveId = -1
@@ -178,6 +176,7 @@ class PlayerActivity : Activity() {
     @Volatile private var playheadForSubs = 0L
     /** Goes at a film whose server answered "unavailable", since it last played. */
     private var serverTries = 0
+    private var decoderTries = 0
     private var subsMovedAt = 0L
     /** Until when to say "getting ready" in place of the first line, and whether that's on screen. */
     private var subsWaitUntil = 0L
@@ -240,11 +239,12 @@ class PlayerActivity : Activity() {
      */
     private fun fetchOurSubs(force: Boolean = false) {
         if (live || (!force && !Prefs.bool(this, "our_subs", true))) return
-        if (force && (liveSubs != null || subsStarting)) { ourSubsOn = true; return }      // already on its way
+        if (force && (liveSubs != null || subsStarting)) { subsAsked = true; ourSubsOn = true; return }      // already on its way
         val key = "$url|$curSeason|$curEpisode"
         if (ourSubsFor == key && !force) return
         ourSubsFor = key
-        subsStarting = true
+        subsStarting = true; subsAsked = false
+        var lookedOnly = false
         val wanted = Prefs.string(this, ProfileManager.scope(this, "trk_t_${trackKey()}"))
         val want = force || (wanted != null && wanted != "off")
         val name = seriesTitle ?: titleText
@@ -262,13 +262,13 @@ class PlayerActivity : Activity() {
                 Diag.send(app, "player", "Morgan's Subtitles for \"$name\"${if (season > 0) " S${season}E$ep" else ""}: ${saved.size} lines, already made")
                 runOnUiThread {
                     if (isDestroyed || ourSubsFor != key) return@runOnUiThread
-                    ourSubs = saved; ourShown = null; ourSubsOn = want; madeLive = false
+                    ourSubs = saved; ourShown = null; ourSubsOn = want || subsAsked; madeLive = false
                     handler.removeCallbacks(ourTick); handler.post(ourTick)
                     if (force) GlassUi.toast(this, "Subtitles on")
                 }
                 return@run
             }
-            if (!want) return@run                        // made only when you want them - it's work for the TV
+            if (!want && !subsAsked) { lookedOnly = true; return@run }       // made only when you want them - it's work for the TV
             if (!SubtitleModel.engineOk) { runOnUiThread { if (force) GlassUi.toast(this, "This TV can't make subtitles") }; return@run }
             if (!SubtitleModel.ready(app)) {
                 runOnUiThread { GlassUi.toast(this, "Getting Morgan's Subtitles ready - first time only (about 100 MB)") }
@@ -277,10 +277,16 @@ class PlayerActivity : Activity() {
                 if (!ok) { runOnUiThread { GlassUi.toast(this, "Couldn't get the subtitle maker - ${SubtitleModel.lastError}") }; return@run }
             }
             runOnUiThread { if (!isDestroyed && ourSubsFor == key) startLiveSubs(k, force) }
-          } finally { subsStarting = false }
+          } finally {
+              subsStarting = false
+              // Asked for in the same moment the quiet look finished: make them after all.
+              if (lookedOnly) runOnUiThread { if (subsAsked && shown && ourSubsFor == key && liveSubs == null && ourSubs.isNullOrEmpty()) fetchOurSubs(force = true) }
+          }
         }
     }
     @Volatile private var subsStarting = false
+    /** Subtitles were switched on while the quiet "are there any saved?" look was still running. */
+    @Volatile private var subsAsked = false
 
     private fun startLiveSubs(k: String, announce: Boolean) {
         val p = player ?: return
@@ -411,7 +417,7 @@ class PlayerActivity : Activity() {
         }
         super.onCreate(savedInstanceState)
         if (Activation.guard(this)) return
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        keepAwake(true)
         url = intent.getStringExtra(EXTRA_URL) ?: return finish()
         Bg.run { SubtitleModel.engineOk }            // loads the speech libraries now, not when a menu first draws
         altUrl = intent.getStringExtra(EXTRA_ALT_URL)
@@ -421,7 +427,6 @@ class PlayerActivity : Activity() {
         view = PlayerView(this).apply {
             useController = false               // ours instead (PlayerControls)
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-            keepScreenOn = true
         }
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.resizeMode = Prefs.int(this, "player_resize", AspectRatioFrameLayout.RESIZE_MODE_FIT)
@@ -622,18 +627,80 @@ class PlayerActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        shown = true
+        keepAwake(true); stillSince = 0L
+        if (restWasUp) { restWasUp = false; pauseAtStart = true }      // it was paused when the TV went to sleep: it still is
         current = java.lang.ref.WeakReference(this)
         watching = true
         // Wake the soundbar while the stream loads, so it has locked on before the sound starts (PCM modes only).
         SoundbarWake.hold(this, "player")
         Bg.run { Brain.stop() }          // the TV's AI gives its memory back while a film plays
-        start(url, resume = !live && !intent.getBooleanExtra(EXTRA_FROM_START, false))
+        // Left as an episode ended: carry on with the next one, not the start of the one you've finished.
+        if (nextOnReturn && queue.isNotEmpty()) { nextOnReturn = false; playNext() }
+        else start(url, resume = !live && !intent.getBooleanExtra(EXTRA_FROM_START, false))
         handler.removeCallbacks(progressTick); handler.postDelayed(progressTick, 1000)
         // Morgan's Subtitles were being made when something covered the player (Control Centre, Lights): carry on.
         val k = liveToResume; liveToResume = null
         if (k != null && k == liveKey && !live) handler.postDelayed({ if (!isDestroyed && liveSubs == null && ourSubsOn) startLiveSubs(k, announce = false) }, 1500)
     }
     private var liveToResume: String? = null
+
+    /** On screen now. Nothing may start playing while it isn't (a countdown or a late answer once carried on behind Home). */
+    private var shown = false
+    private var nextOnReturn = false
+
+    // ---------- Left still ----------
+    // An OLED picture is marked by the same thing shown for hours: paused, or finished with a question on it, the screen
+    // goes to black after a few minutes, and after a while longer the TV may go to sleep as it does anywhere else.
+
+    private var stillSince = 0L
+    private var rest: FrameLayout? = null
+    private var restWasUp = false
+
+    private fun keepAwake(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun watchForStillness() {
+        val p = player
+        val now = android.os.SystemClock.uptimeMillis()
+        if (p != null && (p.isPlaying || p.playWhenReady && p.playbackState == Player.STATE_BUFFERING)) {
+            if (stillSince != 0L) { stillSince = 0L; keepAwake(true); endRest() }
+            return
+        }
+        if (stillSince == 0L) stillSince = now
+        val still = now - maxOf(stillSince, lastKeyAt)
+        if (still > REST_MS && talk == null) startRest()
+        if (still > REST_MS * 4) keepAwake(false)
+    }
+
+    private fun startRest() {
+        rest?.let { r ->
+            // The words move about, so they don't mark the screen either.
+            if (android.os.SystemClock.uptimeMillis() / 1000 % 60 == 0L) (r.getChildAt(0))?.let { t ->
+                t.translationX = (Math.random() * (r.width - t.width).coerceAtLeast(1)).toFloat(); t.translationY = (Math.random() * (r.height - t.height).coerceAtLeast(1)).toFloat()
+            }
+            return
+        }
+        val c = this
+        rest = FrameLayout(c).apply {
+            setBackgroundColor(0xFF000000.toInt()); alpha = 0f
+            addView(GlassUi.text(c, "Paused", 15f, R.font.inter_medium, 0x59FFFFFF).apply { translationX = dp(c, 56f).toFloat(); translationY = dp(c, 44f).toFloat() }, FrameLayout.LayoutParams(-2, -2))
+        }
+        findViewById<ViewGroup>(android.R.id.content).addView(rest, FrameLayout.LayoutParams(-1, -1))
+        rest?.animate()?.alpha(1f)?.setDuration(1500)?.start()
+    }
+
+    private fun endRest() {
+        val r = rest ?: return
+        rest = null
+        r.animate().alpha(0f).setDuration(250).withEndAction { (r.parent as? ViewGroup)?.removeView(r) }.start()
+    }
+
+    /** A question left on screen answers itself after a few minutes, rather than staying up all night. */
+    private fun closeLater(d: android.app.Dialog, then: () -> Unit) {
+        handler.postDelayed({ if (d.isShowing && !isFinishing) { d.setOnCancelListener(null); d.dismiss(); then() } }, REST_MS)
+    }
 
     private fun newPlayer(): ExoPlayer {
         // Start sooner than the defaults: a small buffer to begin with, then it fills while you watch.
@@ -839,7 +906,12 @@ class PlayerActivity : Activity() {
                 }
                 // The TV's own video decoder stopped answering, or the line dropped for a moment: carry on from the same place
                 // rather than ending a film an hour in.
-                val hiccup = error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT ||
+                // Fallen behind the live edge: jump back to it.
+                if (live && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { player?.let { it.seekToDefaultPosition(); it.prepare() }; return }
+                // The picture or sound decoder tripped (the soundbar changing over does it): two quiet goes before giving up.
+                val decoder = error.errorCode in DECODER_TRIPS && decoderTries < 2
+                if (decoder) { decoderTries++; serverTries = 0 }
+                val hiccup = decoder || error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT ||
                     error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
                 if (hiccup && serverTries < SERVER_WAITS.size) {
                     val again = player; val u = url
@@ -909,6 +981,8 @@ class PlayerActivity : Activity() {
                 }
                 // Live pause buffer filled up (or the stream ended): start a fresh one from live.
                 if (state == Player.STATE_ENDED && live && ts != null) { ts?.stop(); ts = null; tsStart = 0L; start(url, resume = false); return }
+                // A channel never ends: the server closed it, so open it again (the last picture used to just stay there).
+                if (state == Player.STATE_ENDED && live) { val u = url; handler.postDelayed({ if (shown && live && url == u && player?.playbackState == Player.STATE_ENDED) start(u, resume = false) }, 1_500) }
                 if (state == Player.STATE_ENDED && !live) episodeEnded()
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -948,6 +1022,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun start(u: String, resume: Boolean) {
+        if (!shown) return                    // left while it was being found: [onStart] starts it when you're back
         atItemEnd = false; preloadFor = null; preloadFailed = false
         liveChannel = if (live) titleText else null
         val p = player ?: newPlayer().also { player = it; view.player = it }   // changing channel reuses the player
@@ -985,37 +1060,31 @@ class PlayerActivity : Activity() {
         resumeAt?.let { p.seekTo(it * 1000L) }
         p.playWhenReady = true
         p.prepare()
-        // If it can't get going (often: it can't jump to where you left off), start from the beginning instead.
+        // If it can't get going (often Dodgy Box still counting the last connection), ask again a few times. Your place is
+        // never touched: it used to be wiped after eight slow seconds, even in a film that was already playing.
         val startedFor = u
         startWatch?.let { handler.removeCallbacks(it) }
         val watch = Runnable {
             val q = player ?: return@Runnable
-            if (url != startedFor || isFinishing || q.isPlaying || q.playerError != null) return@Runnable
+            if (url != startedFor || isFinishing || !shown || firstFrameLogged || q.isPlaying || q.playerError != null) return@Runnable
             if (q.playbackState == Player.STATE_BUFFERING || q.playbackState == Player.STATE_IDLE) {
-                Diag.send(this, "player", "stuck: state=${q.playbackState} pos=${q.currentPosition / 1000}s dur=${q.duration / 1000}s resumeAt=${resumeAt ?: 0}s retried=$startRetried for \"$titleText\"")
-                // First time: often Dodgy Box still counting the last connection - one quiet fresh try usually gets it going.
-                if (!startRetried && !firstFrameLogged) {
-                    startRetried = true
-                    q.stop(); q.prepare(); q.playWhenReady = true
-                    handler.postDelayed(this@PlayerActivity.startWatch ?: return@Runnable, 9_000)
-                    return@Runnable
-                }
-                if (resumeAt != null && !live) {
-                    GlassUi.toast(this, "Couldn’t pick up where you left off - starting from the beginning")
-                    Prefs.setInt(this, posKey(), 0)
-                    start(startedFor, resume = false)
-                }
+                Diag.send(this, "player", "stuck: state=${q.playbackState} pos=${q.currentPosition / 1000}s dur=${q.duration / 1000}s resumeAt=${resumeAt ?: 0}s tries=$startTries for \"$titleText\"")
+                if (++startTries > START_TRIES) { GlassUi.toast(this, "Dodgy Box isn’t answering${if (resumeAt != null) " - your place is saved" else ""}. Try again in a minute"); return@Runnable }
+                if (startTries == 2) GlassUi.toast(this, "Dodgy Box is slow right now - still trying…")
+                // Something is arriving, just slowly: starting again would throw it away.
+                if (q.totalBufferedDuration <= 0) { q.stop(); q.prepare(); q.playWhenReady = true }
+                handler.postDelayed(this@PlayerActivity.startWatch ?: return@Runnable, 10_000)
             }
         }
         startWatch = watch
-        startRetried = false
+        startTries = 0
         handler.postDelayed(watch, 8_000)
     }
 
     // The "did it get going?" check after starting. Rewinding or skipping cancels it: a seek that's still loading
     // isn't a failed resume (it used to send you back to the beginning).
     private var startWatch: Runnable? = null
-    private var startRetried = false
+    private var startTries = 0
     private var curtain: FrameLayout? = null
 
     /** Leaving the player shrinks it away, like closing an app. */
@@ -1032,6 +1101,7 @@ class PlayerActivity : Activity() {
     private val progressTick = object : Runnable {
         override fun run() {
             val p = player
+            watchForStillness()
             if (p != null && !live && queue.isNotEmpty() && !counting && p.duration > 0) {
                 val left = p.duration - p.currentPosition
                 prepareNext(left)
@@ -1043,7 +1113,7 @@ class PlayerActivity : Activity() {
             // A film's credits: the house lights come up (and go down again if you go back into the film).
             if (p != null && isFilm && room != null && p.duration > 0) {
                 val left = p.duration - p.currentPosition
-                val window = minOf(6 * 60_000L, p.duration / 12)
+                val window = minOf(4 * 60_000L, p.duration / 20)       // longer than this and the ending itself lost its lights
                 if (!houseLit && left in 1..window) { houseLit = true; colourSync?.pause(); room?.houseLights() }
                 else if (houseLit && left > window + 60_000L) { houseLit = false; startColourSync() }
             }
@@ -1236,7 +1306,7 @@ class PlayerActivity : Activity() {
         tunnelled = false; heavyVideo = false; bigHevc = false; tenBitVideo = false; stillColours = null
         keyTap.enabled = false; keyTap.reset()
         pictureFirst = false; pictureRetryMs = 60_000L; recentDrops.clear(); lastDropCount = -1
-        knownDurationMs = 0L
+        knownDurationMs = 0L; decoderTries = 0
         lightsTest = 0; colourSync?.let { it.holdReads = false; it.minGapMs = 0L; it.perShot = false }
         settleUntil = android.os.SystemClock.uptimeMillis() + 10_000L
         SoundEvents.loudness = 0f
@@ -1313,6 +1383,11 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        shown = false
+        nextOnReturn = atItemEnd && queue.isNotEmpty()
+        counting = false; nextView.visibility = View.GONE
+        restWasUp = !live && rest != null
+        rest?.let { r -> rest = null; r.animate().cancel(); (r.parent as? ViewGroup)?.removeView(r) }
         ctl?.hide()
         intent.putExtra(EXTRA_FROM_START, false)      // coming back (from an actor's page) carries on where you were
         if (liveSubs != null) liveToResume = liveKey
@@ -1518,6 +1593,7 @@ class PlayerActivity : Activity() {
 
     private fun startCountdown() {
         val next = queue.first()
+        if (!shown || counting) return
         counting = true
         var left = 8
         fun tick() {
@@ -1554,6 +1630,8 @@ class PlayerActivity : Activity() {
         val p = player
         if (p != null && preloadFor == n.url && p.mediaItemCount > 1) {
             // Already loading behind the credits: just move on to it.
+            lastStartUrl = n.url; knownDurationMs = 0L; lightsTest = 0; recentDrops.clear(); lastDropCount = -1; decoderTries = 0
+            loadRecordingAnalysis(n.url)
             preloadFor = null; preloadFailed = false; atItemEnd = false
             startedAt = Perf.now(); firstFrameLogged = false; usingResolved = false; preloaded = true
             movingOn = true
@@ -1584,6 +1662,8 @@ class PlayerActivity : Activity() {
         if (VoiceActivity.isVoiceKey(event)) return VoiceActivity.key(this, event)
         lastKeyAt = android.os.SystemClock.uptimeMillis()
         if (sleepAsked > 0L && event.action == KeyEvent.ACTION_DOWN) { stillHere(); return true }
+        // Gone to black while paused: the first press only brings the picture back.
+        if (rest != null && event.action == KeyEvent.ACTION_DOWN) { keepAwake(true); endRest(); skipKeyUp = event.keyCode; return true }
         // Talking to the characters: Back closes it; everything else moves around its buttons.
         talk?.let { t -> if (t.onKey(event)) return true; if (event.keyCode == KeyEvent.KEYCODE_BACK) return true; return super.dispatchKeyEvent(event) }
         // Paused with "You're watching" up: a press brings the controls back (and still does its job).
@@ -1790,7 +1870,7 @@ class PlayerActivity : Activity() {
         Bg.run {
             val next = try { Xtream.otherFilmCopies(app, name, triedCopies.toSet()).firstOrNull() } catch (e: Exception) { null }
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || !shown) return@runOnUiThread
                 if (next == null) {
                     GlassUi.toast(this, if (triedCopies.size > 1) "None of Dodgy Box's copies of \"$name\" will play on this TV"
                         else "Dodgy Box's copy of \"$name\" is a kind of file this TV can't play, and it hasn't got another copy")
@@ -1840,7 +1920,7 @@ class PlayerActivity : Activity() {
                 }
             } catch (ex: Exception) { null }
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || !shown) return@runOnUiThread
                 if (next == null) { cantPlayEpisode(season, number); return@runOnUiThread }
                 Diag.send(app, "player", "trying another copy of \"$name\" S${season}E${number} [.${next.substringAfterLast('.').take(5)}]")
                 triedCopies += next
@@ -2165,8 +2245,7 @@ class PlayerActivity : Activity() {
 
     private fun sleepLabel(): String = when {
         sleepAfterEpisode -> "End of this ${if (live) "programme" else "episode"}"
-        sleepAt > 0 -> "${((sleepAt - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1)} min left"
-        else -> "Off"
+        else -> SleepTimer.label()
     }
 
     private fun pickSleep() {
@@ -2179,17 +2258,15 @@ class PlayerActivity : Activity() {
     }
 
     private fun setSleep(mins: Int?, afterEpisode: Boolean = false) {
-        sleepHandler.removeCallbacksAndMessages(null)
         sleepAfterEpisode = afterEpisode
-        sleepAt = if (mins != null) System.currentTimeMillis() + mins * 60_000L else 0L
-        if (mins != null) sleepHandler.postDelayed({ goToSleep() }, mins * 60_000L)
+        SleepTimer.set(mins ?: 0)
         GlassUi.toast(this, when { afterEpisode -> "Sleeping after this ${if (seriesTitle != null) "episode" else "film"}"; mins != null -> "Sleeping in $mins minutes"; else -> "Sleep timer off" })
     }
 
     /** Time's up: stop, save the place, and put the TV to sleep. */
     private fun goToSleep() {
-        sleepHandler.removeCallbacksAndMessages(null)
-        sleepAt = 0; sleepAfterEpisode = false
+        SleepTimer.set(0)
+        sleepAfterEpisode = false
         saveProgress()
         player?.pause()
         HomeRedirectService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
@@ -2422,7 +2499,7 @@ class PlayerActivity : Activity() {
             setPadding(dp(c, 8f), 0, 0, 0)
             alpha = 0f
         }
-        card.addView(GlassUi.text(c, "UP NEXT", 12f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply { letterSpacing = 0.2f })
+        card.addView(GlassUi.text(c, "Up Next", 13f, R.font.inter_semibold, 0x99FFFFFF.toInt()))
         card.addView(GlassUi.text(c, "Season ${n.season}: Episode ${n.episode}", 22f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 6f) })
         ep?.title?.let { cleanEpTitle(it) }?.takeIf { it.isNotBlank() }?.let { card.addView(GlassUi.text(c, "“$it”", 16f, R.font.inter_medium, 0xE6FFFFFF.toInt())) }
         ep?.plot?.takeIf { it.isNotBlank() }?.let { card.addView(GlassUi.text(c, it, 13f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply { maxLines = 4 },
@@ -2515,13 +2592,13 @@ class PlayerActivity : Activity() {
 
     private fun askStillWatching() {
         handler.postDelayed({
-            if (isFinishing) return@postDelayed
+            if (isFinishing || !shown) return@postDelayed
             player?.playWhenReady = false
-            GlassDialog(this).title("Are You Still Watching?").message("${seriesTitle ?: titleText} has played ${autoInARow} episodes in a row without a button being pressed.")
+            closeLater(GlassDialog(this).title("Are You Still Watching?").message("${seriesTitle ?: titleText} has played ${autoInARow} episodes in a row without a button being pressed.")
                 .button("Continue Watching", GlassDialog.Style.BOLD) { autoInARow = 0; player?.playWhenReady = true }
                 .button("Back to Browse") { finish() }
                 .button("Turn Off the TV") { goToSleep() }
-                .show()
+                .show()) { finish() }
         }, 1500)
     }
 
@@ -2529,13 +2606,13 @@ class PlayerActivity : Activity() {
 
     private fun askRating(then: () -> Unit) {
         val name = seriesTitle ?: titleText
-        if (live || name.isBlank() || Ratings.get(this, name) != null) return then()
+        if (live || !shown || name.isBlank() || Ratings.get(this, name) != null) return then()
         val d = GlassDialog(this).title("How Was $name?").message("Your rating tunes what’s recommended to this profile.")
         d.button("👍👍  Love This!", GlassDialog.Style.BOLD) { Ratings.set(this, name, 2); then() }
         d.button("👍  I Like This") { Ratings.set(this, name, 1); then() }
         d.button("👎  Not for Me") { Ratings.set(this, name, -1); then() }
         d.button("Skip") { then() }
-        d.show().setOnCancelListener { then() }
+        d.show().also { closeLater(it, then) }.setOnCancelListener { then() }
     }
 
     // ---------- Another episode ----------
@@ -2687,9 +2764,9 @@ class PlayerActivity : Activity() {
 
     private fun sleepRows(): List<PlayerControls.Row> {
         val out = ArrayList<PlayerControls.Row>()
-        out += PlayerControls.Row(if (sleepAt > 0) "Sleep Timer · ${sleepLabel()}" else "Sleep Timer", head = true)
+        out += PlayerControls.Row(if (SleepTimer.on) "Sleep Timer · ${sleepLabel()}" else "Sleep Timer", head = true)
         fun row(label: String, on: Boolean = false, go: () -> Unit) { out += PlayerControls.Row(label, on = on) { go(); ctl?.closeMenu() } }
-        row("Off", !sleepAfterEpisode && sleepAt == 0L) { setSleep(null) }
+        row("Off", !sleepAfterEpisode && !SleepTimer.on) { setSleep(null) }
         row(if (seriesTitle != null) "End of This Episode" else "End of This Film", sleepAfterEpisode) { setSleep(null, afterEpisode = true) }
         for (m in listOf(15, 30, 45, 60, 90, 120)) row(if (m < 60) "$m Minutes" else if (m == 60) "1 Hour" else "${m / 60.0} Hours".replace(".0", "")) { setSleep(m) }
         return out
@@ -3031,7 +3108,6 @@ class PlayerActivity : Activity() {
         if (onScreen?.get() === this) onScreen = null
         thumbExec.execute { try { thumbRetriever?.release() } catch (e: Throwable) {}; thumbRetriever = null }
         thumbExec.shutdown()
-        sleepHandler.removeCallbacksAndMessages(null)
         handler.removeCallbacksAndMessages(null)
         stopLiveSubs(); stopAhead()
         Bg.run { LiveSubtitles.releaseEngine() }         // ~150 MB back for the home screen
@@ -3090,6 +3166,12 @@ class PlayerActivity : Activity() {
         private val VOICE_COLOURS = intArrayOf(0xFFFFE9A3.toInt(), 0xFFA6D8FF.toInt(), 0xFFB4F0C2.toInt(), 0xFFFFC7A6.toInt(), 0xFFDCC8FF.toInt())
         /** How long to wait before each new go at a film whose server is briefly down. */
         private val SERVER_WAITS = longArrayOf(3_000, 6_000, 10_000, 15_000)
+        /** How many times a film that won't get going is asked for again (ten seconds apart). */
+        private const val START_TRIES = 5
+        /** Paused this long: the screen goes to black. Four times this: the TV may go to sleep. */
+        private const val REST_MS = 5 * 60_000L
+        private val DECODER_TRIPS = setOf(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)
 
         /** The player on screen now (for the iPhone remote's Now Playing). */
         @Volatile var onScreen: java.lang.ref.WeakReference<PlayerActivity>? = null
@@ -3115,6 +3197,12 @@ class PlayerActivity : Activity() {
         private var current: java.lang.ref.WeakReference<PlayerActivity>? = null
 
         /** Home was pressed: stop the picture and sound straight away (before the home screen appears). */
+        /** The Sleep Timer is up: the film stops at its place (true if one was on screen). */
+        fun sleepNow(): Boolean {
+            val a = onScreen?.get()?.takeIf { it.shown && !it.isFinishing } ?: return false
+            a.goToSleep(); return true
+        }
+
         fun pauseForHome() {
             val a = current?.get() ?: return
             a.runOnUiThread { try { a.saveProgress(); a.player?.pause() } catch (_: Exception) {} }
@@ -3198,9 +3286,10 @@ class PlayerActivity : Activity() {
                 .putExtra(EXTRA_TITLE, title).putExtra(EXTRA_SUBTITLE, subtitle).putExtra(EXTRA_EYEBROW, eyebrow).putExtra(EXTRA_FROM_START, fromStart)
                 .putExtra(EXTRA_LIVE_ID, liveId).putExtra(EXTRA_LIVE_CAT, liveCat).putExtra(EXTRA_SERIES, series).putExtra(EXTRA_IMAGE, image)
                 .putExtra(EXTRA_SEASON, season).putExtra(EXTRA_EPISODE, episode)
-                .putExtra(EXTRA_Q_URLS, queue.map { it.first }.toTypedArray())
-                .putExtra(EXTRA_Q_S, queue.map { it.second }.toIntArray())
-                .putExtra(EXTRA_Q_E, queue.map { it.third }.toIntArray())
+                // A soap has thousands of episodes, and Android refuses a message that long.
+                .putExtra(EXTRA_Q_URLS, queue.take(400).map { it.first }.toTypedArray())
+                .putExtra(EXTRA_Q_S, queue.take(400).map { it.second }.toIntArray())
+                .putExtra(EXTRA_Q_E, queue.take(400).map { it.third }.toIntArray())
                 .addFlags(if (c is Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK))
             // Opens with the same zoom as an app.
             @Suppress("DEPRECATION") (c as? Activity)?.overridePendingTransition(R.anim.player_in, R.anim.screen_dim)

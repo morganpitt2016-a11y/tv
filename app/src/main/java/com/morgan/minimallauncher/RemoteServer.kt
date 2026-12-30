@@ -530,7 +530,7 @@ class LauncherApp : Application() {
             addDataScheme("package")
         }
         androidx.core.content.ContextCompat.registerReceiver(this, object : android.content.BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = AppListHelper.invalidate()
+            override fun onReceive(c: Context, i: Intent) { AppListHelper.invalidate(); WatchCatalog.appsChanged() }
         }, filter, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
         // Warm the list off the main thread so the home screen opens fast.
         Thread {

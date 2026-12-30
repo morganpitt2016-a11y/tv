@@ -25,7 +25,6 @@ class Timeshift(context: Context, val url: String) {
     @Volatile var written = 0L; private set
     @Volatile var failed: String? = null; private set
     @Volatile private var stopped = false
-    @Volatile var full = false; private set
     private val startedAt = System.currentTimeMillis()
     private val lock = Object()
     private var thread: Thread? = null
@@ -57,14 +56,17 @@ class Timeshift(context: Context, val url: String) {
         var conn: HttpURLConnection? = null
         try {
             var target = URL(url)
-            repeat(5) {
+            for (hop in 0 until 5) {
                 val c = target.openConnection() as HttpURLConnection
                 c.instanceFollowRedirects = false
                 c.connectTimeout = 12_000; c.readTimeout = 20_000
                 c.setRequestProperty("User-Agent", Xtream.PLAYER_AGENT)
                 val code = c.responseCode
-                if (code in 300..399) { target = URL(target, c.getHeaderField("Location") ?: return@repeat); c.disconnect() }
-                else { conn = c; live = c; if (code !in 200..299) { failed = "HTTP $code"; return }; return@repeat }
+                if (code in 300..399) { target = URL(target, c.getHeaderField("Location") ?: break); c.disconnect(); continue }
+                // The channel itself: stop here. (This once carried on and opened it up to four more times, and Dodgy Box allows one.)
+                conn = c; live = c
+                if (code !in 200..299) { failed = "HTTP $code"; return }
+                break
             }
             val input = conn?.inputStream ?: run { failed = "no stream"; return }
             RandomAccessFile(file, "rw").use { out ->
@@ -87,6 +89,7 @@ class Timeshift(context: Context, val url: String) {
         } catch (e: Exception) {
             if (!stopped) failed = e.javaClass.simpleName
         } finally {
+            if (!stopped && failed == null) failed = "ended"          // the server closed it: nobody should wait for more
             try { conn?.disconnect() } catch (e: Exception) {}
             synchronized(lock) { lock.notifyAll() }
         }
@@ -96,7 +99,7 @@ class Timeshift(context: Context, val url: String) {
     fun waitFor(pos: Long, timeoutMs: Long = 15_000): Boolean {
         val until = System.currentTimeMillis() + timeoutMs
         synchronized(lock) {
-            while (written <= pos && !stopped && failed == null && !full) {
+            while (written <= pos && !stopped && failed == null) {
                 val left = until - System.currentTimeMillis()
                 if (left <= 0) return false
                 lock.wait(minOf(left, 200))
@@ -132,7 +135,7 @@ class Timeshift(context: Context, val url: String) {
 
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             if (length == 0) return 0
-            if (!waitFor(pos)) return if (full || failed != null || stopped) C.RESULT_END_OF_INPUT else throw java.io.IOException("Stream stalled")
+            if (!waitFor(pos)) return if (failed != null || stopped) C.RESULT_END_OF_INPUT else throw java.io.IOException("Stream stalled")
             val f = raf ?: return C.RESULT_END_OF_INPUT
             if (pos < written - cap) pos = oldest()             // paused so long the loop caught up: carry on from the oldest kept
             val phys = pos % cap

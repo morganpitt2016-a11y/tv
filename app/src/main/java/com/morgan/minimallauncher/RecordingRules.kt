@@ -71,15 +71,36 @@ object RecordingRules {
         // record the same shows as the TV it was copied from.
         if (Device.lite(c)) return
         val rules = list(c); if (rules.isEmpty()) return
-        val now = System.currentTimeMillis()
-        var n = 0
-        for (ch in guide) for (p in ch.programmes) {
-            if (p.stop <= now || p.start > now + 36 * 3600_000L) continue
-            if (rules.none { matches(it, p.title, p.desc) }) continue
-            if (TiviRecorder.isScheduled(c, ch, p)) continue
-            if (p.start <= now) continue                 // already on: leave it (no half recordings)
-            TiviRecorder.schedule(c, ch, p); n++
-        }
-        if (n > 0) Diag.send(c, "rules", "rules set $n new recordings")
+        val me = ProfileManager.activeKey(c)
+        val picked = pick(rules, guide, System.currentTimeMillis(), TiviRecorder.list(c).filter { it.owner == me }.map { it.title to it.start })
+        picked.forEach { (ch, p) -> TiviRecorder.schedule(c, ch, p) }
+        if (picked.isNotEmpty()) Diag.send(c, "rules", "rules set ${picked.size} new recordings")
+    }
+
+    private val PLUS_ONE = Regex("\\+\\s?1\\b")
+    private fun rank(ch: LiveGuide.Channel): Int {
+        val n = ch.name.lowercase()
+        return (if (PLUS_ONE.containsMatchIn(n)) 10 else 0) + (if (Regex("\\bsd\\b").containsMatchIn(n)) 2 else if (Regex("\\bf?hd\\b").containsMatchIn(n)) 0 else 1)
+    }
+
+    /**
+     * What to record: each programme once, from the best channel showing it. (Every copy - HD, SD, each region, an hour later
+     * on "+1" - used to be set at the same time, and Dodgy Box allows one connection.) [have] is what's already set.
+     */
+    internal fun pick(rules: List<Rule>, guide: List<LiveGuide.Channel>, now: Long, have: List<Pair<String, Long>>): List<Pair<LiveGuide.Channel, LiveGuide.Programme>> {
+        fun name(t: String) = t.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+        val taken = have.map { name(it.first) to it.second }.toMutableList()
+        val out = mutableListOf<Pair<LiveGuide.Channel, LiveGuide.Programme>>()
+        guide.flatMap { ch -> ch.programmes.map { ch to it } }
+            // Already on: leave it (no half recordings).
+            .filter { (_, p) -> p.start > now && p.start <= now + 36 * 3600_000L && rules.any { matches(it, p.title, p.desc) } }
+            .sortedWith(compareBy({ rank(it.first) }, { it.second.start }))
+            .forEach { (ch, p) ->
+                val hourLater = PLUS_ONE.containsMatchIn(ch.name)
+                if (taken.any { (t, at) -> t == name(p.title) && (kotlin.math.abs(at - p.start) < 5 * 60_000L || hourLater && kotlin.math.abs(at + 3600_000L - p.start) < 5 * 60_000L) }) return@forEach
+                taken += name(p.title) to p.start
+                out += ch to p
+            }
+        return out.sortedBy { it.second.start }
     }
 }

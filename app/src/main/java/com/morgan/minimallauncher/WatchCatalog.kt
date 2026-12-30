@@ -129,6 +129,9 @@ object WatchCatalog {
 
     @Volatile private var providers: List<Provider>? = null
 
+    /** An app was installed or removed: what's "on this TV" has changed. */
+    fun appsChanged() { providers = null; titlesMemo.clear(); memory.clear() }
+
     /** Services available in this country, with the installed TV app for each (blocking). */
     fun providers(c: Context): List<Provider> {
         providers?.let { return it }
@@ -215,9 +218,11 @@ object WatchCatalog {
             }
             if (!stale && shown != null) return@execute
             val result = try {
-                val json = cached(app, key, 0L) { post(TITLE_QUERY, vars) }
-                parse(app, json).also { memory[key] = System.currentTimeMillis() to it }
+                val json = post(TITLE_QUERY, vars)
+                parse(app, json).also { memory[key] = System.currentTimeMillis() to it; save(app, key, json) }
             } catch (e: Exception) { null }
+            // No answer: the old copy stands, and it asks again in five minutes (not in another hour).
+            if (result == null) shown?.let { memory[key] = System.currentTimeMillis() - fresh + 5 * 60_000L to it }
             if (result == null && shown != null) return@execute                              // offline: what's shown stands
             if (shown != null && result != null && result.map { it.id } == shown.map { it.id }) return@execute   // nothing new
             main.post { done(result) }
@@ -235,11 +240,18 @@ object WatchCatalog {
         val seen = BooleanArray(names.size)
         var remaining = names.size
         names.forEachIndexed { i, (nm, year) ->
-            titles(c, search = nm, types = listOf(type), first = 1) { l ->
-                if (out[i] == null) out[i] = l?.firstOrNull()?.takeIf { sameYear(it.year, year) }
+            titles(c, search = nm, types = listOf(type), first = 5) { l ->
+                if (out[i] == null) out[i] = rightOne(l.orEmpty(), nm, year)
                 if (!seen[i]) { seen[i] = true; remaining--; if (remaining == 0) done(out.filterNotNull().distinctBy { it.id }) }
             }
         }
+    }
+
+    /** The one meant, of what a search for [name] found: that name from that year, or failing that the first if its year is right. */
+    internal fun rightOne(found: List<Title>, name: String, year: Int): Title? {
+        val k = TextMatch.vodKey(name)
+        return found.filter { TextMatch.vodKey(it.name) == k && sameYear(it.year, year) }.minByOrNull { kotlin.math.abs(it.year - year) }
+            ?: found.firstOrNull()?.takeIf { sameYear(it.year, year) }
     }
 
     /** Release years differ by one between countries. */
@@ -253,6 +265,7 @@ object WatchCatalog {
         val app = c.applicationContext
         pool.execute {
             try {
+                tidyCache(app)
                 val providers = featuredProviders(app)
                 val mine = providers.filter { it.installed != null }.ifEmpty { providers }.map { it.short }
                 val quiet: (List<Title>?) -> Unit = {}
@@ -523,10 +536,11 @@ object WatchCatalog {
 
     /** Adds or removes; returns true if it's now in the list. */
     fun toggleMyList(c: Context, t: Title): Boolean {
-        val list = myList(c).toMutableList()
-        val added = list.removeAll { it.id == t.id }.not()
-        if (added) list.add(0, t)
-        Prefs.setString(c, listKey(c), JSONArray().apply { list.take(60).forEach { put(toJson(it)) } }.toString())
+        // The saved list itself is changed, not a copy read back (which could be missing titles, and once lost the lot).
+        val was = try { JSONArray(Prefs.string(c, listKey(c)) ?: "[]") } catch (e: Exception) { JSONArray() }
+        val rest = (0 until was.length()).mapNotNull { was.optJSONObject(it) }.filter { it.optString("id") != t.id }
+        val added = rest.size == was.length()
+        Prefs.setString(c, listKey(c), JSONArray().apply { if (added) put(toJson(t)); rest.take(499).forEach { put(it) } }.toString())
         return added
     }
 
@@ -536,12 +550,14 @@ object WatchCatalog {
     private fun readTitles(c: Context, key: String): List<Title> {
         val raw = Prefs.string(c, key) ?: "[]"
         titlesMemo[key]?.let { (r, l) -> if (r === raw || r == raw) return l }
+        // Not knowing the services (no internet, or asked for on the screen's own thread) only leaves out where to watch.
+        val services = try { providers(c) } catch (e: Exception) { null }
+        val byShort = services.orEmpty().associateBy { it.short }
         val list = try {
-            val byShort = providers(c).associateBy { it.short }
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { fromJson(arr.getJSONObject(it), byShort) }
+            (0 until arr.length()).mapNotNull { i -> try { fromJson(arr.getJSONObject(i), byShort) } catch (e: Exception) { null } }
         } catch (e: Exception) { emptyList() }
-        titlesMemo[key] = raw to list
+        if (services != null) titlesMemo[key] = raw to list
         return list
     }
 
@@ -636,10 +652,26 @@ object WatchCatalog {
             conn.setRequestProperty("User-Agent", Net.USER_AGENT)
             conn.outputStream.use { it.write(JSONObject().put("query", query).put("variables", variables).toString().toByteArray()) }
             if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP ${conn.responseCode}")
-            return JSONObject(conn.inputStream.bufferedReader().readText())
+            val o = JSONObject(conn.inputStream.bufferedReader().readText())
+            // It answers "OK" even when it couldn't: that must never be saved over a good copy.
+            val data = o.optJSONObject("data")
+            if (data == null || data.keys().asSequence().all { data.isNull(it) }) throw java.io.IOException("no answer")
+            return o
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun save(c: Context, key: String, o: JSONObject) = try {
+        val dir = File(c.cacheDir, "watch").apply { mkdirs() }
+        val tmp = File(dir, "$key.${Thread.currentThread().id}.part")
+        tmp.writeText(o.toString()); tmp.renameTo(File(dir, "$key.json")); Unit
+    } catch (e: Exception) {}
+
+    /** Answers nobody has asked for in a month. */
+    private fun tidyCache(c: Context) {
+        val old = System.currentTimeMillis() - 30 * 24 * 3600_000L
+        File(c.cacheDir, "watch").listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
     }
 
     private fun cached(c: Context, key: String, maxAge: Long, fetch: () -> JSONObject): JSONObject {
@@ -648,7 +680,7 @@ object WatchCatalog {
             try { return JSONObject(f.readText()) } catch (e: Exception) {}
         }
         return try {
-            fetch().also { f.writeText(it.toString()) }
+            fetch().also { save(c, key, it) }
         } catch (e: Exception) {
             // Offline: use an older copy if there is one.
             if (f.exists()) JSONObject(f.readText()) else throw e

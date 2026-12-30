@@ -24,6 +24,15 @@ object TiviRecorder {
     private const val KEY = "rec_schedule"
     /** Start a little after the programme does, so TiviMate's "now" is the right programme. */
     private const val AFTER_START_MS = 60_000L
+    /** Recorded by the app itself: a minute early instead, so the opening isn't missed. */
+    private const val EARLY_MS = 60_000L
+
+    /** When the alarm for a programme starting at [start] should go off. */
+    internal fun alarmAt(start: Long, ours: Boolean, now: Long) = maxOf(if (ours) start - EARLY_MS else start + AFTER_START_MS, now + 5_000)
+
+    /** What else is set to record while [p] is on: Dodgy Box allows one connection, so only one of them will work. */
+    fun clash(c: Context, ch: LiveGuide.Channel, p: LiveGuide.Programme): String? =
+        list(c).firstOrNull { it.start < p.stop && it.stop > p.start && !(it.channel == ch.name && it.start == p.start) }?.title
 
     // ---------- Now ----------
 
@@ -207,7 +216,7 @@ object TiviRecorder {
 
     private fun arm(c: Context, item: Scheduled) {
         val am = c.getSystemService(AlarmManager::class.java)
-        val at = maxOf(item.start + AFTER_START_MS, System.currentTimeMillis() + 5_000)
+        val at = alarmAt(item.start, Xtream.isSetUp(c), System.currentTimeMillis())
         val pi = pending(c, item.id)
         try {
             if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)

@@ -8,6 +8,8 @@ import android.content.SharedPreferences
 class FakeTv : ContextWrapper(null) {
     private val files = HashMap<String, Memory>()
     override fun getApplicationContext(): Context = this
+    private val cache by lazy { java.nio.file.Files.createTempDirectory("tv").toFile().apply { deleteOnExit() } }
+    override fun getCacheDir(): java.io.File = cache
     override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = files.getOrPut(name.orEmpty()) { Memory() }
 
     class Memory : SharedPreferences {
