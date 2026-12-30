@@ -220,7 +220,7 @@ class EpisodesActivity : Activity() {
     }
 
     private fun show(eps: List<Xtream.Episode>) {
-        all = eps.sortedWith(compareBy({ it.season <= 0 }, { it.season }, { it.number })          // specials after the series proper)
+        all = eps.sortedWith(compareBy({ it.season <= 0 }, { it.season }, { it.number }))          // specials after the series proper
         if (all.isEmpty()) { epsText = "No episodes found on Dodgy Box"; setHeading(); playBtn.label = "Not on Dodgy Box"; return }
         val seasons = all.map { it.season }.distinct()
         val proper = seasons.count { it > 0 }

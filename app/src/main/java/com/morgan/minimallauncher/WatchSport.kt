@@ -118,7 +118,7 @@ internal fun WatchActivity.openTables(of: String? = null) {
 /** Everything you can change about Sport, in one place. */
 internal fun WatchActivity.sportOptions() {
     fun again() { showTab("sport", focusContent = true) }
-    val hidden = Sport.spoilersHidden(this) || Shield.hidesTitle(this, m.title)
+    val hidden = Sport.spoilersHidden(this)
     val corner = Prefs.bool(this, "sport_overlay", true)
     GlassDialog(this).title("Your Sport")
         .button("Add a Team or Sport", GlassDialog.Style.BOLD) { addFollow() }

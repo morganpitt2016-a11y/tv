@@ -79,7 +79,6 @@ class LiveGuideActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Activation.guard(this)) return
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Xtream.isExpired(this)) window.decorView.post { if (!isDestroyed) Xtream.showExpired(this) }
         val c = this
         val root = FrameLayout(c).apply { setBackgroundColor(0xFF000000.toInt()) }
@@ -243,16 +242,29 @@ class LiveGuideActivity : Activity() {
             Motion.spring(v, if (has) 1.04f else 1f)
             v.background = if (has) GlassUi.rowBackground(context, 15f) else if (id == current) GlassUi.chosen(context, 15f) else null
             (v as TextView).setTextColor(if (has) GlassUi.INK else if (id == current) GlassUi.WHITE else 0xCCFFFFFF.toInt())
-            if (has && id != "_others" && id != "_back") selectCategory(id, focusGrid = false)
+            // Once you settle on one: each category asks Dodgy Box for its channels, so passing over them mustn't.
+            handler.removeCallbacks(settle)
+            if (has && id != "_others" && id != "_back") { settling = id; handler.postDelayed(settle, 300) }
         }
         setOnKeyListener { _, k, e ->
-            if (e.action == KeyEvent.ACTION_DOWN && (k == KeyEvent.KEYCODE_DPAD_RIGHT)) { if (current == "_rec") recList.getChildAt(0)?.requestFocus() else epg.requestFocus(); true } else false
+            if (e.action == KeyEvent.ACTION_DOWN && (k == KeyEvent.KEYCODE_DPAD_RIGHT)) { if (id != "_others" && id != "_back") selectCategory(id, focusGrid = true) else if (current == "_rec") recList.getChildAt(0)?.requestFocus() else epg.requestFocus(); true } else false
         }
     }
 
     private val HD = Regex("(?i)\\b(uhd|fhd|hd|4k)\\b")
 
+    private var settling: String? = null
+    private val settle = Runnable { settling?.let { selectCategory(it, focusGrid = false) } }
+
+    /** Left alone for a quarter of an hour, the TV's own screensaver may start: the guide is a still picture on an OLED. */
+    private val leftAlone = Runnable { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    private fun stillHere() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        handler.removeCallbacks(leftAlone); handler.postDelayed(leftAlone, 15 * 60_000L)
+    }
+
     private fun selectCategory(id: String, focusGrid: Boolean) {
+        handler.removeCallbacks(settle)
         if (id == current) { if (focusGrid) (if (id == "_rec") recList.getChildAt(0) else epg)?.requestFocus(); return }
         current = id
         catViews.forEach { (k, v) -> if (!v.isFocused) { v.background = if (k == id) GlassUi.chosen(this, 15f) else null; (v as? TextView)?.setTextColor(if (k == id) GlassUi.WHITE else 0xCCFFFFFF.toInt()) } }
@@ -341,7 +353,7 @@ class LiveGuideActivity : Activity() {
     }
 
     override fun onStop() { super.onStop(); SoundbarWake.release("guide"); Updater.guideOpen = false; handler.removeCallbacks(pipJob); pip.player = null; player?.release(); player = null; pipChannel = -1 }
-    override fun onStart() { super.onStart(); SoundbarWake.hold(this, "guide"); Updater.guideOpen = true; if (selected != null) handler.postDelayed(pipJob, 300) }
+    override fun onStart() { super.onStart(); SoundbarWake.hold(this, "guide"); Updater.guideOpen = true; stillHere(); if (selected != null) handler.postDelayed(pipJob, 300) }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 
     // ---- actions ----
@@ -474,6 +486,7 @@ class LiveGuideActivity : Activity() {
     private fun storageNote() = "Recordings are kept on this TV: ${Recordings.storageSummary(this)}. Plug in a USB drive for more room."
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) stillHere()
         // Back from the categories goes to the guide grid first, then out.
         // On Recordings the grid is hidden, so the list stands in for it (asking a hidden grid for focus swallowed Back for good).
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
