@@ -1030,7 +1030,7 @@ class PlayerActivity : Activity() {
     private fun start(u: String, resume: Boolean) {
         if (!shown) return                    // left while it was being found: [onStart] starts it when you're back
         atItemEnd = false; preloadFor = null; preloadFailed = false
-        liveChannel = if (live) titleText else null
+        liveChannelId = if (live) liveId else -1; liveChannel = if (live) titleText else null
         val p = player ?: newPlayer().also { player = it; view.player = it }   // changing channel reuses the player
         p.stop()
         if (u != lastStartUrl) { lastStartUrl = u; freshTitle(p); loadRecordingAnalysis(u) }
@@ -3234,6 +3234,7 @@ class PlayerActivity : Activity() {
         }
         /** The live channel on screen (so the corner scores can leave out the match you're watching). */
         @Volatile var liveChannel: String? = null
+        @Volatile var liveChannelId = -1
         const val EXTRA_URL = "url"
         const val EXTRA_ALT_URL = "alt"
         const val EXTRA_LIVE = "live"

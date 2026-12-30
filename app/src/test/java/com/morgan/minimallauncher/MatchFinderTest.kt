@@ -45,6 +45,19 @@ class MatchFinderTest {
         assertFalse(LiveGuide.isRadio("x", "Talking Pictures TV"))
     }
 
+    @Test fun theMatchBeingWatchedIsNeverAnnounced() {
+        val other = match("Ipswich Town", "Chelsea")
+        val both = listOf(villa, other)
+        val sky = "SkySp Premier League UHD"
+        assertEquals(setOf(villa.id), LiveScores.couldBeOn(both, sky, "Live Premier League Aston Villa v Liverpool (Kick-off 8.15pm). Coverage of the top-flight match."))
+        // It doesn't say which, or there's no listing: neither is announced.
+        assertEquals(setOf(villa.id, other.id), LiveScores.couldBeOn(both, sky, "Live Premier League Coverage of a top-flight match."))
+        assertEquals(setOf(villa.id, other.id), LiveScores.couldBeOn(both, sky, null))
+        // Something else is on: the goals still come through.
+        assertTrue(LiveScores.couldBeOn(both, "SkySp Cricket FHD", "Live Cricket England v Australia, day two.").isEmpty())
+        assertTrue(LiveScores.couldBeOn(both, "UK: BBC ONE FHD", "The Repair Shop").isEmpty())
+    }
+
     private fun live(id: Int, name: String) = Xtream.Live(id, id, name, null, "1")
 
     @Test fun theSharpestCopyComesFirst() {

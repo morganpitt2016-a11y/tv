@@ -192,8 +192,14 @@ internal fun WatchActivity.catchUp(m: Sport.Match, watch: () -> Unit) {
         runOnUiThread {
             if (isDestroyed) return@runOnUiThread
             if (moments.isEmpty()) { watch(); return@runOnUiThread }
-            GlassDialog(this).title("Catch Up · ${m.scoreLine()}").message("${m.detail}\n\n" + moments.joinToString("\n"))
+            // The score only if you ask: the picture runs up to a minute behind it.
+            GlassDialog(this).title("${m.home} v ${m.away}").message("It’s already under way. Catching up shows the score and what’s happened so far.")
                 .button("Watch Live", GlassDialog.Style.BOLD) { watch() }
+                .button("Catch Up First") {
+                    GlassDialog(this).title("Catch Up · ${m.scoreLine()}").message("${m.detail}\n\n" + moments.joinToString("\n"))
+                        .button("Watch Live", GlassDialog.Style.BOLD) { watch() }
+                        .button("Cancel").show()
+                }
                 .button("Cancel").show()
         }
     }

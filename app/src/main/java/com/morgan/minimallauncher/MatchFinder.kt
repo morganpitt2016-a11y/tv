@@ -16,6 +16,11 @@ object MatchFinder {
     private val STATION = Regex("(?i)\\b(sky ?sp(orts?)?|tnt sports?|premier sports?|eurosport|dazn|viaplay)\\b")
     private val ABOUT_IT = Regex("(?i)\\b(highlights|preview|review|stories|soccer special|goal rush|replay|classics?)\\b")
     private val VERSUS = Regex("(?i)\\bvs?\\b")
+    /** A channel that shows matches, going by its name. */
+    internal fun isSport(channel: String) = STATION.containsMatchIn(channel) || GROUP.containsMatchIn(channel)
+    /** "Leeds v Everton": the listing says which match it is. */
+    internal fun namesAMatch(listing: String) = VERSUS.containsMatchIn(listing)
+
     /** Asked in this order, so the likeliest answer first. */
     private val ORDER = listOf("premier league", "main event", "football", "tnt sports 1", "tnt sports 2", "tnt sports 3", "tnt sports 4", "action", "arena", "mix")
 

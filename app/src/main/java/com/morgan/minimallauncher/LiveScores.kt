@@ -46,7 +46,10 @@ object LiveScores {
             try {
                 val pairs = follows.flatMap { f -> try { Sport.todays(f).filter { Sport.isMine(f, it) }.map { it to f } } catch (e: Exception) { emptyList() } }
                     .distinctBy { it.first.id }
-                val watching = if (hideWatching(c)) watchingTitle() else null
+                val watching = if (hideWatching(c)) watchingNow(c, pairs.map { it.first }) else emptySet()
+                // Channels run up to a minute behind, so it stays hidden for a while after you turn over too.
+                for (id in watching) watchedUntil[id] = now + 3 * 60_000L
+                watchedUntil.entries.removeAll { it.value < now }
                 val cards = mutableListOf<Card>()
                 val events = mutableListOf<Event>()
                 val noSpoilers = Sport.spoilersHidden(c)
@@ -55,7 +58,11 @@ object LiveScores {
                     val justEnded = m.finished && (m.id in liveIds || (ftUntil[m.id] ?: 0L) > now)
                     if (!m.live && !justEnded) continue
                     // You're watching this match: no box in the corner for it.
-                    if (watching != null && isOn(watching, m.home, m.away)) continue
+                    if (watchedUntil.containsKey(m.id)) {
+                        // Forget the score as well, or the goals you've just watched would all be announced afterwards.
+                        lastScores.remove(m.id); cardsSeen.remove(m.id)
+                        continue
+                    }
                     val hc = colourOf(m.homeColor, m.homeAbbr, m.homeAlt); val ac = colourOf(m.awayColor, m.awayAbbr, m.awayAlt)
                     val hs = m.homeScore.toIntOrNull() ?: 0; val aws = m.awayScore.toIntOrNull() ?: 0
                     val prev = lastScores[m.id]
@@ -153,15 +160,33 @@ object LiveScores {
         return label(base + ((now - from) / 60_000L).toInt().coerceAtLeast(0), true)
     }
 
-    /** What's on the channel being watched right now (lower case), or null. */
     /** Is this programme that match? Both sides are in it ("city" or "united" alone used to be enough, so it hid other matches too). */
     internal fun isOn(programme: String, home: String, away: String) = Shield.names(programme, home) && Shield.names(programme, away)
 
-    private fun watchingTitle(): String? {
-        val ch = PlayerActivity.liveChannel ?: return null
-        val prog = LiveGuide.guideFor(ch)?.programmes?.firstOrNull { it.isOn() } ?: return ch.lowercase()
-        return (prog.title + " " + prog.desc.take(200)).lowercase()
+    /** The matches that could be on the channel you're watching. Off the main thread: it may ask Dodgy Box what's on. */
+    private fun watchingNow(c: Context, matches: List<Sport.Match>): Set<String> {
+        val ch = PlayerActivity.liveChannel ?: return emptySet()
+        val id = PlayerActivity.liveChannelId
+        val opened = matches.filter { m -> MatchFinder.known(m)?.any { it.id == id } == true }.map { it.id }
+        if (opened.isNotEmpty()) return opened.toSet()
+        // The channel's own listing first: the free guide has no Sky Sports, so its matches used to be announced over themselves.
+        val own = if (id < 0) null else ProviderEpg.cached(id) ?: run {
+            val got = java.util.concurrent.LinkedBlockingQueue<List<LiveGuide.Channel>>()
+            ProviderEpg.fetch(c, Xtream.Live(id, 0, ch, null, "")) { got.add(listOfNotNull(it)) }
+            got.poll(8, java.util.concurrent.TimeUnit.SECONDS)?.firstOrNull()
+        }
+        val prog = (own ?: LiveGuide.guideFor(ch))?.programmes?.firstOrNull { it.isOn() }
+        return couldBeOn(matches, ch, prog?.let { it.title + " " + it.desc.take(300) })
     }
+
+    /** By name when the listing says; every match when it's a sport channel that doesn't say. Better to miss a pop-up than spoil a goal. */
+    internal fun couldBeOn(matches: List<Sport.Match>, channel: String, listing: String?): Set<String> {
+        val text = channel + " " + listing.orEmpty()
+        val named = matches.filter { isOn(text, it.home, it.away) }
+        if (named.isNotEmpty()) return named.map { it.id }.toSet()
+        return if (MatchFinder.isSport(channel) && !MatchFinder.namesAMatch(text)) matches.map { it.id }.toSet() else emptySet()
+    }
+    private val watchedUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     // Team colours: the feed's own, else a sensible kit colour for the big rugby and football nations.
     private val KITS = mapOf("IRE" to 0xFF169B62, "FRA" to 0xFF1E3A8A, "RSA" to 0xFF007A4D, "SOU" to 0xFF007A4D, "NZL" to 0xFF111111, "ENG" to 0xFFE8E8E8,
