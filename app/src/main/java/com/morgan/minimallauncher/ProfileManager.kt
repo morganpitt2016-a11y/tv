@@ -21,7 +21,9 @@ object ProfileManager {
         return list.ifEmpty { DEFAULT_PROFILES }
     }
 
-    fun addProfile(context: Context, name: String) {
+    fun addProfile(context: Context, typed: String) {
+        val name = typed.replace(",", " ").trim()          // commas separate the names where they're kept
+        if (name.isEmpty()) return
         val profiles = getProfiles(context).toMutableList()
         if (!profiles.contains(name)) {
             profiles.add(name)
@@ -43,6 +45,7 @@ object ProfileManager {
         // Nothing of theirs is left for the next person with the same name; their recordings pass to whoever is first.
         moveKept(context, Accounts.scoped(context, name), null, recordingsTo = Accounts.scoped(context, profiles[0]))
         ProfileStyle.forget(context, name)
+        Prefs.setString(context, "sync_base_$name", null)
         if (getActiveProfile(context) == name) setActiveProfile(context, profiles[0])
     }
 
@@ -68,6 +71,7 @@ object ProfileManager {
         if (prefs.getString(KEY_ACTIVE, null) == old) e.putString(KEY_ACTIVE, name)
         e.apply()
         ProfileStyle.rename(context, old, name)
+        Prefs.setString(context, "sync_base_$old", null)          // a new name is a new place online: join it afresh
         // Everything else they have is stored by name too (places in films, the Kids lock, subtitle style…): all of it moves.
         val to = Accounts.scoped(context, name)
         moveKept(context, Accounts.scoped(context, old), to, recordingsTo = to)

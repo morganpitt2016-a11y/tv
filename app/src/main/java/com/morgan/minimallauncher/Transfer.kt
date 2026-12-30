@@ -34,7 +34,10 @@ object Transfer {
 
     /** Settings that belong to one TV only and are never copied. */
     private val SKIP_KEYS = listOf("diag_id", "diag_on", "remote_key", "upd_last", "upd_pending", "wiz_key", "philips_lights", "philips_lit", "philips_main",
-        "lg_key", "lg_ip", "lg_cert", "lg_allowed", "xbox_hdmi", XboxPlay.HOW, XboxPlay.PICTURE)
+        "lg_key", "lg_ip", "lg_cert", "lg_allowed", "xbox_hdmi", XboxPlay.HOW, XboxPlay.PICTURE,
+        // What this TV has recorded, will record or remind about (both TVs would record it all twice), how its room sounds, its pass for the away page.
+        "rec_schedule", "rec_series", "rec_rules", "recordings", "rec_note", "downloads", "reminders_v1",
+        "room_tune", "room_out", "room_on", "away_token", "away_ok")
     // Small enough that the drop-box always takes it (the TV now keeps big voice / speech / AI files - not copied).
     private const val MAX_FILE = 512 * 1024
     private const val MAX_TOTAL = 2 * 1024 * 1024

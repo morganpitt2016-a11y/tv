@@ -130,6 +130,7 @@ class ClaudeActivity : AppCompatActivity() {
             input.requestFocus()
             return
         }
+        if (busy) return          // still answering: what you typed stays put
         input.setText("")
         ask(text)
     }

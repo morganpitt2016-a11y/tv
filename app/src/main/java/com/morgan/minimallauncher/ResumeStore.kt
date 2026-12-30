@@ -47,7 +47,7 @@ object ResumeStore {
         Prefs.setString(c, key(c), a.toString())
     }
 
-    fun upsert(c: Context, item: Item) {
+    @Synchronized fun upsert(c: Context, item: Item) {
         val rest = all(c).filter { it.key != item.key }
         val live = rest.filter { it.kind == "live" }
         val others = rest.filter { it.kind != "live" }
@@ -57,7 +57,7 @@ object ResumeStore {
         save(c, newOthers + newLive)
     }
 
-    fun remove(c: Context, key: String) = save(c, all(c).filter { it.key != key })
+    @Synchronized fun remove(c: Context, key: String) = save(c, all(c).filter { it.key != key })
 
     /** Forget the channels you've watched (Recently Watched), for every profile on this TV. Returns how many went. */
     @Synchronized fun clearLiveEverywhere(c: Context): Int {

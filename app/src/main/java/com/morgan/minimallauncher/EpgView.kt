@@ -306,7 +306,7 @@ class EpgView(context: Context) : View(context) {
         val under = starts != null && rect.width() > 64 * d
         if (rect.width() > 40 * d) c.drawText(ellipsize(title, rect.width() - (if (rect.width() > 64 * d) 28 else 16) * d - dot, text), rect.left + pad + dot, rect.centerY() + (if (under) -2.5f else 4.5f) * d, text)
         if (under) {
-            text.typeface = font; text.textSize = 10.5f * d
+            text.typeface = font; text.textSize = 12f * d
             text.color = if (selected && focused) 0x99000000.toInt() else 0x8CFFFFFF.toInt()
             c.drawText(starts!!, rect.left + pad, rect.centerY() + 12.5f * d, text)
         }

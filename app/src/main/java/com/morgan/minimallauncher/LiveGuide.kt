@@ -92,6 +92,8 @@ object LiveGuide {
                 if (result == null && f.exists()) { result = readCache(f); from = "saved copy" }
                 if (result == null) { from = "download"; result = fetchNow(app, f) }
                 list = result?.let { trimmed(it) }          // done here, not on the main thread
+                // A saved copy so old that everything in it is over is no guide at all: get today's now.
+                if (from == "saved copy" && list.isNullOrEmpty()) fetchNow(app, f)?.let { from = "download"; result = it; list = trimmed(it) }
                 if (result != null) { memory = result; shown = list; shownAt = System.currentTimeMillis() }
             } catch (t: Throwable) { from = "failed: ${t.javaClass.simpleName}" }
             val ms = Perf.now() - t0

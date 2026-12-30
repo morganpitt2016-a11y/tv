@@ -142,7 +142,7 @@ class VoiceActivity : AppCompatActivity() {
                 if (isDestroyed) return@runOnUiThread
                 if (said.isNullOrBlank()) { finish(); return@runOnUiThread }
                 // How long it took, never what was said when it's only a search.
-                Diag.send(app, "voice", (if (forWords) "heard ${said.split(' ').size} words" else "heard: \"$said\"") + " · ${ears?.timing}")
+                Diag.send(app, "voice", "heard ${said.split(' ').size} words" + " · ${ears?.timing}")
                 heardIt = true
                 val r = reply
                 if (r != null) { reply = null; finish(); r(said); return@runOnUiThread }
@@ -202,7 +202,7 @@ class VoiceActivity : AppCompatActivity() {
             Bg.run {
                 val found = if (s.length > 60 || !Xtream.isSetUp(app)) emptyList() else try { Xtream.heard(app, s, run = true) } catch (e: Exception) { emptyList() }
                 val clear = Xtream.certain(found, run = s)
-                if (clear) Diag.send(app, "voice", "\"$s\" → plays ${found.first().name} ${(found.first().sure * 100).toInt()}")
+                if (clear) Diag.send(app, "voice", "what it heard clearly plays something, ${(found.first().sure * 100).toInt()}")
                 runOnUiThread { if (!isFinishing && !isDestroyed) when { clear -> put(found.first()); Brain.supported(app) -> { heading.text = "“${raw.trim().trimEnd('.')}”"; understand(raw) }; else -> find(raw, what) } }
             }
             return
@@ -229,8 +229,8 @@ class VoiceActivity : AppCompatActivity() {
                 // A film or series that's clearly the one beats a channel that only has those words in its name.
                 ?.takeIf { cw != null || !clear || TextMatch.normalise(it.name) == TextMatch.normalise(what) }
                 ?.takeIf { Kids.channel(app, it) }
-            Diag.send(app, "voice", "\"$what\" → " + (if (channel != null) "channel ${channel.name}" else (if (clear) "plays " else "asks ") +
-                found.joinToString(" / ") { "${it.name} ${(it.sure * 100).toInt()}" }) + " in ${android.os.SystemClock.uptimeMillis() - t0} ms")
+            Diag.send(app, "voice", (if (channel != null) "a channel" else (if (clear) "plays, sure " else "asks, sure ") +
+                found.joinToString(" / ") { "${(it.sure * 100).toInt()}" }) + " in ${android.os.SystemClock.uptimeMillis() - t0} ms")
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread          // Back was pressed: nothing starts
                 when {
@@ -332,7 +332,7 @@ class VoiceActivity : AppCompatActivity() {
             val t0 = android.os.SystemClock.uptimeMillis()
             val reply = Brain.ask(app, system, raw, schema, 60)
             val o = try { reply?.let { org.json.JSONObject(it) } } catch (e: Exception) { null }
-            Diag.send(app, "voice", "AI: \"$raw\" → $reply in ${android.os.SystemClock.uptimeMillis() - t0} ms${if (o == null) " (${Brain.lastError})" else ""}")
+            Diag.send(app, "voice", "AI: ${o?.optString("action") ?: "no answer"} in ${android.os.SystemClock.uptimeMillis() - t0} ms${if (o == null) " (${Brain.lastError})" else ""}")
             val action = o?.optString("action").orEmpty(); val value = o?.optString("value").orEmpty().trim()
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread

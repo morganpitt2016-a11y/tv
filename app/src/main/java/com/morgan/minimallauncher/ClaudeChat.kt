@@ -77,6 +77,8 @@ class ClaudeChat(
         val turn = BetaMessageParam.ofUser(userText)
         val params = synchronized(history) {
             history += turn
+            // The last 20 questions and answers: the whole evening's talk went out with every question, slower and dearer each time.
+            while (history.size > 40) repeat(2) { history.removeAt(0) }
             val b = MessageCreateParams.builder()
                 .system(system)
                 .messages(history.toList())

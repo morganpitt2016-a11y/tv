@@ -439,38 +439,6 @@ internal fun WatchActivity.useOffer(t: WatchCatalog.Title, o: WatchCatalog.Offer
         .show()
 }
 
-internal fun WatchActivity.offerChip(t: WatchCatalog.Title, o: WatchCatalog.Offer): View {
-    val c = this
-    val chip = LinearLayout(c).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        background = GlassUi.rowBackground(c, 12f, 0x1FFFFFFF)
-        setPadding(dp(c, 6f), 0, dp(c, 14f), 0)
-        isFocusable = true; isClickable = true
-        contentDescription = o.provider.displayName
-        setOnClickListener { useOffer(t, o) }
-    }
-    val icon = ImageView(c).apply {
-        background = GradientDrawable().apply { cornerRadius = dp(c, 8f).toFloat(); setColor(0x33FFFFFF) }
-        clipToOutline = true
-        outlineProvider = ViewOutlineProvider.BACKGROUND
-    }
-    ImageLoader.load(icon, o.provider.icon, ImageLoader.ICON)
-    chip.addView(icon, LinearLayout.LayoutParams(dp(c, 32f), dp(c, 32f)))
-    val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
-    text.addView(GlassUi.rowText(c, o.provider.displayName, 12f, R.font.inter_semibold, GlassUi.primaryText()))
-    text.addView(GlassUi.rowText(c, when {
-        o.provider.installed == null -> "Not installed"
-        o.kind == "FLATRATE" -> "Included"
-        o.kind == "FREE" || o.kind == "ADS" -> "Free"
-        o.kind == "RENT" -> "Rent"
-        o.kind == "BUY" -> "Buy"
-        else -> "Available"
-    }, 10f, R.font.inter_medium, GlassUi.secondaryText()), lp(1f))
-    chip.addView(text, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 9f) })
-    GlassUi.focusLift(chip, 1.05f)
-    return chip
-}
-
 internal fun WatchActivity.pillButton(label: String, primary: Boolean = false, onClick: () -> Unit): View {
     val c = this
     return GlassUi.rowText(c, label, 13.5f, R.font.inter_semibold, GlassUi.primaryText()).apply {

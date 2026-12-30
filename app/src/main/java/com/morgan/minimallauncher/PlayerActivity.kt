@@ -450,7 +450,7 @@ class PlayerActivity : Activity() {
             setPadding(dp(context, 22f), dp(context, 14f), dp(context, 26f), dp(context, 16f))
         }
         intent.getStringExtra(EXTRA_EYEBROW)?.takeIf { it != "FILM" && it != "SERIES" }?.let {
-            banner.addView(GlassUi.text(this, it.lowercase().split(" ").joinToString(" ") { w -> w.replaceFirstChar { x -> x.uppercase() } }, 11.5f, R.font.inter_semibold, 0x99FFFFFF.toInt())) }
+            banner.addView(GlassUi.text(this, it.lowercase().split(" ").joinToString(" ") { w -> w.replaceFirstChar { x -> x.uppercase() } }, 12f, R.font.inter_semibold, 0x99FFFFFF.toInt())) }
         titleText = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         bannerTitle = GlassUi.text(this, titleText, 22f, R.font.inter_semibold)
         bannerSub = GlassUi.text(this, intent.getStringExtra(EXTRA_SUBTITLE).orEmpty(), 13f, R.font.inter_medium, 0xCCFFFFFF.toInt())
@@ -1056,7 +1056,7 @@ class PlayerActivity : Activity() {
             if (tl == "off") b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true) else if (tl != null) b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(tl)
             p.trackSelectionParameters = b.build()
         }
-        val resumeAt = if (resume) Prefs.int(this, posKey(), 0).takeIf { it > 30 } else null
+        val resumeAt = if (resume) WatchHistory.seconds(this, url).takeIf { it > 30 } else null
         resumeAt?.let { p.seekTo(it * 1000L) }
         p.playWhenReady = true
         p.prepare()
@@ -1517,7 +1517,7 @@ class PlayerActivity : Activity() {
                 root.addView(name, FrameLayout.LayoutParams(-1, -2).apply { setMargins(dp(c, 78f), dp(c, 18f), dp(c, 12f), 0) })
                 val show = GlassUi.text(c, "", 15f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
                 root.addView(show, FrameLayout.LayoutParams(-1, -2).apply { setMargins(dp(c, 14f), dp(c, 52f), dp(c, 14f), 0) })
-                val next = GlassUi.text(c, "", 11.5f, R.font.inter_medium).apply { alpha = 0.6f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+                val next = GlassUi.text(c, "", 12f, R.font.inter_medium).apply { alpha = 0.6f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
                 root.addView(next, FrameLayout.LayoutParams(-1, -2).apply { setMargins(dp(c, 14f), dp(c, 76f), dp(c, 14f), 0) })
                 val barBack = View(c).apply { setBackgroundColor(0x33FFFFFF) }
                 root.addView(barBack, FrameLayout.LayoutParams(-1, dp(c, 3f), Gravity.BOTTOM).apply { setMargins(dp(c, 14f), 0, dp(c, 14f), dp(c, 14f)) })
@@ -2846,7 +2846,7 @@ class PlayerActivity : Activity() {
             words.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, top) })
         }
         val title = line(15f, R.font.inter_semibold, -1, 1, 0f)
-        val facts = line(11.5f, R.font.inter_medium, 0xA6FFFFFF.toInt(), 1, 3f)
+        val facts = line(12f, R.font.inter_medium, 0xA6FFFFFF.toInt(), 1, 3f)
         val story = line(12f, R.font.inter_regular, 0xDBFFFFFF.toInt(), 4, 6f)
         title.text = ep?.title?.let { cleanEpTitle(it) }?.takeIf { it.isNotBlank() } ?: name.replace(YEAR_TAG, "")
         facts.text = if (curSeason > 0) listOfNotNull("Season $curSeason, Episode $curEpisode", ep?.minutes?.takeIf { it > 0 }?.let { "$it min" }).joinToString(" · ") else ""

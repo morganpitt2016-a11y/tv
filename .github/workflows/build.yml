@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish to the TVs (untick for a preview build: the APK is only attached to the run, for installing by hand)"
+        description: "Publish to every TV (left unticked: a preview build, only attached to the run for installing by hand)"
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write
@@ -36,12 +36,16 @@ jobs:
           path: ~/signing/debug.keystore
           key: debug-signing-key-v2
 
-      - name: Create signing key (first run only)
+      # A new key would lock every TV out of updates for good (Android only accepts the key it was installed with), so one
+      # is never made here. If the cache is lost, the key comes from the repository secret SIGNING_KEY_B64, or the build stops.
+      - name: Signing key from the backup (only if the cache has lost it)
         if: steps.signing.outputs.cache-hit != 'true'
+        env:
+          KEY: ${{ secrets.SIGNING_KEY_B64 }}
         run: |
+          if [ -z "$KEY" ]; then echo "::error::The signing key is gone from the cache and there is no SIGNING_KEY_B64 secret. Stopping: a new key would lock every TV out of updates."; exit 1; fi
           mkdir -p ~/signing
-          keytool -genkeypair -keystore ~/signing/debug.keystore -storepass android -alias androiddebugkey \
-            -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          printf '%s' "$KEY" | base64 -d > ~/signing/debug.keystore
 
       # Morgan's Subtitles: the speech engine (sherpa-onnx v2.0.1, Apache-2.0) and speech detector (Silero VAD, MIT),
       # from sherpa-onnx's official GitHub releases, pinned and checked against their SHA-256 - the build stops if not.
@@ -116,6 +120,30 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
 
+      # After the preview APK, so they never hold it up; before publishing, so nothing that fails them reaches the TVs.
+      - name: Unit tests
+        id: tests
+        continue-on-error: true
+        run: |
+          gradle :app:testDebugUnitTest --stacktrace
+        
+      - name: Unit test results
+        if: always()
+        run: |
+          echo "### Unit tests" >> "$GITHUB_STEP_SUMMARY"
+          shopt -s nullglob
+          files=(app/build/test-results/testDebugUnitTest/*.xml)
+          if [ ${#files[@]} -eq 0 ]; then echo "No results (the tests did not run)." >> "$GITHUB_STEP_SUMMARY"; fi
+          for f in "${files[@]}"; do
+            grep -o '<testsuite [^>]*' "$f" | sed -E 's/.*name="([^"]*)".*tests="([0-9]+)".*failures="([0-9]+)".*errors="([0-9]+)".*/- \1: \2 tests, \3 failed, \4 errors/' >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Stop if the tests failed (nothing is published)
+        if: ${{ inputs.publish && steps.tests.outcome != 'success' }}
+        run: |
+          echo "::error::The unit tests failed, so nothing was published."
+          exit 1
+
       - name: Create release with APKs
         if: ${{ inputs.publish }}
         uses: softprops/action-gh-release@v2
@@ -143,20 +171,3 @@ jobs:
           git add dist/app-debug.apk dist/testapp-debug.apk dist/version.json
           git commit -m "Publish debug APKs (run ${{ github.run_number }}) [skip ci]" || echo "No change to commit"
           git push origin HEAD:main
-
-      # Unit tests run last, so they never hold up the APK. Results appear in the run summary.
-      - name: Unit tests
-        continue-on-error: true
-        run: |
-          gradle :app:testDebugUnitTest --stacktrace
-        
-      - name: Unit test results
-        if: always()
-        run: |
-          echo "### Unit tests" >> "$GITHUB_STEP_SUMMARY"
-          shopt -s nullglob
-          files=(app/build/test-results/testDebugUnitTest/*.xml)
-          if [ ${#files[@]} -eq 0 ]; then echo "No results (the tests did not run)." >> "$GITHUB_STEP_SUMMARY"; fi
-          for f in "${files[@]}"; do
-            grep -o '<testsuite [^>]*' "$f" | sed -E 's/.*name="([^"]*)".*tests="([0-9]+)".*failures="([0-9]+)".*errors="([0-9]+)".*/- \1: \2 tests, \3 failed, \4 errors/' >> "$GITHUB_STEP_SUMMARY"
-          done

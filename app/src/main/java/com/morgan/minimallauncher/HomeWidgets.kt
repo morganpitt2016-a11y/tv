@@ -82,7 +82,7 @@ class HomeWidgets(
                 if (activity.isDestroyed) return@post
                 otherBox.removeAllViews()
                 if (list.isEmpty()) return@post
-                otherBox.addView(label("ON THE OTHER TV"))
+                otherBox.addView(label("On the Other TV"))
                 for (w in list.take(2)) {
                     otherBox.addView(GlassUi.text(c, "${w.profile} is watching", 12f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply { oneLine(); shade() }, gap(5f))
                     otherBox.addView(GlassUi.text(c, w.title, 14f, R.font.inter_semibold).apply { oneLine(); shade() }, gap(2f))
@@ -121,7 +121,7 @@ class HomeWidgets(
             if (activity.isDestroyed) return@upcoming
             calendarBox.removeAllViews()
             val next = events?.firstOrNull()
-            calendarBox.addView(label("UP NEXT"))
+            calendarBox.addView(label("Up Next"))
             if (next == null) {
                 calendarBox.addView(small(if (events == null) "Calendar unavailable" else "Nothing coming up"), gap(4f))
                 return@upcoming
@@ -188,12 +188,12 @@ class HomeWidgets(
         clipChildren = false
     }
 
-    private fun label(t: String) = GlassUi.text(c, t, 9.5f, R.font.inter_semibold, 0xA6FFFFFF.toInt()).apply {
+    private fun label(t: String) = GlassUi.text(c, t, 12f, R.font.inter_semibold, 0xA6FFFFFF.toInt()).apply {
         letterSpacing = 0f
         shade()
     }
 
-    private fun small(t: String, color: Int = 0xD9FFFFFF.toInt()) = GlassUi.text(c, t, 11.5f, R.font.inter_medium, color).apply { shade() }
+    private fun small(t: String, color: Int = 0xD9FFFFFF.toInt()) = GlassUi.text(c, t, 12f, R.font.inter_medium, color).apply { shade() }
 
     private fun TextView.shade() = setShadowLayer(dp(c, 6f).toFloat(), 0f, 0f, 0x59000000)
 

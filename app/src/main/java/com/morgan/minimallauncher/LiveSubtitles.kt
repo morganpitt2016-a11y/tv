@@ -192,8 +192,8 @@ class LiveSubtitles(
             p.addListener(object : Player.Listener {
                 override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                     stalledReason = "reader ${error.errorCodeName}: ${error.cause?.message ?: error.message}" 
-                    // The lights aren't worth troubling the film's server for: three goes, then leave it.
-                    if (!words && ++errors >= 3) { onStatus("gave up listening ahead"); stop(); return }
+                    // The lights aren't worth troubling the film's server for: three goes in a row, then leave it. Words get a couple of minutes.
+                    if (++errors >= (if (words) 20 else 3)) { onStatus("gave up listening ahead"); stop(); return }
                     // A dropped connection: try again from where it got to, a little later.
                     if (running) h.postDelayed({ if (running) { target = readMs; p.prepare(); p.seekTo(readMs); p.play() } }, 5_000)
                 }
@@ -259,7 +259,7 @@ class LiveSubtitles(
                 // The bangs and the music are in the other speakers.
                 val all = if (channels >= 6 && (extras.wantSounds || cues != null)) allResampler.run(FloatArray(frames) { i ->
                     var s = 0f; for (ch in 0 until channels) s += sb.get(i * channels + ch); s / channels / 32768f }) else null
-                queue.offer(Chunk(ms, out, all))
+                queue.offer(Chunk(ms, out, all)); errors = 0
                 readMs = ms
                 if (chunks++ == 0) onStatus("first sound read at ${ms / 1000}s (${secs()}s after starting, ${rate} Hz ${channels}ch)")
             }
@@ -297,7 +297,7 @@ class LiveSubtitles(
     private fun work() {
         if (!words) { try { soundsOnly() } finally { extras.close() }; return }
         val te = android.os.SystemClock.uptimeMillis()
-        val rec = try { acquire(app).also { onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s ($loaded)") } } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; return }
+        val rec = try { acquire(app).also { onStatus("speech engine ready in ${(android.os.SystemClock.uptimeMillis() - te) / 1000}s ($loaded)") } } catch (e: Throwable) { stalledReason = "engine: ${e.javaClass.simpleName}: ${e.message}"; extras.close(); return }
         // The film carried on while the engine loaded: start from where you are now, not with what's already been said.
         android.os.Handler(android.os.Looper.getMainLooper()).post { if (running && generation == 0 && playheadMs() > coveredFromMs + 4_000) jumpTo(playheadMs()) }
         try { workWith(rec) } finally { extras.close(); leave() }

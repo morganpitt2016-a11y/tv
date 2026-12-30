@@ -43,6 +43,7 @@ class HomeRedirectService : AccessibilityService() {
                 // tvOS 26: choose your profile on wake (when more than one person uses the TV).
                 if (Prefs.bool(context, "who_on_wake", true) && ProfileManager.getProfiles(context).size > 1) {
                     android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        Accounts.askWho = false          // the home screen would ask the same thing again
                         try { context.startActivity(Intent(context, WhoActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
                     }, 700)
                 }
@@ -284,33 +285,7 @@ class HomeRedirectService : AccessibilityService() {
 
     // ---------- Live score in the corner ----------
 
-    private var scoreView: android.widget.TextView? = null
     private val scoreboard by lazy { ScoreOverlay(this) }
-
-    fun showScore(line: String?, goal: Boolean) {
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        if (line == null) {
-            scoreView?.let { v -> v.animate().alpha(0f).setDuration(400).withEndAction { try { wm.removeView(v) } catch (_: Exception) {} }.start() }
-            scoreView = null
-            return
-        }
-        val v = scoreView ?: GlassUi.text(this, "", 15f, R.font.inter_semibold).apply {
-            background = GlassUi.sheet(context, 14f)
-            setPadding(GlassUi.dp(context, 16f), GlassUi.dp(context, 9f), GlassUi.dp(context, 16f), GlassUi.dp(context, 9f))
-            alpha = 0f
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.TRANSLUCENT
-            ).apply { gravity = Gravity.TOP or Gravity.END; x = GlassUi.dp(context, 28f); y = GlassUi.dp(context, 22f) }
-            try { wm.addView(this, params); scoreView = this } catch (e: Exception) { return }
-        }
-        v.text = if (goal) "SCORE!\n$line" else line
-        v.animate().alpha(1f).setDuration(400).start()
-        if (goal) { v.scaleX = 1.15f; v.scaleY = 1.15f; v.animate().scaleX(1f).scaleY(1f).setDuration(900).start()
-            mainHandler.postDelayed({ scoreView?.text = line }, 12_000) }
-    }
 
     // ---------- Night mode across the whole screen ----------
 

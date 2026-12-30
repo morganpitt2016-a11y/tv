@@ -50,8 +50,11 @@ class HomeHero(
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private val loader = Executors.newSingleThreadExecutor { r -> Thread(r, "hero").apply { priority = Thread.NORM_PRIORITY - 1; isDaemon = true } }
-    private val fetcher = Executors.newSingleThreadExecutor { r -> Thread(r, "hero-files").apply { priority = Thread.MIN_PRIORITY; isDaemon = true } }
+    /** One thread; anything asked for after close() is dropped. */
+    private fun one(f: java.util.concurrent.ThreadFactory) = java.util.concurrent.ThreadPoolExecutor(1, 1, 0, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.LinkedBlockingQueue(), f, java.util.concurrent.ThreadPoolExecutor.DiscardPolicy())
+    private val loader = one { r -> Thread(r, "hero").apply { priority = Thread.NORM_PRIORITY - 1; isDaemon = true } }
+    private val fetcher = one { r -> Thread(r, "hero-files").apply { priority = Thread.MIN_PRIORITY; isDaemon = true } }
 
     private class Shelf(val items: List<Item>, val at: Long)
     private val shelves = HashMap<String, Shelf>()
@@ -293,6 +296,9 @@ class HomeHero(
         handler.removeCallbacks(turn); handler.removeCallbacks(ahead); handler.removeCallbacksAndMessages(WARM)
         HeroArt.trim(1)
     }
+
+    /** The home screen itself has gone. */
+    fun close() { stop(); handler.removeCallbacksAndMessages(null); loader.shutdownNow(); fetcher.shutdownNow() }
 
     /** Apps were added or removed: look again at which services are here. */
     fun appsChanged() { providers = null; shelves.clear() }

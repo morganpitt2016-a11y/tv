@@ -7,12 +7,8 @@ import android.graphics.Matrix
 import android.graphics.PointF
 import android.graphics.drawable.GradientDrawable
 import android.media.FaceDetector
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.PixelCopy
@@ -31,12 +27,10 @@ import org.json.JSONObject
  * Talk to the Characters: pause, and the people on screen talk to you.
  *
  * The paused frame becomes a still that slowly pushes in on a face (found with Android's face detector) while
- * the rest dims - a film close-up. Pick who to talk to (or say their name), speak, and they answer out loud in a
- * voice tuned to them, word by word in captions. Claude (Haiku 5.5 - fast, and a fraction of a penny a reply)
+ * the rest dims - a film close-up. Pick who to talk to (or say their name), speak, and they answer
+ * word by word on the screen. Claude (Haiku 5.5 - fast, and a fraction of a penny a reply)
  * plays them knowing exactly where you are: the episode, the minute, and every line said so far (from the
  * subtitles), and never gives away what happens next.
- *
- * Voices are the TV's own Google voices shaped per character (pitch, pace) - never a copy of the actor's voice.
  */
 class CharacterTalk(
     private val a: Activity,
@@ -71,7 +65,7 @@ class CharacterTalk(
     private val caption = GlassUi.text(c, "", 26f, R.font.inter_semibold).apply {
         gravity = Gravity.CENTER; setShadowLayer(18f, 0f, 3f, 0xCC000000.toInt())
     }
-    private val speaker = GlassUi.text(c, "", 13f, R.font.inter_semibold, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.18f; gravity = Gravity.CENTER }
+    private val speaker = GlassUi.text(c, "", 13f, R.font.inter_semibold, 0xB3FFFFFF.toInt()).apply { gravity = Gravity.CENTER }
     private val hint = GlassUi.text(c, "", 13f, R.font.inter_medium, 0x99FFFFFF.toInt()).apply { gravity = Gravity.CENTER }
     private val chips = LinearLayout(c).apply { gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
 
@@ -80,9 +74,6 @@ class CharacterTalk(
     private var cast: List<Person> = emptyList()
     private var talkingTo: Person? = null
     private val chats = HashMap<String, ClaudeChat>()
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var voices: List<Voice> = emptyList()
     private var open = true
 
     fun start() {
@@ -99,14 +90,10 @@ class CharacterTalk(
         overlay.addView(box, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(c, 40f) })
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         overlay.animate().alpha(1f).setDuration(500).start()
-        speaker.text = "TALK TO THE CHARACTERS"
+        speaker.text = "Talk to the Characters"
         caption.text = "Who do you want to talk to?"
         hint.text = "Getting the cast…"
 
-        tts = TextToSpeech(c.applicationContext) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
-            if (ttsReady) voices = tts?.voices.orEmpty().filter { it.locale.language == "en" && !it.features.contains("notInstalled") }
-        }
         grabFrame()
         loadCast()
     }
@@ -169,7 +156,8 @@ class CharacterTalk(
 
     // ---------- Who's in it ----------
 
-    private fun castKey() = "cast_" + TextMatch.vodKey(show)
+    /** By season: who a viewer knows by now changes, and nobody should be given away. */
+    private fun castKey() = "cast_" + TextMatch.vodKey(show) + if (season > 0) "_s$season" else ""
 
     private fun loadCast() {
         Prefs.string(c, castKey())?.let { parseCast(it)?.let { list -> showCast(list); return } }
@@ -223,7 +211,8 @@ class CharacterTalk(
 
     private fun listenTo(p: Person) {
         talkingTo = p
-        speaker.text = p.name.uppercase()
+        line++
+        speaker.text = p.name
         caption.text = "…"
         VoiceActivity.listen(a, "Say something to ${p.name}") { said -> if (open) heard(said) }
     }
@@ -266,39 +255,28 @@ class CharacterTalk(
         }
     }
 
-    /** Out loud, in a voice shaped to them, with the words appearing as they're said. */
+    private var line = 0
+
+    /** Their words appear as they'd say them, quicker for someone lively, while the picture leans in. */
     private fun say(p: Person, text: String) {
-        speaker.text = p.name.uppercase()
+        val mine = ++line
+        speaker.text = p.name
         caption.text = ""
         pushIn(true)
-        val t = tts
-        if (t == null || !ttsReady) { caption.text = text; main.postDelayed({ pushIn(false) }, 4000); return }
-        pickVoice(p)?.let { t.voice = it }
-        t.setPitch(when { p.age == "child" -> 1.35f; p.gender == "female" -> 1.12f; p.age == "older" -> 0.82f; else -> 0.88f })
-        t.setSpeechRate(when (p.energy) { "calm" -> 0.92f; "lively" -> 1.12f; else -> 1.0f })
-        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
-            override fun onRangeStart(id: String?, start: Int, end: Int, frame: Int) {
-                main.post { caption.text = text.substring(0, end.coerceAtMost(text.length)) }
+        val ends = Regex("\\S+").findAll(text).map { it.range.last + 1 }.toList()
+        val each = when (p.energy) { "calm" -> 300L; "lively" -> 190L; else -> 240L }
+        fun word(i: Int) {
+            if (!open || mine != line) return
+            if (i < ends.size) {
+                caption.text = text.substring(0, ends[i])
+                main.postDelayed({ word(i + 1) }, each + if (text[ends[i] - 1] in ".!?") 260L else 0L)
+            } else {
+                caption.text = text
+                hint.text = "Choose ${p.name} to reply  ·  Back to return to the episode"
+                main.postDelayed({ if (open && mine == line) pushIn(false) }, 900)
             }
-            override fun onDone(id: String?) {
-                main.post {
-                    caption.text = text
-                    pushIn(false)
-                    hint.text = "Choose ${p.name} to reply  ·  Back to return to the episode"
-                }
-            }
-            @Deprecated("Deprecated in Java") override fun onError(id: String?) { main.post { caption.text = text; pushIn(false) } }
-        })
-        t.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), "line" + System.currentTimeMillis())
-    }
-
-    /** The same voice for the same character every time, chosen from the TV's English voices. */
-    private fun pickVoice(p: Person): Voice? {
-        if (voices.isEmpty()) return null
-        // Prefer the higher-quality (network) voices, in the show's accent family when there's a choice.
-        val good = voices.filter { it.quality >= Voice.QUALITY_HIGH }.ifEmpty { voices }
-        return good[(p.name.lowercase().hashCode() and 0x7fffffff) % good.size]
+        }
+        word(0)
     }
 
     fun onKey(e: KeyEvent): Boolean {
@@ -309,7 +287,6 @@ class CharacterTalk(
     fun close() {
         if (!open) return
         open = false
-        tts?.stop(); tts?.shutdown(); tts = null
         chats.values.forEach { it.close() }
         overlay.animate().alpha(0f).setDuration(350).withEndAction { root.removeView(overlay); frame?.recycle() }.start()
         onClose()

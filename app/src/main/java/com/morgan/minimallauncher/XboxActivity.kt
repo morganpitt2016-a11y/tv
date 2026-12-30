@@ -61,10 +61,11 @@ class XboxActivity : Activity() {
         }
         waking = true
         var on = false
-        for (go in 0 until 14) {
+        var go = 0
+        while (since() < 25_000) {          // as long as the show keeps the ring going
             if (gone) return
             Xbox.wake(this)
-            if (go > 1 && Xbox.find(900) != null) { on = true; break }
+            if (go++ > 1 && Xbox.find(900) != null) { on = true; break }
             Thread.sleep(500)
         }
         if (on) {

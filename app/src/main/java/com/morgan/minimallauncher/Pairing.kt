@@ -29,7 +29,7 @@ object Pairing {
     @Volatile var pairedAt = 0L
         private set
     private var tries = 0
-    private var requestedAt = 0L
+    private val asked = ArrayList<Long>()
     /** Wrong codes across all attempts: 10 locks pairing for an hour (stops anyone on the Wi-Fi guessing all 10,000). */
     private var failures = 0
     @Volatile var lockedUntil = 0L
@@ -44,17 +44,20 @@ object Pairing {
         if (now < lockedUntil) { code = null; return "" }
         // A code stays the same for its two minutes: asking again neither changes it nor resets the wrong-try count.
         if (active()) return code!!
+        // Each new code opens over whatever's on: a phone that keeps asking (or somebody else's) can't do that all evening.
+        asked.removeAll { now - it > 3_600_000L }
+        if (asked.size >= 8) return ""
+        asked += now
         code = "%04d".format(random.nextInt(10_000))
         expiresAt = now + TTL_MS
         tries = 0
-        requestedAt = now
         return code!!
     }
 
     /** Returns the number of tries left on a wrong code, 0 if it's locked or expired, or -1 if the code was right. */
     @Synchronized fun confirm(entered: String): Int {
         if (!active() || System.currentTimeMillis() < lockedUntil) return 0
-        if (entered.trim() == code) { code = null; failures = 0; pairedAt = System.currentTimeMillis(); return -1 }
+        if (entered.trim() == code) { code = null; failures = 0; asked.clear(); pairedAt = System.currentTimeMillis(); return -1 }
         tries++; failures++
         if (failures >= 10) { code = null; lockedUntil = System.currentTimeMillis() + 3_600_000L; failures = 0; return 0 }
         if (tries >= MAX_TRIES) { code = null; return 0 }
@@ -62,6 +65,9 @@ object Pairing {
     }
 
     @Synchronized fun cancel() { code = null }
+
+    /** For tests, which share this object. */
+    @Synchronized internal fun forgetAsks() { asked.clear() }
 }
 
 /** The code pop-up on the TV: four big glass digits, Apple style. */

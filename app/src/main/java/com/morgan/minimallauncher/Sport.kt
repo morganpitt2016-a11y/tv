@@ -97,14 +97,14 @@ object Sport {
 
     /** A league's official team colours (id to colour and second colour), fetched once: fixtures come without them. */
     private val colours = java.util.concurrent.ConcurrentHashMap<String, Map<String, Pair<String, String>>>()
-    private fun coloursOf(path: String): Map<String, Pair<String, String>> = colours.getOrPut(path) {
+    private fun coloursOf(path: String): Map<String, Pair<String, String>> = colours[path] ?: (
         try {
             val arr = JSONObject(EspnFeed.get("site/v2/sports/$path/teams", timeoutMs = 8_000))
                 .getJSONArray("sports").getJSONObject(0).getJSONArray("leagues").getJSONObject(0).getJSONArray("teams")
             (0 until arr.length()).map { arr.getJSONObject(it).getJSONObject("team") }
                 .associate { it.optString("id") to (showable(it.optString("color")) to showable(it.optString("alternateColor"))) }
-        } catch (e: Exception) { emptyMap() }
-    }
+                .also { colours[path] = it }
+        } catch (e: Exception) { emptyMap() })          // not kept: asked again next time
 
     /** Nearly black isn't a colour you'd see on a dark screen: blank, so the crest's own colour is used instead. */
     internal fun showable(hex: String): String {
@@ -247,7 +247,7 @@ object Sport {
 
     /** Today's matches for one follow (today's date first: some sports' default scoreboard isn't today). Off the main thread. */
     fun todays(f: Follow): List<Match> {
-        val today = day.format(java.util.Date())
+        val today = synchronized(day) { day.format(java.util.Date()) }
         val evs = (try { events(JSONObject(EspnFeed.get("site/v2/sports/${f.path}/scoreboard?dates=$today", timeoutMs = 10_000))) } catch (e: Exception) { emptyList() }) +
             (try { events(JSONObject(EspnFeed.get("site/v2/sports/${f.path}/scoreboard", timeoutMs = 10_000))) } catch (e: Exception) { emptyList() })
         return evs.distinctBy { it.optString("id") }.mapNotNull { parseEvent(it, f) }
@@ -460,7 +460,8 @@ object F1 {
                 val name = who.optString("displayName").ifBlank { who.optString("name") }
                 val code = who.optString("abbreviation")
                 Row(stat("rank")?.toIntOrNull() ?: (i + 1), name, code, stat("championshipPts", "points") ?: "0",
-                    if (drivers) teamFor(code) else teamNamed(name))
+                    // The feed's own team first: the list here is one season's, and drivers move.
+                    if (drivers) x.optJSONObject("team")?.optString("displayName")?.takeIf { it.isNotBlank() }?.let { teamNamed(it) } ?: teamFor(code) else teamNamed(name))
             }.sortedBy { it.rank }
         }
         val list = (0 until kids.length()).map { kids.getJSONObject(it) }

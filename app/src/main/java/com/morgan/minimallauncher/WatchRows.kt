@@ -252,7 +252,7 @@ internal fun WatchActivity.openResume(it: ResumeStore.Item) {
     when (it.kind) {
         "live" -> PlayerActivity.play(this, Xtream.liveUrl(app, it.liveId), it.title, live = true, eyebrow = "LIVE",
             alt = Xtream.liveUrl(app, it.liveId, hls = true), liveId = it.liveId)
-        "film" -> PlayerActivity.play(this, it.url, it.title, live = false, eyebrow = "FILM", image = it.image)
+        "film" -> PlayerActivity.play(this, Xtream.current(app, it.url), it.title, live = false, eyebrow = "FILM", image = it.image)
         else -> {
             val name = it.series ?: it.title
             // Rebuild the episode list so the next episode can follow on.

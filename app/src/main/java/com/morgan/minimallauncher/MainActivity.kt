@@ -318,6 +318,12 @@ class MainActivity : AppCompatActivity() {
         if (::dogPet.isInitialized) dogPet.pause()
     }
 
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        gridExec.shutdownNow(); hero.close()
+        super.onDestroy()
+    }
+
     private fun coachTarget(name: String): View? = when (name) {
         "dock" -> dock
         "firstTile" -> dock.getChildAt(1) ?: dock
@@ -904,7 +910,8 @@ class MainActivity : AppCompatActivity() {
 
     // ---------- Below the dock: the rest of your apps, Continue Watching, apps to get, Claude's room ----------
 
-    private val gridExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /** (Work arriving after the screen has gone is dropped.) */
+    private val gridExec = java.util.concurrent.ThreadPoolExecutor(1, 1, 0, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(), java.util.concurrent.ThreadPoolExecutor.DiscardPolicy())
     private var gridKey: Any? = null
     private var inGrid = false
     private var storeLogos: Map<String, String>? = null
@@ -951,7 +958,7 @@ class MainActivity : AppCompatActivity() {
         val name = when (item) { is AppEntry -> item.label; is AppTiles.StoreApp -> item.name; else -> "" }
         val image = picture(null)
         val fresh = item is AppEntry && isNewApp(item.packageName)
-        val caption = label(name, R.font.inter_medium, 11f, 0xF2FFFFFF.toInt()).apply {
+        val caption = label(name, R.font.inter_medium, 12f, 0xF2FFFFFF.toInt()).apply {
             gravity = Gravity.CENTER
             alpha = if (fresh) 1f else 0f
             if (fresh) text = android.text.SpannableString("●  $name").apply {
@@ -1000,7 +1007,7 @@ class MainActivity : AppCompatActivity() {
         val service = app.service ?: return null
         val logos = storeLogos ?: (try {
             WatchCatalog.providers(this).mapNotNull { p -> p.icon?.let { p.technical to it } }.toMap()
-        } catch (e: Exception) { emptyMap() }).also { storeLogos = it }
+        } catch (e: Exception) { emptyMap() }).also { if (it.isNotEmpty()) storeLogos = it }
         val url = logos[service] ?: return null
         return try { ImageLoader.fetch(applicationContext, url, ImageLoader.ICON) } catch (e: Exception) { null }
     }
@@ -1103,7 +1110,7 @@ class MainActivity : AppCompatActivity() {
             val text = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             val name = label(title, R.font.inter_semibold, 12f, 0xB8FFFFFF.toInt())
             text.addView(name)
-            text.addView(label(subtitle, R.font.inter_medium, 10.5f, 0x99FFFFFF.toInt()), marginTop(3))
+            text.addView(label(subtitle, R.font.inter_medium, 12f, 0x99FFFFFF.toInt()), marginTop(3))
             item.addView(text, LinearLayout.LayoutParams(dp(HomeRow.CARD_W), -2).apply { topMargin = dp(12) })
             item.setOnFocusChangeListener { _, has ->
                 Motion.float(frame, has, ROW_GROW)

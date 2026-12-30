@@ -36,7 +36,7 @@ object ImageLoader {
     /** Another app is on screen (Netflix, YouTube): give the picture memory back to it. Pictures reload from disk. */
     fun trim(all: Boolean) { if (all) memory.evictAll() else memory.trimToSize(8 * 1024 * 1024) }
 
-    fun load(view: ImageView, url: String?, maxWidth: Int = POSTER, fade: Boolean = true, done: ((Bitmap?) -> Unit)? = null) {
+    fun load(view: ImageView, url: String?, maxWidth: Int = POSTER, fade: Boolean = true, again: Boolean = false, done: ((Bitmap?) -> Unit)? = null) {
         synchronized(pending) { pending.remove(view)?.cancel(false) }
         view.tag = url
         if (url == null) { view.setImageDrawable(null); done?.invoke(null); return }
@@ -48,6 +48,11 @@ object ImageLoader {
             val bmp = try { fetch(c, url, maxWidth) } catch (e: Throwable) { null }
             main.post {
                 if (view.tag != url) return@post
+                // Didn't arrive: one more go in a few seconds, if it's still wanted (it used to stay blank until you left the page).
+                if (bmp == null && !again) {
+                    main.postDelayed({ if (view.tag == url && view.isAttachedToWindow) load(view, url, maxWidth, fade, true, done) else if (view.tag == url) done?.invoke(null) }, 3_000)
+                    return@post
+                }
                 view.setImageBitmap(bmp)
                 if (fade && bmp != null) { view.alpha = 0f; view.animate().alpha(1f).setDuration(220).start() }
                 done?.invoke(bmp)
@@ -59,7 +64,7 @@ object ImageLoader {
     /** A team's crest on a dark page: a football club's own version for dark backgrounds where it has one (Tottenham's navy vanishes otherwise). */
     fun crest(view: ImageView, url: String) {
         val dark = url.replace("/soccer/500/", "/soccer/500-dark/")
-        if (dark == url) load(view, url, ICON) else load(view, dark, ICON) { if (it == null) load(view, url, ICON) }
+        if (dark == url) load(view, url, ICON) else load(view, dark, ICON, again = true) { if (it == null) load(view, url, ICON) }
     }
 
     /** Downloads and caches in the background, for images about to be shown. */
@@ -105,7 +110,8 @@ object ImageLoader {
                 inSampleSize = sample
                 // Posters, stills and backdrops have no see-through parts: half the memory per picture.
                 // Logos and icons (small sizes) keep full colour with transparency.
-                if (maxWidth >= POSTER) inPreferredConfig = Bitmap.Config.RGB_565
+                // The big full-screen pictures keep it too: skies and dark scenes showed bands with fewer colours.
+                if (maxWidth in POSTER until HERO) inPreferredConfig = Bitmap.Config.RGB_565
             })
         } catch (e: OutOfMemoryError) { null } ?: return null
         // Finish the job exactly so the memory cache stays small.

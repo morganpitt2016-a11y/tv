@@ -13,6 +13,7 @@ object LiveScores {
         val id: String, val path: String, val icon: String, val homeAbbr: String, val awayAbbr: String,
         val homeScore: String, val awayScore: String, val clock: String, val homeColor: Int, val awayColor: Int,
         val homeLogo: String?, val awayLogo: String?, val accent: Int, val finished: Boolean, val hideScore: Boolean,
+        val home: String, val away: String,
     )
     /** kind: score, disallowed, yellow, red, ft. side: 0 home, 1 away, -1 neither. */
     data class Event(val id: String, val kind: String, val side: Int, val banner: String, val celebrate: Boolean, val colors: List<Int>)
@@ -35,7 +36,7 @@ object LiveScores {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         if (!Prefs.bool(c, "sport_overlay", true)) { if (showing) { showing = false; main.post { show(emptyList(), emptyList()) } }; return }
         val follows = Sport.follows(c)
-        if (follows.isEmpty()) return
+        if (follows.isEmpty()) { if (showing) { showing = false; main.post { show(emptyList(), emptyList()) } }; return }
         val now = System.currentTimeMillis()
         if (now - lastPoll < (if (anyLive) 24_000L else 58_000L)) return
         lastPoll = now
@@ -54,7 +55,7 @@ object LiveScores {
                     val justEnded = m.finished && (m.id in liveIds || (ftUntil[m.id] ?: 0L) > now)
                     if (!m.live && !justEnded) continue
                     // You're watching this match: no box in the corner for it.
-                    if (watching != null && listOf(m.home, m.away).any { team -> team.lowercase().split(" ").filter { it.length > 3 }.any { w -> w in watching } }) continue
+                    if (watching != null && isOn(watching, m.home, m.away)) continue
                     val hc = colourOf(m.homeColor, m.homeAbbr, m.homeAlt); val ac = colourOf(m.awayColor, m.awayAbbr, m.awayAlt)
                     val hs = m.homeScore.toIntOrNull() ?: 0; val aws = m.awayScore.toIntOrNull() ?: 0
                     val prev = lastScores[m.id]
@@ -91,7 +92,7 @@ object LiveScores {
                     }
                     lastScores[m.id] = hs to aws
                     cards += Card(m.id, m.follow.path, m.follow.icon.ifBlank { "🏆" }, m.homeAbbr, m.awayAbbr, m.homeScore.ifBlank { "0" }, m.awayScore.ifBlank { "0" },
-                        if (m.finished) "FT" else clock(m, now), hc, ac, m.homeLogo, m.awayLogo, SportTableActivity.themeFor(m.follow.path).accent, m.finished, noSpoilers)
+                        if (m.finished) "FT" else clock(m, now), hc, ac, m.homeLogo, m.awayLogo, Color.WHITE, m.finished, noSpoilers, m.home, m.away)
                 }
                 liveIds.clear(); pairs.filter { it.first.live }.forEach { liveIds += it.first.id }
                 ftUntil.entries.removeAll { it.value < now }
@@ -153,6 +154,9 @@ object LiveScores {
     }
 
     /** What's on the channel being watched right now (lower case), or null. */
+    /** Is this programme that match? Both sides are in it ("city" or "united" alone used to be enough, so it hid other matches too). */
+    internal fun isOn(programme: String, home: String, away: String) = Shield.names(programme, home) && Shield.names(programme, away)
+
     private fun watchingTitle(): String? {
         val ch = PlayerActivity.liveChannel ?: return null
         val prog = LiveGuide.guideFor(ch)?.programmes?.firstOrNull { it.isOn() } ?: return ch.lowercase()

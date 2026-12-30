@@ -213,7 +213,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
             },
         )
         // The line underneath: memory and storage, or the name of the round button you're on.
-        val caption = GlassUi.text(c, memoryLine(), 10.5f, R.font.inter_medium, 0x80FFFFFF.toInt()).apply { gravity = Gravity.CENTER }
+        val caption = GlassUi.text(c, memoryLine(), 12f, R.font.inter_medium, 0x80FFFFFF.toInt()).apply { gravity = Gravity.CENTER }
         shortcuts.forEachIndexed { i, (icon, label, action) ->
             val b = round(icon, label, action)
             b.setOnFocusChangeListener { v, has ->
@@ -269,7 +269,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
                 val pad = dp(c, 2.5f); setPadding(pad, pad, pad, pad)
                 alpha = if (on) 1f else 0.7f
             }
-            val label = GlassUi.text(c, name, 10.5f, if (on) R.font.inter_semibold else R.font.inter_medium, if (on) -1 else 0x99FFFFFF.toInt()).apply {
+            val label = GlassUi.text(c, name, 12f, if (on) R.font.inter_semibold else R.font.inter_medium, if (on) -1 else 0x99FFFFFF.toInt()).apply {
                 maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; gravity = Gravity.CENTER
             }
             p.addView(face, LinearLayout.LayoutParams(dp(c, 43f), dp(c, 43f)))
@@ -323,7 +323,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         t.addView(icon(icon, 18f), LinearLayout.LayoutParams(dp(c, 18f), dp(c, 18f)))
         val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
         text.addView(GlassUi.rowText(c, title, 12.5f, R.font.inter_semibold, GlassUi.primaryText()))
-        text.addView(GlassUi.rowText(c, subtitle, 10.5f, R.font.inter_regular, GlassUi.secondaryText()),
+        text.addView(GlassUi.rowText(c, subtitle, 12f, R.font.inter_regular, GlassUi.secondaryText()),
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 2f) })
         t.addView(text, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 11f) })
         GlassUi.focusLift(t, 1.03f)
@@ -369,7 +369,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         }
         val pic = ImageView(c).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         val label = GlassUi.text(c, name, 12.5f, R.font.inter_semibold)
-        val age = GlassUi.text(c, "", 10.5f, R.font.inter_medium, 0xB3FFFFFF.toInt())
+        val age = GlassUi.text(c, "", 12f, R.font.inter_medium, 0xB3FFFFFF.toInt())
         card.addView(pic, FrameLayout.LayoutParams(-1, -1))
         card.addView(View(c).apply { background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0)) }, FrameLayout.LayoutParams(-1, dp(c, 66f), Gravity.BOTTOM))
         card.addView(LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(label, LinearLayout.LayoutParams(-2, -2)); addView(age, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 1f) }) },
@@ -449,7 +449,7 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         }
         card.addView(thumb, LinearLayout.LayoutParams(dp(c, 78f), dp(c, 44f)))
         val text = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
-        text.addView(GlassUi.rowText(c, "Continue", 10.5f, R.font.inter_medium, GlassUi.secondaryText()))
+        text.addView(GlassUi.rowText(c, "Continue", 12f, R.font.inter_medium, GlassUi.secondaryText()))
         text.addView(GlassUi.rowText(c, app.label, 13.5f, R.font.inter_semibold, GlassUi.primaryText()),
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) })
         card.addView(text, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 12f) })
@@ -485,15 +485,15 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
         val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
         val where = when {
             outs.any { it == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP } -> "Bluetooth"
-            outs.any { it == AudioDeviceInfo.TYPE_HDMI || it == AudioDeviceInfo.TYPE_HDMI_ARC } -> "TV speakers"
+            outs.any { it == AudioDeviceInfo.TYPE_HDMI || it == AudioDeviceInfo.TYPE_HDMI_ARC } -> "TV or Soundbar"
             else -> "Speakers"
         }
         val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val level = am.getStreamVolume(AudioManager.STREAM_MUSIC)
         // Through HDMI the TV itself does the volume (its own bar shows the number), and the
         // Chromecast can't read it - so don't show a misleading "100%".
-        if (am.isVolumeFixed || (where == "TV speakers" && level >= max)) where else "$where · ${level * 100 / max}%"
-    } catch (e: Exception) { "TV speakers" }
+        if (am.isVolumeFixed || (where == "TV or Soundbar" && level >= max)) where else "$where · ${level * 100 / max}%"
+    } catch (e: Exception) { "TV or Soundbar" }
 
     private fun memoryLine(): String = try {
         val info = ActivityManager.MemoryInfo()
@@ -503,23 +503,6 @@ class QuickSettings(private val activity: AppCompatActivity, private val host: H
     } catch (e: Exception) { "" }
 
     // ---------- Actions ----------
-
-    private fun startScreensaver() {
-        val tries = listOf(
-            Intent().setClassName("com.android.systemui", "com.android.systemui.Somnambulator"),
-            Intent(Settings.ACTION_DREAM_SETTINGS),
-        )
-        if (!tryAll(tries)) GlassUi.toast(activity, "Screensaver isn’t available on this TV")
-    }
-
-    private fun search() {
-        val tries = listOf(
-            Intent(Intent.ACTION_ASSIST),
-            Intent("android.search.action.GLOBAL_SEARCH"),
-            Intent(Intent.ACTION_WEB_SEARCH),
-        )
-        if (!tryAll(tries)) GlassUi.toast(activity, "Search isn’t available on this TV")
-    }
 
     private fun openSettings(action: String) {
         if (!tryAll(listOf(Intent(action), Intent(Settings.ACTION_SETTINGS)))) {

@@ -323,13 +323,22 @@ internal fun WatchActivity.pagedRow(token: Int, key: String, title: String, pack
     var cursor: String? = null
     var loading = false
     var finished = false
+    var fails = 0
     fun load() {
         if (loading || finished) return
         loading = true
         WatchCatalog.page(this, packages, types, genres, after = cursor) { list, next, total ->
             loading = false
             if (containerToken[host] != token || isDestroyed) return@page
-            if (list == null) { if (items.isEmpty()) host.removeView(r.view); finished = true; if (key == "all") Diag.send(this, "watch", "See More page: \"$title\" failed to load"); return@page }
+            if (list == null) {
+                // No answer: try again shortly. One failure used to end the row (or lose it) for good.
+                fails++
+                if (key == "all") Diag.send(this, "watch", "See More page: a row failed to load ($fails)")
+                if (fails >= 3 && items.isEmpty()) { host.removeView(r.view); finished = true }
+                else if (fails <= 3) { loading = true; r.list.postDelayed({ loading = false; if (containerToken[host] == token && !isDestroyed) load() }, 3_000L * fails) }
+                return@page
+            }
+            fails = 0
             if (list.isEmpty() && items.isEmpty()) { host.removeView(r.view); finished = true; return@page }
             val first = items.isEmpty()
             items += list

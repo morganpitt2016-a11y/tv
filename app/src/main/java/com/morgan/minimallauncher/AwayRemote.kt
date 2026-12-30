@@ -79,8 +79,17 @@ object AwayRemote {
         if (r.optBoolean("ok")) Prefs.setBool(c, "away_ok", true) else Diag.send(c, "away", "away pass not registered: ${r.optString("error")}")
     }
 
-    /** A small guide for the away page: favourites and the main channels, about the next day. */
+    private val publishing = java.util.concurrent.atomic.AtomicBoolean()
+    @Volatile private var again = false
+
+    /** One at a time: a second ask while it's working is one more go at the end, not two at once. */
     fun publish(c: Context) {
+        if (!publishing.compareAndSet(false, true)) { again = true; return }
+        try { do { again = false; publishNow(c) } while (again) } finally { publishing.set(false) }
+    }
+
+    /** A small guide for the away page: favourites and the main channels, about the next day. */
+    private fun publishNow(c: Context) {
         val app = c.applicationContext
         val latch = java.util.concurrent.CountDownLatch(1)
         var list: List<LiveGuide.Channel>? = null

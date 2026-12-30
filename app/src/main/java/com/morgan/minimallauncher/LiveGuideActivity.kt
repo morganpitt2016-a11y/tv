@@ -56,14 +56,15 @@ class LiveGuideActivity : Activity() {
     private fun showPipLogo(r: EpgView.Row) {
         val host = pip.overlayFrameLayout ?: return
         val iv = pipLogo ?: android.widget.ImageView(this).apply {
-            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(0xFF0E0E12.toInt())
-            val pad = GlassUi.dp(this@LiveGuideActivity, 28f); setPadding(pad, pad, pad, pad)
             host.addView(this, android.widget.FrameLayout.LayoutParams(-1, -1))
             pipLogo = this
         }
         if (r.ch.id == pipChannel) return
         iv.animate().cancel(); iv.alpha = 1f
+        // (While recording it shows the programme's own picture, edge to edge.)
+        iv.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+        val pad = GlassUi.dp(this, 28f); iv.setPadding(pad, pad, pad, pad)
         val logo = r.guide?.logo ?: r.ch.icon
         if (logo != null) ImageLoader.load(iv, logo, ImageLoader.ICON) else iv.setImageDrawable(null)
     }
@@ -103,7 +104,7 @@ class LiveGuideActivity : Activity() {
         left.addView(GlassUi.text(c, "Categories", 12f, R.font.inter_semibold, 0x8CFFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(c, 24f), dp(c, 12f), 0, dp(c, 4f)) })
         catList = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(c, 14f), 0, dp(c, 14f), dp(c, 10f)) }
         left.addView(ScrollView(c).apply { isVerticalScrollBarEnabled = false; clipChildren = false; isVerticalFadingEdgeEnabled = true; setFadingEdgeLength(dp(c, 24f)); addView(catList) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        storage = GlassUi.text(c, "", 10.5f, R.font.inter_medium, 0x80FFFFFF.toInt())
+        storage = GlassUi.text(c, "", 12f, R.font.inter_medium, 0x80FFFFFF.toInt())
         left.addView(storage, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(c, 24f), dp(c, 6f), 0, dp(c, 10f)) })
         root.addView(left, FrameLayout.LayoutParams(dp(c, 250f), -1, Gravity.START))
 
@@ -120,8 +121,11 @@ class LiveGuideActivity : Activity() {
             recorded = { row, p ->
                 val name = row.guide?.name ?: row.ch.name
                 val now = System.currentTimeMillis()
-                if (now - recKeysAt > 20_000) { recKeysAt = now; recKeys = TiviRecorder.list(c).map { "${it.channel}|${it.start}" }.toSet() +
-                    Recordings.list(c).filter { Recordings.isRecording(it) }.map { "${it.channel}|${it.title}" }.toSet() }
+                if (now - recKeysAt > 20_000) { recKeysAt = now; Bg.run {          // read from disk: not while drawing
+                    val keys = TiviRecorder.list(c).map { "${it.channel}|${it.start}" }.toSet() +
+                        Recordings.list(c).filter { Recordings.isRecording(it) }.map { "${it.channel}|${it.title}" }.toSet()
+                    runOnUiThread { if (!isDestroyed && keys != recKeys) { recKeys = keys; epg.invalidate() } }
+                } }
                 "$name|${p.start}" in recKeys || (p.isOn(now) && "$name|${p.title}" in recKeys)
             } }
         right.addView(epg, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -336,7 +340,7 @@ class LiveGuideActivity : Activity() {
         p.prepare()
     }
 
-    override fun onStop() { super.onStop(); SoundbarWake.release("guide"); Updater.guideOpen = false; handler.removeCallbacks(pipJob); player?.release(); player = null; pipChannel = -1 }
+    override fun onStop() { super.onStop(); SoundbarWake.release("guide"); Updater.guideOpen = false; handler.removeCallbacks(pipJob); pip.player = null; player?.release(); player = null; pipChannel = -1 }
     override fun onStart() { super.onStart(); SoundbarWake.hold(this, "guide"); Updater.guideOpen = true; if (selected != null) handler.postDelayed(pipJob, 300) }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 
@@ -344,7 +348,7 @@ class LiveGuideActivity : Activity() {
 
     private fun watch(ch: Xtream.Live) {
         val app = applicationContext
-        player?.release(); player = null; pipChannel = -1
+        pip.player = null; player?.release(); player = null; pipChannel = -1
         PlayerActivity.play(this, Xtream.liveUrl(app, ch.id), ch.name, live = true, subtitle = LiveGuide.nowNext(app, ch.name),
             eyebrow = "LIVE", alt = Xtream.liveUrl(app, ch.id, hls = true), liveId = ch.id, liveCat = ch.category)
     }

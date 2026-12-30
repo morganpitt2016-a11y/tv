@@ -193,7 +193,7 @@ internal fun WatchActivity.guideRow(ch: LiveGuide.Channel): View {
     val logoImg = ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     logo.addView(logoImg, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(c, 8f), dp(c, 6f), dp(c, 8f), dp(c, 6f)) })
     if (ch.logo != null) ImageLoader.load(logoImg, ch.logo, ImageLoader.ICON)
-    else logo.addView(GlassUi.text(c, ch.name, 10f, R.font.inter_semibold).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+    else logo.addView(GlassUi.text(c, ch.name, 12f, R.font.inter_semibold).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
     row.addView(logo, LinearLayout.LayoutParams(dp(c, 88f), dp(c, 46f)))
     val progs = ch.upcoming().take(3)
     progs.forEachIndexed { i, p ->
@@ -213,7 +213,7 @@ internal fun WatchActivity.guideBlock(ch: LiveGuide.Channel, p: LiveGuide.Progra
     }
     val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; isDuplicateParentStateEnabled = true }
     col.addView(GlassUi.rowText(c, p.title, 12.5f, R.font.inter_semibold, GlassUi.primaryText()))
-    col.addView(GlassUi.rowText(c, timeRange(p) + if (p.isOn()) "  ·  On now" else "", 10.5f, R.font.inter_medium, GlassUi.secondaryText()), lp(2f))
+    col.addView(GlassUi.rowText(c, timeRange(p) + if (p.isOn()) "  ·  On now" else "", 12f, R.font.inter_medium, GlassUi.secondaryText()), lp(2f))
     block.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL).apply { setMargins(dp(c, 12f), 0, dp(c, 10f), 0) })
     if (p.isOn()) {
         val bar = View(c).apply { setBackgroundColor(0xCCFFFFFF.toInt()) }

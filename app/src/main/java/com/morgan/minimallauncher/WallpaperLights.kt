@@ -19,6 +19,7 @@ class WallpaperLights(private val c: Context) {
     private val cur = floatArrayOf(-1f, 0f, 0f)
     @Volatile private var target: IntArray? = null
     @Volatile private var gen = 0
+    private val hand = java.util.concurrent.ThreadPoolExecutor(0, 1, 30, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { r -> Thread(r, "wallpaper-lights").apply { isDaemon = true } }
 
     fun enabled() = PhilipsLights.syncOn(c) && Prefs.bool(c, "wallpaper_lights", true) && PhilipsLights.allowed(c)
 
@@ -27,16 +28,17 @@ class WallpaperLights(private val c: Context) {
         if (bmp == null || !enabled()) return
         val lights = PhilipsLights.room(c) ?: return
         val my = ++gen
-        Bg.run {
-            val col = try { ColourEngine.dominant(bmp) } catch (e: Exception) { return@run }
+        // Its own thread: three seconds of gliding held up a quarter of everything else the app does in the background.
+        hand.execute {
+            val col = try { ColourEngine.dominant(bmp) } catch (e: Exception) { return@execute }
             // Calm and dim enough to sit behind a home screen, through the same maths as the film lights.
             val t = ColourEngine.toLed(col, 0.5f)
-            val l = synchronized(this) { if (my != gen) return@run; link ?: PhilipsLights.Link(lights, follows = true).also { it.begin(); link = it } }
+            val l = synchronized(this) { if (my != gen) return@execute; link ?: PhilipsLights.Link(lights, follows = true).also { it.begin(); link = it } }
             target = t
             if (cur[0] < 0) { l.before?.let { b -> cur[0] = b[0].toFloat(); cur[1] = b[1].toFloat(); cur[2] = b[2].toFloat() } ?: run { cur[0] = t[0].toFloat(); cur[1] = t[1].toFloat(); cur[2] = t[2].toFloat() } }
             // About 3 seconds of glide, 25 steps a second.
             for (i in 0 until 75) {
-                if (my != gen) return@run
+                if (my != gen) return@execute
                 for (k in 0..2) cur[k] += (t[k] - cur[k]) * 0.07f
                 l.colour(cur[0].toInt(), cur[1].toInt(), cur[2].toInt())
                 Thread.sleep(40)

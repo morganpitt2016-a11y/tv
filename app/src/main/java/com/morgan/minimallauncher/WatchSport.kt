@@ -118,7 +118,7 @@ internal fun WatchActivity.openTables(of: String? = null) {
 /** Everything you can change about Sport, in one place. */
 internal fun WatchActivity.sportOptions() {
     fun again() { showTab("sport", focusContent = true) }
-    val hidden = Sport.spoilersHidden(this)
+    val hidden = Sport.spoilersHidden(this) || Shield.hidesTitle(this, m.title)
     val corner = Prefs.bool(this, "sport_overlay", true)
     GlassDialog(this).title("Your Sport")
         .button("Add a Team or Sport", GlassDialog.Style.BOLD) { addFollow() }
@@ -264,7 +264,6 @@ internal fun WatchActivity.sportTables(token: Int): View? {
 /** A league table card in the style of Apple Sports: dark glass, a thin colour line, clean numbers. */
 internal fun WatchActivity.miniTable(path: String, g: SportTables.Group, showGroup: Boolean): View {
     val c = this
-    val theme = SportTableActivity.themeFor(path)
     val f1 = path.startsWith("racing/f1")
     val card = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL; clipChildren = false
@@ -277,8 +276,6 @@ internal fun WatchActivity.miniTable(path: String, g: SportTables.Group, showGro
             (v.background as? GradientDrawable)?.setStroke(dp(c, if (has) 2f else 1f), if (has) 0xE6FFFFFF.toInt() else 0x1AFFFFFF)
         }
     }
-    if (!theme.glass) card.addView(View(c).apply { background = GradientDrawable().apply { cornerRadius = dp(c, 2f).toFloat(); setColor(theme.accent) } },
-        LinearLayout.LayoutParams(dp(c, 28f), dp(c, 4f)).apply { bottomMargin = dp(c, 10f) })
     card.addView(GlassUi.text(c, SportTables.nameOf(path), 16f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
     val sub = when {
         f1 -> "Drivers"

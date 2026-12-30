@@ -256,6 +256,15 @@ object Xtream {
     fun vodUrl(c: Context, v: Vod) = "${server(c)}/movie/${enc(user(c))}/${enc(pass(c))}/${v.id}.${v.ext}"
     fun episodeUrl(c: Context, e: Episode) = "${server(c)}/series/${enc(user(c))}/${enc(pass(c))}/${e.id}.${e.ext}"
 
+    private val SAVED = Regex("^(https?://[^/]+)/(movie|series)/[^/]+/[^/]+/(\\d+\\.\\w+)$")
+
+    /** A saved film or episode's address with today's login in it (the login can change after it was saved). */
+    fun current(c: Context, url: String): String {
+        val (host, kind, file) = SAVED.find(url)?.destructured ?: return url
+        val now = server(c) ?: return url
+        return if (!isSetUp(c) || !host.equals(now, true)) url else "$now/$kind/${enc(user(c))}/${enc(pass(c))}/$file"
+    }
+
     // ---------- Lists (blocking; call off the main thread) ----------
 
     /** One of the big lists, kept in memory and fetched again quietly once it's two hours old (this app is the home screen: it runs for weeks). */

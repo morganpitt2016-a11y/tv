@@ -20,10 +20,18 @@ object WatchHistory {
     fun playedFilm(c: Context, title: String) = Prefs.bool(c, key(c, title) + "_film", false)
 
     /** Where in a film or episode this person stopped is stored under their own name. */
-    fun posKey(c: Context, url: String) = ProfileManager.scope(c, "pos_" + (url.hashCode().toLong() and 0xffffffffL))
+    fun posKey(c: Context, url: String) = ProfileManager.scope(c, "pos_" + place(url))
+
+    private val LIBRARY = Regex("^https?://([^/]+)/(movie|series)/[^/]+/[^/]+/(\\d+)\\.\\w+$")
+    private fun hash(s: String) = (s.hashCode().toLong() and 0xffffffffL).toString()
+
+    /** Which film or episode an address is, without the login in it: a new password used to lose everyone's place. */
+    internal fun place(url: String): String =
+        LIBRARY.find(url)?.destructured?.let { (host, kind, id) -> "${kind}_${id}_${hash(host)}" } ?: hash(url)
 
     /** Seconds into [url] where playback stopped (0 if finished or never started). */
-    fun seconds(c: Context, url: String): Int = Prefs.int(c, posKey(c, url), 0)
+    fun seconds(c: Context, url: String): Int = Prefs.int(c, posKey(c, url), -1).takeIf { it >= 0 }
+        ?: Prefs.int(c, ProfileManager.scope(c, "pos_" + hash(url)), 0)          // saved the old way
 
     fun forget(c: Context, url: String) = Prefs.setInt(c, posKey(c, url), 0)
 

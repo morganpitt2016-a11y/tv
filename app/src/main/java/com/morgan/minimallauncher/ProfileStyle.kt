@@ -113,8 +113,16 @@ object Avatars {
     val CHARACTERS = listOf("🦊", "🐘", "🐼", "🐸", "🐙", "🦁", "🐵", "🐶", "🐱", "🦄", "🐲",
         "🤖", "👽", "👻", "🐧", "🐨", "🐯", "🦉", "🐰", "🐻", "🦋")
 
-    fun file(c: Context, name: String): File =
-        File(File(c.filesDir, "avatars").apply { mkdirs() }, Accounts.scoped(c, name).replace(Regex("[^A-Za-z0-9]"), "_") + ".jpg")
+    fun file(c: Context, name: String): File {
+        val dir = File(c.filesDir, "avatars").apply { mkdirs() }
+        val key = Accounts.scoped(c, name)
+        val plain = File(dir, key.replace(Regex("[^A-Za-z0-9]"), "_") + ".jpg")
+        if (key.all { it.code < 128 }) return plain
+        // Two names in emoji or another alphabet both came out as "__" and shared one photo.
+        val own = File(dir, plain.nameWithoutExtension + "_" + Integer.toHexString(key.hashCode()) + ".jpg")
+        if (!own.exists() && plain.exists()) plain.renameTo(own)
+        return own
+    }
 
     fun hasPhoto(c: Context, name: String) = file(c, name).let { it.exists() && it.length() > 0 }
 

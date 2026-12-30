@@ -11,9 +11,14 @@ import android.view.animation.OvershootInterpolator
  * stays put - nothing dims or zooms while an app is starting, so there is never a strange pause.
  */
 object LaunchTransition {
+    private var openedAt = 0L
 
     /** [toBlack]: the home screen sinks into the dark instead (the Xbox). */
     fun open(activity: Activity, from: View?, toBlack: Boolean = false, start: (android.os.Bundle?) -> Unit) {
+        // A second press of OK while it's on its way opened it twice.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - openedAt < 600) return
+        openedAt = now
         val options = if (toBlack) ActivityOptions.makeCustomAnimation(activity, R.anim.to_black, R.anim.stay).toBundle() else from?.takeIf { it.width > 0 && it.height > 0 }?.let {
             try { ActivityOptions.makeScaleUpAnimation(it, 0, 0, it.width, it.height).toBundle() } catch (e: Exception) { null }
         }

@@ -535,8 +535,7 @@ class SettingsActivity : AppCompatActivity() {
             when {
                 !devices.isNullOrEmpty() -> {
                     devicesRow.value.text = if (devices.size == 1) "1 light" else "${devices.size} lights"
-                    devicesNote.text = devices.joinToString("\n") { "${it.name}  ·  ${if (it.isOn) "On" else "Off"}" } +
-                        "\n\nThey appear next to the moon button on the home screen."
+                    devicesNote.text = devices.joinToString("\n") { "${it.name}  ·  ${if (it.isOn) "On" else "Off"}" }
                 }
                 else -> {
                     devicesRow.value.text = if (devices == null) "Error" else "None Found"
@@ -819,6 +818,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private val pages = mutableListOf<Pair<String, List<View>>>()
     private var shownPage = -1
+
+    private companion object { var reopenAt = 0 }
+    /** Redrawing after a change (Larger Text, say) comes back to the page you were on. */
+    override fun recreate() { reopenAt = shownPage.coerceAtLeast(0); super.recreate() }
     private lateinit var pageScroll: ScrollView
 
     private fun buildCategories() {
@@ -848,7 +851,7 @@ class SettingsActivity : AppCompatActivity() {
         left.gravity = Gravity.CENTER_VERTICAL
         left.addView(GlassUi.text(this, "Settings", 26f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@SettingsActivity, 34f); marginStart = dp(this@SettingsActivity, 14f) })   // clear of the TV's edge
         // Which build is installed.
-        left.addView(GlassUi.text(this, "Version 1.${Updater.installedBuild(this)}", 11.5f, R.font.inter_medium, 0x80FFFFFF.toInt()),
+        left.addView(GlassUi.text(this, "Version 1.${Updater.installedBuild(this)}", 12f, R.font.inter_medium, 0x80FFFFFF.toInt()),
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(this@SettingsActivity, 5f); bottomMargin = dp(this@SettingsActivity, 10f); marginStart = dp(this@SettingsActivity, 15f) })
         val cats = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false
             setPadding(dp(context, 10f), dp(context, 8f), dp(context, 24f), dp(context, 40f)) }
@@ -876,8 +879,9 @@ class SettingsActivity : AppCompatActivity() {
             cats.addView(row, LinearLayout.LayoutParams(dp(this, 216f), dp(this, 36f)).apply { bottomMargin = dp(this@SettingsActivity, 3f) })
         }
         catColumn = cats
-        showPage(0)
-        cats.post { cats.getChildAt(0)?.requestFocus() }
+        val at = reopenAt.coerceIn(pages.indices); reopenAt = 0
+        showPage(at)
+        cats.post { cats.getChildAt(at)?.requestFocus() }
     }
 
     /** White pill on the category you're highlighting; a soft glass one on the page that's showing. */
@@ -989,7 +993,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun footnote(text: String): TextView {
-        val t = GlassUi.text(this, text, 11.5f, R.font.inter_regular, 0x8CFFFFFF.toInt()).apply {
+        val t = GlassUi.text(this, text, 12f, R.font.inter_regular, 0x8CFFFFFF.toInt()).apply {
             setLineSpacing(0f, 1.3f)
             if (hideSection) visibility = View.GONE
         }
@@ -1112,8 +1116,8 @@ class SettingsActivity : AppCompatActivity() {
         if (!Recordings.canReadExternal()) {
             d.message("To show recordings made in TiviMate, allow this app to read files. Turn on “Allow access to manage all files”.")
             d.button("Allow Access", GlassDialog.Style.BOLD) {
-                try { open(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")), "All files access") }
-                catch (e: Exception) { try { open(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), "All files access") } catch (e2: Exception) { GlassUi.toast(this, "Open Settings › Apps › this app › Permissions") } }
+                try { startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))) }
+                catch (e: Exception) { try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) } catch (e2: Exception) { GlassUi.toast(this, "Open Settings › Apps › this app › Permissions") } }
             }
         } else {
             val n = Recordings.shown(this).size

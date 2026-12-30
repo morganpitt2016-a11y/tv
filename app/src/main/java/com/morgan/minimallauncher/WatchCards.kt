@@ -46,7 +46,7 @@ internal fun WatchActivity.card(parent: ViewGroup, w: Float, h: Float, gap: Floa
         foreground = ContextCompat.getDrawable(c, R.drawable.tile_bezel)
         isFocusable = true; isClickable = true
     }
-    val label = GlassUi.text(c, "", 11f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply {
+    val label = GlassUi.text(c, "", 12f, R.font.inter_medium, 0xB3FFFFFF.toInt()).apply {
         gravity = Gravity.CENTER; setPadding(dp(c, 8f), 0, dp(c, 8f), 0); maxLines = 3
     }
     root.addView(label, FrameLayout.LayoutParams(-1, -1))
@@ -67,7 +67,7 @@ internal fun WatchActivity.wideCard(parent: ViewGroup): Holder {
     }, FrameLayout.LayoutParams(-1, dp(c, 70f), Gravity.BOTTOM))
     val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     val title = GlassUi.text(c, "", 12.5f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-    val sub = GlassUi.text(c, "", 10f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+    val sub = GlassUi.text(c, "", 12f, R.font.inter_medium, 0xCCFFFFFF.toInt()).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     col.addView(title); col.addView(sub, lp(2f))
     base.root.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(c, 10f), 0, dp(c, 10f), dp(c, 9f)) })
     val bar = View(c).apply { setBackgroundColor(0xE6FFFFFF.toInt()) }
@@ -92,15 +92,6 @@ internal fun WatchActivity.avLabel(name: String): String? = AvBadges.get(this, n
         "4K".takeIf { a.height >= 1800 },
         when { a.atmos -> "Atmos"; a.audio in setOf("eac3", "ac3", "truehd") -> "Dolby"; else -> null },
     ).joinToString("  ").ifEmpty { null }
-}
-
-/** A poster on a film's own page ("More Like This"). */
-internal fun WatchActivity.bindTitle(h: Holder, t: WatchCatalog.Title) {
-    h.label.text = t.name
-    h.root.contentDescription = t.name
-    ImageLoader.load(h.image, t.poster)
-    h.root.setOnClickListener { openDetail(t, h.root) }
-    h.root.setOnFocusChangeListener { v, has -> Motion.focus(v, has, 1.1f, 14f) }
 }
 
 internal fun WatchActivity.focusEffect(v: View, onFocus: () -> Unit) {

@@ -73,10 +73,13 @@ class CinemaRoom(private val app: Context, lights: PhilipsLights.Room) {
     fun hold() = bg.post { fadeTo(scaled(palette, 0.22f), 2500) }
 
     /** The credits: house lights up, slowly. */
-    fun houseLights() = bg.post { fadeTo(scaled(HOUSE, 0.75f), 20_000) }
+    fun houseLights() = bg.post { fromNow(); fadeTo(scaled(HOUSE, 0.75f), 20_000) }
+
+    /** Following the picture moved the lights since we last did: glide from there, not in a jump from an old colour. */
+    private fun fromNow() { link.now?.let { cur = floatArrayOf(it[0].toFloat(), it[1].toFloat(), it[2].toFloat()) } }
 
     /** Nodded off: fade to dark over a minute; the lights switch off when the film closes. */
-    fun sleep() { link.asleep = true; bg.post { fadeTo(intArrayOf(0, 0, 0), 60_000) } }
+    fun sleep() { link.asleep = true; bg.post { fromNow(); fadeTo(intArrayOf(0, 0, 0), 60_000) } }
 
     /** Leaving: lights and notifications back as they were. */
     fun end() {

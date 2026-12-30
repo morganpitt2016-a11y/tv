@@ -51,13 +51,19 @@ object Sync {
 
     private fun prefs(c: Context) = c.getSharedPreferences("launcher_settings", Context.MODE_PRIVATE)
 
+    private const val MY_LIST = "my_list"
+    private fun myList(c: Context, profile: String) = "watch_list_" + Accounts.scoped(c, profile)
+
     /** Everything stored for this person (keys ending "@<person>"), as JSON values with their type. */
     private fun snapshot(c: Context, profile: String): JSONObject {
         val tail = "@" + Accounts.scoped(c, profile)
         val out = JSONObject()
+        // My List is kept under its own kind of name, so it never went across until now.
+        Prefs.string(c, myList(c, profile))?.let { out.put(MY_LIST, JSONObject().put("t", "s").put("v", it)) }
         for ((k, v) in prefs(c).all) {
             if (!k.endsWith(tail) || v == null) continue
             val name = k.removeSuffix(tail)
+            if (name == MY_LIST) continue
             out.put(name, JSONObject().put("t", when (v) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is Float -> "f"; else -> "s" }).put("v", v.toString()))
         }
         return out
@@ -69,7 +75,7 @@ object Sync {
         val keep = data.keys().asSequence().toSet()
         for (k in prefs(c).all.keys) if (k.endsWith(tail) && k.removeSuffix(tail) !in keep) e.remove(k)
         for (name in keep) {
-            val o = data.getJSONObject(name); val v = o.getString("v"); val k = name + tail
+            val o = data.getJSONObject(name); val v = o.getString("v"); val k = if (name == MY_LIST) myList(c, profile) else name + tail
             when (o.getString("t")) {
                 "b" -> e.putBoolean(k, v.toBoolean()); "i" -> e.putInt(k, v.toInt()); "l" -> e.putLong(k, v.toLong())
                 "f" -> e.putFloat(k, v.toFloat()); else -> e.putString(k, v)
@@ -91,24 +97,24 @@ object Sync {
         busy = true; lastRun = now
         val app = c.applicationContext
         Thread {
-            try { for (p in ProfileManager.getProfiles(app)) syncProfile(app, code, p) } catch (e: Exception) {}
-            busy = false
+            try { for (p in ProfileManager.getProfiles(app)) syncProfile(app, code, p) } catch (e: Exception) {} finally { busy = false }
         }.start()
     }
 
     private fun syncProfile(c: Context, code: String, profile: String) {
         val id = sha("tv-sync:$code:$profile")
-        val local = snapshot(c, profile)
         val base = Prefs.string(c, "sync_base_$profile")?.let { JSONObject(it) } ?: JSONObject()
         val remote = try { fetch(code, id) } catch (e: Exception) { return }
+        val local = snapshot(c, profile)          // read after the wait for the internet, so nothing changed meanwhile is undone
         val merged = if (remote == null) local else merge(base, local, remote)
         if (!same(merged, local)) write(c, profile, merged)
-        if (remote == null || !same(merged, remote)) put(code, id, merged)
+        // Turned down (another TV saved a moment ago): not agreed yet, so the next round joins the two.
+        if ((remote == null || !same(merged, remote)) && !put(code, id, merged)) return
         Prefs.setString(c, "sync_base_$profile", merged.toString())
     }
 
     /** Three-way merge per item: whoever changed it wins; both changed -> lists join, otherwise the other TV's. */
-    private fun merge(base: JSONObject, local: JSONObject, remote: JSONObject): JSONObject {
+    internal fun merge(base: JSONObject, local: JSONObject, remote: JSONObject): JSONObject {
         val out = JSONObject()
         val keys = (local.keys().asSequence() + remote.keys().asSequence() + base.keys().asSequence()).toSet()
         for (k in keys) {
@@ -117,6 +123,8 @@ object Sync {
                 l?.toString() == b -> r                   // only the other TV changed it (or deleted it)
                 r?.toString() == b -> l                   // only this TV changed it
                 l != null && r != null && k.startsWith("resume_v") -> joinResume(l, r)
+                l != null && r != null && k == MY_LIST -> joinTitles(base.optJSONObject(k), l, r)
+                l != null && r != null && k == "fav_live" -> joinIds(base.optJSONObject(k), l, r)
                 else -> r ?: l
             }
             if (pick != null) out.put(k, pick)
@@ -131,6 +139,24 @@ object Sync {
         val best = all.groupBy { it.optString("k", it.toString()) }.values.map { g -> g.maxByOrNull { it.optLong("at") }!! }
             .sortedByDescending { it.optLong("at") }.take(40)
         JSONObject().put("t", "s").put("v", JSONArray(best).toString())
+    } catch (e: Exception) { b }
+
+    /** Added on either TV is in; taken off on either TV is out. */
+    private fun <T> bothSides(was: List<T>, a: List<T>, b: List<T>): List<T> {
+        val gone = was.filter { it !in a || it !in b }.toSet()
+        return (a + b).distinct().filter { it !in gone }
+    }
+
+    private fun joinIds(was: JSONObject?, a: JSONObject, b: JSONObject): JSONObject {
+        fun ids(o: JSONObject?) = o?.optString("v").orEmpty().split(",").filter { it.isNotBlank() }
+        return JSONObject().put("t", "s").put("v", bothSides(ids(was), ids(a), ids(b)).joinToString(","))
+    }
+
+    private fun joinTitles(was: JSONObject?, a: JSONObject, b: JSONObject): JSONObject = try {
+        fun titles(o: JSONObject?) = o?.let { JSONArray(it.getString("v")) }?.let { x -> (0 until x.length()).map { x.getJSONObject(it) } }.orEmpty()
+        val all = (titles(b) + titles(a)).associateBy { it.optString("id") }
+        val ids = bothSides(titles(was).map { it.optString("id") }, titles(a).map { it.optString("id") }, titles(b).map { it.optString("id") })
+        JSONObject().put("t", "s").put("v", JSONArray(ids.mapNotNull { all[it] }.take(500)).toString())
     } catch (e: Exception) { b }
 
     private fun same(a: JSONObject, b: JSONObject): Boolean {
@@ -158,7 +184,7 @@ object Sync {
             val me = Diag.deviceId(c)
             if (title == null) all.remove(me)
             else all.put(me, JSONObject().put("profile", ProfileManager.getActiveProfile(c)).put("title", title).put("sub", sub ?: "").put("at", System.currentTimeMillis()))
-            put(code, id, all)
+            if (!put(code, id, all)) { Thread.sleep(400); put(code, id, all) }          // two TVs at the same moment
         } catch (e: Exception) {}
     }
 
@@ -175,9 +201,9 @@ object Sync {
             .map { Watching(it.optString("profile"), it.optString("title"), it.optString("sub")) }.toList()
     }
 
-    private fun put(code: String, id: String, data: JSONObject) {
-        rpc("sync_put", JSONObject().put("p_id", id).put("p_blob", lock(code, data.toString())).put("p_ts", System.currentTimeMillis()))
-    }
+    /** False if something newer was already there. */
+    private fun put(code: String, id: String, data: JSONObject): Boolean =
+        rpc("sync_put", JSONObject().put("p_id", id).put("p_blob", lock(code, data.toString())).put("p_ts", System.currentTimeMillis())).trim() == "true"
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 

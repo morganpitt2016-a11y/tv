@@ -34,7 +34,6 @@ class TeamActivity : Activity() {
     private var abbr = ""
     private var logo: String? = null
     private var teamId = ""
-    private lateinit var theme: SportTableActivity.Companion.Theme
     private lateinit var col: LinearLayout
     private lateinit var info: TextView
     private lateinit var body: LinearLayout
@@ -46,9 +45,8 @@ class TeamActivity : Activity() {
         if (Activation.guard(this)) return
         path = intent.getStringExtra("path").orEmpty(); team = intent.getStringExtra("team").orEmpty()
         abbr = intent.getStringExtra("abbr").orEmpty(); logo = intent.getStringExtra("logo"); teamId = intent.getStringExtra("id").orEmpty()
-        theme = SportTableActivity.themeFor(path)
         val c = this
-        val root = FrameLayout(c).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, theme.bg) }
+        val root = FrameLayout(c).apply { background = GradientDrawable(GradientDrawable.Orientation.TL_BR, SportTableActivity.BACK) }
         col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; clipToPadding = false; setPadding(dp(c, 56f), dp(c, 36f), dp(c, 56f), dp(c, 60f)) }
         root.addView(ScrollView(c).apply { isVerticalScrollBarEnabled = false; clipChildren = false; clipToPadding = false; addView(col) }, FrameLayout.LayoutParams(-1, -1))
 
@@ -56,9 +54,9 @@ class TeamActivity : Activity() {
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER; logo?.let { ImageLoader.crest(this, it) } }, LinearLayout.LayoutParams(dp(c, 92f), dp(c, 92f)))
         val names = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        names.addView(TextView(c).apply { text = if (theme.glass) SportTables.nameOf(path) else "${SportTables.iconOf(path)}  ${SportTables.nameOf(path).uppercase()}"; setTextColor(if (theme.glass) 0x99FFFFFF.toInt() else theme.accent); textSize = 13f
-            if (!theme.glass) letterSpacing = 0.18f; typeface = GlassUi.font(c, R.font.inter_semibold) })
-        names.addView(TextView(c).apply { text = if (theme.glass) team else team.uppercase(); setTextColor(0xFFFFFFFF.toInt()); textSize = 34f; typeface = if (theme.glass) GlassUi.font(c, R.font.inter_semibold) else bold(Typeface.BOLD_ITALIC); includeFontPadding = false },
+        names.addView(TextView(c).apply { text = SportTables.nameOf(path); setTextColor(0x99FFFFFF.toInt()); textSize = 13f
+            typeface = GlassUi.font(c, R.font.inter_semibold) })
+        names.addView(TextView(c).apply { text = team; setTextColor(0xFFFFFFFF.toInt()); textSize = 34f; typeface = GlassUi.font(c, R.font.inter_semibold); includeFontPadding = false },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) })
         info = TextView(c).apply { text = "Loading…"; setTextColor(0xCCFFFFFF.toInt()); textSize = 14f; typeface = GlassUi.font(c, R.font.inter_medium) }
         names.addView(info, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 6f) })
@@ -126,7 +124,7 @@ class TeamActivity : Activity() {
     private fun section(title: String, list: List<SportTables.Fixture>) {
         if (list.isEmpty()) return
         val c = this
-        body.addView(TextView(c).apply { text = title; setTextColor(if (theme.glass) 0xFFFFFFFF.toInt() else theme.accent); textSize = 17f; typeface = GlassUi.font(c, R.font.inter_semibold) },
+        body.addView(TextView(c).apply { text = title; setTextColor(0xFFFFFFFF.toInt()); textSize = 17f; typeface = GlassUi.font(c, R.font.inter_semibold) },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 26f); bottomMargin = dp(c, 10f) })
         for (pair in list.chunked(2)) {
             val r = LinearLayout(c).apply { clipChildren = false }
@@ -138,19 +136,19 @@ class TeamActivity : Activity() {
 
     private fun card(m: SportTables.Fixture): View {
         val c = this
-        val edge = ((if (theme.glass) 0x14 else 0x33) shl 24) or (theme.accent and 0xFFFFFF)
+        val edge = 0x14FFFFFF
         val homeSide = isMe(m.home, m.homeId)
         val opp = if (homeSide) m.away else m.home
         val oppLogo = if (homeSide) m.awayLogo else m.homeLogo
         val card = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 16f), 0, dp(c, 16f), 0)
-            background = GradientDrawable().apply { cornerRadius = dp(c, 16f).toFloat(); setColor(theme.bar); setStroke(dp(c, 1f), edge) }
+            background = GradientDrawable().apply { cornerRadius = dp(c, 16f).toFloat(); setColor(0x14FFFFFF); setStroke(dp(c, 1f), edge) }
             isFocusable = true; isClickable = true
             setOnFocusChangeListener { v, has -> Motion.spring(v, if (has) 1.04f else 1f)
-                (v.background as? GradientDrawable)?.setStroke(dp(c, if (has) 2f else 1f), if (has) theme.accent else edge) }
+                (v.background as? GradientDrawable)?.setStroke(dp(c, if (has) 2f else 1f), if (has) -1 else edge) }
             setOnClickListener { if (m.finished) search("${m.home} v ${m.away}") else watchOrRemind(m) }
         }
-        val hide = Sport.spoilersHidden(this)
+        val hide = Sport.spoilersHidden(this) || Shield.hidesMatch(this, m.home, m.away)
         if (m.finished && !hide) {
             val us = (if (homeSide) m.homeScore else m.awayScore).toIntOrNull() ?: 0
             val them = (if (homeSide) m.awayScore else m.homeScore).toIntOrNull() ?: 0
@@ -166,7 +164,7 @@ class TeamActivity : Activity() {
         txt.addView(TextView(c).apply {
             text = when { m.live -> "LIVE  ·  ${m.detail}  ·  OK to watch"; m.finished -> dayFmt.format(Date(m.start)).substringBefore("  ·") + "  ·  OK for replays & highlights"
                           else -> dayFmt.format(Date(m.start)) + "  ·  OK to watch or remind" }
-            setTextColor(if (m.live) theme.accent else 0xB3FFFFFF.toInt()); textSize = 12f; maxLines = 1 })
+            setTextColor(if (m.live) 0xFFFFFFFF.toInt() else 0xB3FFFFFF.toInt()); textSize = 12f; maxLines = 1 })
         card.addView(txt, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(c, 12f) })
         return card
     }
@@ -202,8 +200,8 @@ class TeamActivity : Activity() {
         isFocusable = true; isClickable = true
         setOnClickListener { click() }
         fun style(f: Boolean) {
-            background = GradientDrawable().apply { cornerRadius = dp(context, 20f).toFloat(); setColor(if (f) theme.accent else 0x1FFFFFFF) }
-            setTextColor(if (f) theme.onAccent else 0xFFFFFFFF.toInt())
+            background = GradientDrawable().apply { cornerRadius = dp(context, 20f).toFloat(); setColor(if (f) 0xFFFFFFFF.toInt() else 0x1FFFFFFF) }
+            setTextColor(if (f) 0xFF111114.toInt() else 0xFFFFFFFF.toInt())
         }
         setOnFocusChangeListener { v, has -> Motion.spring(v, if (has) 1.06f else 1f); style(has) }
         style(false)

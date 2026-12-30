@@ -60,6 +60,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:screenOrientation="landscape"
             android:launchMode="singleTask"
@@ -88,6 +89,8 @@
 
         <activity
             android:name=".AllAppsActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:parentActivityName=".MainActivity"
@@ -95,12 +98,15 @@
 
         <activity
             android:name=".WallpaperPickerActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".PairActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:exported="false"
@@ -116,11 +122,12 @@
             android:taskAffinity=""
             android:launchMode="singleTask"
             android:screenOrientation="landscape"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".XboxActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:exported="false"
@@ -129,6 +136,8 @@
 
         <activity
             android:name=".ProfileStyleActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
@@ -143,6 +152,7 @@
 
         <activity
             android:name=".ExternalPlayActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:label="Dodgy Box Player (Launcher)"
             android:excludeFromRecents="true"
@@ -162,12 +172,15 @@
 
         <activity
             android:name=".EpisodesActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".LiveGuideActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
@@ -176,7 +189,7 @@
             android:name=".PlayerActivity"
             android:exported="false"
             android:screenOrientation="landscape"
-            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation|smallestScreenSize|screenLayout"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <!-- The Ring doorbell, live -->
@@ -186,11 +199,12 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:launchMode="singleTask"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".ControlCentreActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
@@ -201,6 +215,7 @@
              search screen - which is this. (Only opens the listening card; nothing else can be done through it.) -->
         <activity
             android:name=".VoiceActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:excludeFromRecents="true"
             android:taskAffinity=""
@@ -218,6 +233,7 @@
 
         <activity
             android:name=".ReminderActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity=""
@@ -225,48 +241,62 @@
 
         <activity
             android:name=".SportTableActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".RoomCalibrationActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".EqActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".TeamActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".BlockedActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".ActivationActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".WhoActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:theme="@style/Theme.MinimalLauncher" />
 
         <activity
             android:name=".SettingsActivity"
+            android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:parentActivityName=".MainActivity"
@@ -274,6 +304,7 @@
 
         <activity
             android:name=".ClaudeActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:launchMode="singleTop"
             android:exported="false"
             android:screenOrientation="landscape"
@@ -284,6 +315,7 @@
         <!-- "Watch": films and shows across all apps; also listed as its own app -->
         <activity
             android:name=".WatchActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:label="Watch"
             android:banner="@drawable/app_banner"
@@ -297,6 +329,7 @@
 
         <activity
             android:name=".LightsActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:launchMode="singleTop"
             android:screenOrientation="landscape"
@@ -304,6 +337,7 @@
 
         <activity
             android:name=".CalibrateActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:launchMode="singleTop"
             android:exported="false"
             android:screenOrientation="landscape"
@@ -311,6 +345,7 @@
 
         <activity
             android:name=".AmbientActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="false"
             android:screenOrientation="landscape"
             android:launchMode="singleTop"

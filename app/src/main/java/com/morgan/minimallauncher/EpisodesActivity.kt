@@ -173,7 +173,7 @@ class EpisodesActivity : Activity() {
         return if (total > 0 && at > total - 120) all.getOrNull(all.indexOf(cur) + 1) ?: cur else cur
     }
 
-    private fun playFromButton() { nextUp()?.let { play(it) } }
+    private fun playFromButton() { nextUp()?.let { play(it) } ?: GlassUi.toast(this, "There are no episodes to play yet") }
 
     private fun refreshPlayButton() {
         val e = nextUp() ?: return
@@ -220,14 +220,15 @@ class EpisodesActivity : Activity() {
     }
 
     private fun show(eps: List<Xtream.Episode>) {
-        all = eps.sortedWith(compareBy({ it.season }, { it.number }))
+        all = eps.sortedWith(compareBy({ it.season <= 0 }, { it.season }, { it.number })          // specials after the series proper)
         if (all.isEmpty()) { epsText = "No episodes found on Dodgy Box"; setHeading(); playBtn.label = "Not on Dodgy Box"; return }
         val seasons = all.map { it.season }.distinct()
-        epsText = if (seasons.size == 1) "${all.size} Episodes" else "${seasons.size} Seasons  ·  ${all.size} Episodes"
+        val proper = seasons.count { it > 0 }
+        epsText = if (proper <= 1) "${all.size} Episodes" else "$proper Seasons  ·  ${all.size} Episodes"
         setHeading()
         val last = WatchHistory.last(applicationContext, name)
         for (s in seasons) {
-            val v = GlassUi.text(this, "Season $s", 13f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply {
+            val v = GlassUi.text(this, if (s <= 0) "Specials" else "Season $s", 13f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(context, 12f), 0, dp(context, 12f), 0)
                 isFocusable = true; isClickable = true
@@ -343,8 +344,8 @@ class EpisodesActivity : Activity() {
             card.setOnFocusChangeListener { _, has -> Motion.focus(thumb, has, 1.07f) }
             card.setTag(R.id.focus_ring_target, thumb)
             val title = GlassUi.text(c, "", 12.5f, R.font.inter_semibold).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-            val meta = GlassUi.text(c, "", 10.5f, R.font.inter_medium, 0x99FFFFFF.toInt())
-            val plot = GlassUi.text(c, "", 10.5f, R.font.inter_regular, 0xB3FFFFFF.toInt()).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+            val meta = GlassUi.text(c, "", 12f, R.font.inter_medium, 0x99FFFFFF.toInt())
+            val plot = GlassUi.text(c, "", 12f, R.font.inter_regular, 0xB3FFFFFF.toInt()).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
             card.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 10f) })
             card.addView(meta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 2f) })
             card.addView(plot, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, 4f) })
@@ -376,7 +377,12 @@ class EpisodesActivity : Activity() {
                     .button("Download the Rest of Season ${e.season}") {
                         val msgs = all.filter { it.season == e.season && it.number >= e.number }.map { x ->
                             Downloads.start(applicationContext, Xtream.episodeUrl(applicationContext, x), x.title, name, x.season, x.number, x.image ?: image) }
-                        GlassUi.toast(this@EpisodesActivity, msgs.lastOrNull() ?: "Nothing to download")
+                        GlassUi.toast(this@EpisodesActivity, 
+                            msgs.count { it.startsWith("Downloading") }.let { n -> when {
+                                n == 1 -> "Downloading 1 episode. It’ll be in My List, under Downloads"
+                                n > 1 -> "Downloading $n episodes. They’ll be in My List, under Downloads"
+                                else -> msgs.lastOrNull() ?: "Nothing to download"
+                            } })
                     }
                     .button("Cancel").show()
                 true

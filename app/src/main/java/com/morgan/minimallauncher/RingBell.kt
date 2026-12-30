@@ -253,7 +253,7 @@ object RingBell {
         val pic = ImageView(s).apply { background = round; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; clipToOutline = true; scaleType = ImageView.ScaleType.CENTER_INSIDE; setImageResource(R.drawable.ic_lucide_bell) }
         box.addView(pic, LinearLayout.LayoutParams(dp(s, 142f), dp(s, 80f)))
         val text = LinearLayout(s).apply { orientation = LinearLayout.VERTICAL }
-        text.addView(GlassUi.text(s, name, 11.5f, R.font.inter_medium, 0x99FFFFFF.toInt()))
+        text.addView(GlassUi.text(s, name, 12f, R.font.inter_medium, 0x99FFFFFF.toInt()))
         text.addView(GlassUi.text(s, "Someone’s at the door", 16f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(s, 2f) })
         text.addView(GlassUi.text(s, "Press OK to see them", 12f, R.font.inter_medium, 0xB3FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(s, 5f) })
         box.addView(text, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(s, 15f) })

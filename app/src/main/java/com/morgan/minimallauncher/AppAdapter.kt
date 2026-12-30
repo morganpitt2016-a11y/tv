@@ -1,6 +1,5 @@
 package com.morgan.minimallauncher
 
-import android.content.pm.PackageManager
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.ViewGroup
@@ -24,7 +23,7 @@ class AppAdapter(
 ) : RecyclerView.Adapter<AppAdapter.Holder>() {
 
     class Holder(val root: LinearLayout, val tile: FrameLayout, val image: ImageView, val label: TextView) :
-        RecyclerView.ViewHolder(root)
+        RecyclerView.ViewHolder(root) { var pkg = "" }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val c = parent.context
@@ -71,10 +70,29 @@ class AppAdapter(
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val app = apps[position]
         val c = holder.root.context
-        val banner = try {
-            c.packageManager.getApplicationBanner(app.packageName)
-                ?: app.launchIntent?.let { c.packageManager.getActivityBanner(it) }
-        } catch (e: PackageManager.NameNotFoundException) { null }
+        holder.pkg = app.packageName
+        // Big pictures out of other apps: read once, off the main thread, so scrolling never catches.
+        if (app.packageName in banners) picture(holder, app, banners[app.packageName]?.newDrawable(c.resources))
+        else {
+            holder.image.setImageDrawable(null)
+            val pm = c.applicationContext.packageManager
+            Bg.run {
+                val b = try { pm.getApplicationBanner(app.packageName) ?: app.launchIntent?.let { pm.getActivityBanner(it) } } catch (e: Exception) { null }
+                b?.constantState?.let { (it.newDrawable() as? android.graphics.drawable.BitmapDrawable)?.bitmap?.prepareToDraw() }
+                holder.root.post { banners[app.packageName] = b?.constantState; if (holder.pkg == app.packageName) picture(holder, app, b) }
+            }
+        }
+        holder.label.text = app.label
+        holder.root.contentDescription = "Open ${app.label}"
+        holder.root.setOnClickListener { onLaunch(app, holder.tile) }
+        holder.root.setOnLongClickListener { onMenu?.invoke(app, holder.tile); onMenu != null }
+    }
+
+    /** null: this app has none. */
+    private val banners = HashMap<String, android.graphics.drawable.Drawable.ConstantState?>()
+
+    private fun picture(holder: Holder, app: AppEntry, banner: android.graphics.drawable.Drawable?) {
+        val c = holder.root.context
         if (banner != null) {
             holder.image.scaleType = ImageView.ScaleType.CENTER_CROP
             holder.image.setPadding(0, 0, 0, 0)
@@ -91,10 +109,6 @@ class AppAdapter(
             holder.image.setPadding(pad, pad, pad, pad)
             holder.image.setImageBitmap(TileRenderer.forApp(app, dp(c, 48f)))
         }
-        holder.label.text = app.label
-        holder.root.contentDescription = "Open ${app.label}"
-        holder.root.setOnClickListener { onLaunch(app, holder.tile) }
-        holder.root.setOnLongClickListener { onMenu?.invoke(app, holder.tile); onMenu != null }
     }
 
     override fun getItemCount() = apps.size

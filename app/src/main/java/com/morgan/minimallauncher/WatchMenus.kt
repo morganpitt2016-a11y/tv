@@ -172,7 +172,7 @@ internal fun WatchActivity.openSidebar() {
     val who = ProfileManager.getActiveProfile(c)
     val face = (sideItem(who, false, leave { pill.requestFocus(); startActivity(android.content.Intent(c, WhoActivity::class.java)) }) { it.setImageBitmap(Avatars.render(c, who, dp(c, 24f))) } as LinearLayout)
     face.getChildAt(0).layoutParams = LinearLayout.LayoutParams(dp(c, 23f), dp(c, 23f)).apply { marginEnd = dp(c, 7f); marginStart = -dp(c, 1.5f) }
-    face.addView(GlassUi.rowText(c, android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date()), 10.5f, R.font.inter_medium, GlassUi.primaryText(0x99000000.toInt(), 0x80FFFFFF.toInt())))
+    face.addView(GlassUi.rowText(c, android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date()), 12f, R.font.inter_medium, GlassUi.primaryText(0x99000000.toInt(), 0x80FFFFFF.toInt())))
     add(face, 30f)
 
     var current: View? = null
@@ -190,7 +190,7 @@ internal fun WatchActivity.openSidebar() {
     }
     val apps = if (Kids.isOn(c)) emptyList() else appSpots().filter { it.installed && it.kind != "live" }
     if (apps.isNotEmpty()) {
-        panel.addView(GlassUi.text(c, "Channels & Apps", 10f, R.font.inter_semibold, 0x80FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 7f); topMargin = dp(c, 11f); bottomMargin = dp(c, 5f) })
+        panel.addView(GlassUi.text(c, "Channels & Apps", 12f, R.font.inter_semibold, 0x80FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(c, 7f); topMargin = dp(c, 11f); bottomMargin = dp(c, 5f) })
         for (a in apps) add(sideItem(a.name, false, leave { pill.requestFocus(); openSpot(a) }) { v ->
             val own = a.pkg?.let { BrandTiles.round(it, dp(c, 40f)) }
             when {

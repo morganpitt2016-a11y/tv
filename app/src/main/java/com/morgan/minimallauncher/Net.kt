@@ -22,14 +22,15 @@ object Net {
 
     fun download(url: String, to: File, headers: Map<String, String> = emptyMap()): Boolean {
         val conn = open(url, headers, 20_000)
+        val tmp = File(to.path + "." + Thread.currentThread().id + ".part")      // two asking for the same file mustn't share it
         return try {
             if (conn.responseCode !in 200..299) return false
-            val tmp = File(to.path + "." + Thread.currentThread().id + ".part")      // two asking for the same file mustn't share it
             conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
             tmp.renameTo(to)
         } catch (e: Exception) {
             false
         } finally {
+            tmp.delete()          // half a download (once finished it has its own name)
             conn.disconnect()
         }
     }

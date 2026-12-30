@@ -684,6 +684,9 @@ object TiviTuner {
         hideCover()
     }
 
+    /** The one safety timer: an earlier cover's used to lift the next one early. */
+    private val giveUp = Runnable { hideCover() }
+
     fun showCover(channel: String, subtitle: String = "Tuning…") {
         val service = HomeRedirectService.instance ?: run { note("Cover: the accessibility service isn't running, so nothing can hide TiviMate"); return }
         main.post {
@@ -719,7 +722,7 @@ object TiviTuner {
                 hush(c)
                 box.animate().alpha(1f).setDuration(150).start()
                 // Never leave it up by mistake.
-                main.postDelayed({ hideCover() }, 25_000)
+                main.removeCallbacks(giveUp); main.postDelayed(giveUp, 25_000)
             } catch (e: Exception) { note("Couldn't show the cover: ${e.message}") }
         }
     }
@@ -851,6 +854,7 @@ object TiviTuner {
 
     fun hideCover() {
         main.post {
+            main.removeCallbacks(giveUp)
             val v = cover ?: return@post
             cover = null
             // Sound back once the new channel or film is on.

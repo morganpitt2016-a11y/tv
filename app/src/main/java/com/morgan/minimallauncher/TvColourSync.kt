@@ -166,6 +166,8 @@ class TvColourSync(private val app: android.content.Context, private val surface
     fun keyframe(px: IntArray, w: Int) = bg.post {
         if (!running) return@post
         if (!kfMode) { kfMode = true; bg.removeCallbacks(soundTick); bg.removeCallbacks(stepTick); bg.post(stepTick); Diag.send(app, "lights", "following the picture from its keyframes") }
+        val fourD = SoundEvents.listener != null          // as when the picture itself is read
+        engine.tension = if (fourD) SoundEvents.tension else 0f; engine.rain = fourD && SoundEvents.rain
         engine.frame(px, px.size, w)
     }
 

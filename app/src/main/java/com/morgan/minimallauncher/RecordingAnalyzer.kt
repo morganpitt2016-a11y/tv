@@ -45,7 +45,7 @@ object RecordingAnalyzer {
     fun load(file: String): Analysis? = try {
         val o = JSONObject(sidecar(file).readText())
         fun ranges(k: String) = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { longArrayOf(it.getLong(0), it.getLong(1)) } } }.orEmpty()
-        Analysis(ranges("ads"), ranges("highlights"), o.optLong("duration"))
+        if (o.optBoolean("failed")) null else Analysis(ranges("ads"), ranges("highlights"), o.optLong("duration"))
     } catch (e: Exception) { null }
 
     /** Every finished recording without an analysis yet, one at a time. */
@@ -168,6 +168,12 @@ object RecordingAnalyzer {
             player?.release(); player = null
             Diag.send(app, "recordings", "heard ${m.heardMs / 1000}s of ${if (dur > 0) "${dur / 1000}s" else "?"} · ${m.rate} Hz ${m.channels}ch · ${m.frames} frames in ${m.buffers} buffers · ${m.backJumps} time jumps · ${File(file).length() / 1_000_000} MB")
             if (ok) save(app, file, m)
+            else {
+                // Three goes at a file that can't be read, then it's left alone (it used to be tried again for ever).
+                val k = "rec_try_" + file.hashCode(); val n = Prefs.int(app, k, 0) + 1
+                Prefs.setInt(app, k, n)
+                if (n >= 3) try { sidecar(file).writeText(JSONObject().put("failed", true).toString()) } catch (_: Exception) {}
+            }
             Diag.send(app, "recordings", if (ok) "analysed ${File(file).name} in ${(android.os.SystemClock.uptimeMillis() - t0) / 1000}s" else "couldn't analyse ${File(file).name}: $why")
             busy = false
             next(app)

@@ -13,20 +13,25 @@ import java.util.concurrent.Executors
 object ProviderEpg {
     private val mem = ConcurrentHashMap<Int, Pair<Long, LiveGuide.Channel?>>()
     private val pool = Executors.newFixedThreadPool(5)
-    private val inFlight = ConcurrentHashMap.newKeySet<Int>()
+    /** Everyone waiting for a channel that's being asked about now. */
+    private val waiting = HashMap<Int, MutableList<(LiveGuide.Channel?) -> Unit>>()
 
     fun cached(id: Int): LiveGuide.Channel? = mem[id]?.takeIf { System.currentTimeMillis() - it.first < 20 * 60_000L }?.second
 
     /** Calls [done] (on a background thread) with the listings, or null when the provider has none. */
     fun fetch(c: Context, ch: Xtream.Live, done: (LiveGuide.Channel?) -> Unit) {
         mem[ch.id]?.let { (at, g) -> if (System.currentTimeMillis() - at < 20 * 60_000L) { done(g); return } }
-        if (!inFlight.add(ch.id)) return
+        synchronized(waiting) {
+            waiting[ch.id]?.let { it += done; return }
+            waiting[ch.id] = mutableListOf(done)
+        }
         val app = c.applicationContext
         pool.execute {
-            val g = try { load(app, ch) } catch (e: Exception) { null }
-            mem[ch.id] = System.currentTimeMillis() to g
-            inFlight.remove(ch.id)
-            done(g)
+            var answered = true
+            val g = try { load(app, ch) } catch (e: Exception) { answered = false; null }
+            // "Nothing listed" is kept for 20 minutes; no answer at all for just one.
+            mem[ch.id] = (System.currentTimeMillis() - if (answered) 0L else 19 * 60_000L) to g
+            synchronized(waiting) { waiting.remove(ch.id) }.orEmpty().forEach { it(g) }
         }
     }
 

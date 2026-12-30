@@ -12,7 +12,7 @@ emulator set-up. Builds happen on GitHub; tests happen on a real TV over adb.
 
 | | Preview | Publish |
 |---|---|---|
-| Command flag | `-f publish=false` | `-f publish=true` (**the default if you leave it out**) |
+| Command flag | `-f publish=false` | `-f publish=true` (**still the default on `main`** and older branches if you leave it out) |
 | What it does | APK attached to the run as `preview-apk`, 7 days | Release + `dist/` on `main`; **every TV updates itself** (`Updater.kt`) |
 | When | Any time | Only when the owner says "publish" in words, for this build |
 

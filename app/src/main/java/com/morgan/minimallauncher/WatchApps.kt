@@ -72,7 +72,7 @@ private fun WatchActivity.appCard(parent: ViewGroup): TileHolder {
     }
     val tile = TileView(c, AppCards.ROUND)
     root.addView(tile, FrameLayout.LayoutParams(-1, -1))
-    return TileHolder(root, tile, GlassUi.text(c, "", 12f, R.font.inter_semibold), GlassUi.text(c, "", 10f, R.font.inter_medium), null, false)
+    return TileHolder(root, tile, GlassUi.text(c, "", 12f, R.font.inter_semibold), GlassUi.text(c, "", 12f, R.font.inter_medium), null, false)
 }
 
 private fun WatchActivity.bindSpot(h: TileHolder, s: AppSpot) {

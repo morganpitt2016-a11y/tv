@@ -141,7 +141,7 @@ internal fun firstTile(list: RecyclerView): View? {
 
 /** The cast's faces are this wide. */
 private const val FACE = 66f
-internal const val CAST_ROW = 142f
+internal const val CAST_ROW = 146f
 
 /** The people in it: a round photo, their name and who they play. */
 internal class CastAdapter(private val people: List<WatchCatalog.Person>, private val open: ((WatchCatalog.Person) -> Unit)?) : RecyclerView.Adapter<CastAdapter.Face>() {
@@ -162,7 +162,7 @@ internal class CastAdapter(private val people: List<WatchCatalog.Person>, privat
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER
             root.addView(this, FrameLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, FACE + top) })
         }
-        return Face(root, tile, line(11f, R.font.inter_semibold, 0xE6FFFFFF.toInt(), 9f), line(10f, R.font.inter_medium, 0x8CFFFFFF.toInt(), 24f))
+        return Face(root, tile, line(12f, R.font.inter_semibold, 0xE6FFFFFF.toInt(), 9f), line(12f, R.font.inter_medium, 0x8CFFFFFF.toInt(), 25f))
     }
 
     override fun onBindViewHolder(h: Face, position: Int) {

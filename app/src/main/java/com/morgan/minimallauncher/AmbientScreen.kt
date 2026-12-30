@@ -51,6 +51,7 @@ class AmbientScreen(private val c: Context, mode: String) {
     private val photoB = photoView()
     private val video = android.view.TextureView(c).apply { alpha = 0f }
     private var player: android.media.MediaPlayer? = null
+    private var videoSurface: android.view.Surface? = null
     private var videos: List<PhotoSources.Video> = emptyList()
     private var videoIndex = 0
     private var videoFailures = 0
@@ -419,7 +420,7 @@ class AmbientScreen(private val c: Context, mode: String) {
         val mp = android.media.MediaPlayer()
         player = mp
         try {
-            mp.setSurface(android.view.Surface(video.surfaceTexture))
+            videoSurface = android.view.Surface(video.surfaceTexture).also { mp.setSurface(it) }
             mp.setDataSource(c, android.net.Uri.parse(clip.url), mapOf("User-Agent" to Net.USER_AGENT))
             mp.setVolume(0f, 0f)
             mp.setOnPreparedListener {
@@ -487,6 +488,7 @@ class AmbientScreen(private val c: Context, mode: String) {
         player = null
         try { mp.stop() } catch (e: Exception) {}
         try { mp.release() } catch (e: Exception) {}
+        videoSurface?.release(); videoSurface = null
     }
 
     private fun showCaption(where: String, by: String) {

@@ -100,9 +100,10 @@ object AvBadges {
         if (get(c, name) != null || !Xtream.isSetUp(c)) return
         val tried = "avtry_" + TiviTuner.vodKey(name)
         if (System.currentTimeMillis() - Prefs.string(c, tried).orEmpty().toLongOrNull().let { it ?: 0L } < 7 * 86_400_000L) return
-        Prefs.setString(c, tried, System.currentTimeMillis().toString())
         Thread {
-            val av = try { Xtream.avInfo(c, name, year, show) } catch (_: Throwable) { null }
+            // No answer (the internet was down) isn't "it has none": ask again next time.
+            val av = try { Xtream.avInfo(c, name, year, show) } catch (_: Throwable) { return@Thread }
+            Prefs.setString(c, tried, System.currentTimeMillis().toString())
             if (av != null && labels(av).isNotEmpty()) { save(c, name, av); a.runOnUiThread { if (!a.isFinishing) then() } }
         }.apply { isDaemon = true; start() }
     }

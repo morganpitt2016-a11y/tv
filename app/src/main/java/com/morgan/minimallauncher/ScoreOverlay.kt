@@ -123,7 +123,10 @@ class ScoreOverlay(private val c: Context) {
     private fun removeAll() {
         val col = column ?: return
         column = null; rows.clear()
-        col.animate().alpha(0f).setDuration(400).withEndAction { try { wm.removeView(col) } catch (_: Exception) {} }.start()
+        val gone = Runnable { try { wm.removeView(col) } catch (_: Exception) {} }
+        col.animate().alpha(0f).setDuration(400).withEndAction(gone).start()
+        // A fade that's interrupted never says it ended, which left the scores up for good. Removing twice does no harm.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(gone, 700)
     }
 
     private fun bold() = Typeface.create(GlassUi.font(c, R.font.inter_semibold), Typeface.BOLD)

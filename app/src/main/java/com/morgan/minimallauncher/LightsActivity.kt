@@ -133,6 +133,19 @@ class LightsActivity : Activity() {
         Bg.run { val p = wallpaper(); bg.post { if (!isDestroyed && p != null) { room.show(p); refresh() } } }
     }
 
+    private var shown: List<Any?> = emptyList()
+    /** The sleep timer, Night Mode or someone's phone can change the lights while this page is open. */
+    private val watchOver = object : Runnable {
+        override fun run() {
+            val c = this@LightsActivity
+            val now = listOf(LightsMode.mode(c), LightsMode.hue(c), LightsMode.strength(c), LightsMode.brightness(c), LightsMode.offAt(c), RoomLights.isDown(c))
+            if (now != shown && !wheel.open) { val first = shown.isEmpty(); shown = now; if (!first) refresh() }
+            bg.postDelayed(this, 3_000)
+        }
+    }
+    override fun onStart() { super.onStart(); bg.removeCallbacks(watchOver); bg.post(watchOver) }
+    override fun onStop() { super.onStop(); bg.removeCallbacks(watchOver) }
+
     override fun onDestroy() {
         link?.hangUp(); link = null      // keep whatever the lights now show
         bg.removeCallbacksAndMessages(null)

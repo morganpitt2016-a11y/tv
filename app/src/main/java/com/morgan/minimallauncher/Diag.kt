@@ -14,8 +14,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * "Share with Claude": while this is switched on, the TV sends its tuning log and a snapshot of
- * TiviMate's screen (nothing from other apps, never any passwords or logins) to a private online
+ * "Share with Claude": while this is switched on, the TV sends how the app is running, and when asked
+ * the words on whichever screen is in front (never any passwords or logins), to a private online
  * mailbox, and checks it every few seconds for a request such as "try tuning to ITV1" so Claude
  * can see what really happens. The mailbox key below is a public, write-only key: it can add
  * messages and read the open requests, and nothing else (the database refuses everything

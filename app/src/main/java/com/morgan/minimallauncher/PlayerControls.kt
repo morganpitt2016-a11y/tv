@@ -467,7 +467,7 @@ internal class ActorCards(private val people: List<WatchCatalog.Person>, private
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END; root.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(c, top) })
         }
         val name = words(14f, R.font.inter_semibold, -1, 0f)
-        val part = words(11f, R.font.inter_medium, 0xA6FFFFFF.toInt(), 2f)
+        val part = words(12f, R.font.inter_medium, 0xA6FFFFFF.toInt(), 2f)
         val row = LinearLayout(c)
         val films = List(3) { TileView(c, 5f).apply { row.addView(this, LinearLayout.LayoutParams(dp(c, POSTER_W), dp(c, POSTER_H)).apply { marginEnd = dp(c, 8f) }) } }
         root.addView(row, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 9f) })

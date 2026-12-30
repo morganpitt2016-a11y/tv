@@ -81,12 +81,20 @@ object Weather {
 
     /** (lat, lon, place name), remembered once found. */
     private fun location(c: Context): Triple<Double, Double, String>? {
-        prefs(c).getString("loc", null)?.let {
-            val o = JSONObject(it)
-            return Triple(o.getDouble("lat"), o.getDouble("lon"), o.getString("name"))
-        }
         val city = getCity(c)
-        val found: Triple<Double, Double, String>? = if (city != null) {
+        val saved = try { prefs(c).getString("loc", null)?.let { JSONObject(it) } } catch (e: Exception) { null }
+        val old = saved?.let { Triple(it.getDouble("lat"), it.getDouble("lon"), it.getString("name")) }
+        // Your own choice of city stays. Worked out from the internet, it's checked daily (the TV may have moved), but
+        // never through a VPN, which would give the VPN's city.
+        if (old != null && (city != null || System.currentTimeMillis() - (saved?.optLong("at") ?: 0L) < 86_400_000L || Xtream.vpnOn(c))) return old
+        val found = try { lookUp(city) } catch (e: Exception) { if (old == null) throw e else null } ?: return old
+        prefs(c).edit().putString("loc", JSONObject().put("lat", found.first).put("lon", found.second).put("name", found.third)
+            .put("at", System.currentTimeMillis()).toString()).apply()
+        return found
+    }
+
+    private fun lookUp(city: String?): Triple<Double, Double, String>? =
+        if (city != null) {
             val r = JSONObject(Net.get("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" +
                 URLEncoder.encode(city, "UTF-8"))).optJSONArray("results")?.optJSONObject(0)
             r?.let { Triple(it.getDouble("latitude"), it.getDouble("longitude"), it.getString("name")) }
@@ -99,11 +107,6 @@ object Weather {
                 Triple(o.getDouble("latitude"), o.getDouble("longitude"), o.optString("city", "Here"))
             }
         }
-        found?.let { (lat, lon, name) ->
-            prefs(c).edit().putString("loc", JSONObject().put("lat", lat).put("lon", lon).put("name", name).toString()).apply()
-        }
-        return found
-    }
 
     fun describe(code: Int) = when (code) {
         0 -> "Clear"

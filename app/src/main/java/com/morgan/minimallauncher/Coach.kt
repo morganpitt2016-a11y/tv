@@ -112,12 +112,12 @@ object Coach {
             background = GlassUi.sheet(c, 22f)
             setPadding(dp(c, 24f), dp(c, 20f), dp(c, 24f), dp(c, 18f))
         }
-        card.addView(GlassUi.text(c, "LEARNING MODE  ·  ${i + 1} OF ${steps.size}", 10.5f, R.font.inter_semibold, 0x99FFFFFF.toInt()).apply { letterSpacing = 0.1f })
+        card.addView(GlassUi.text(c, "Learning Mode  ·  ${i + 1} of ${steps.size}", 12f, R.font.inter_semibold, 0x99FFFFFF.toInt()))
         card.addView(GlassUi.text(c, step.title, 21f, R.font.inter_semibold), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 6f) })
         card.addView(GlassUi.text(c, step.text, 14f, R.font.inter_regular, 0xE6FFFFFF.toInt()).apply { setLineSpacing(0f, 1.2f) },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 8f) })
         val hint = if (step.mode == TRY) "Press the button on your remote as asked  ·  Menu to stop" else if (i == steps.size - 1) "OK to finish" else "OK next  ·  Left back  ·  Menu to stop"
-        card.addView(GlassUi.text(c, hint, 11.5f, R.font.inter_medium, 0x80FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 14f) })
+        card.addView(GlassUi.text(c, hint, 12f, R.font.inter_medium, 0x80FFFFFF.toInt()), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 14f) })
         tv.addView(card, FrameLayout.LayoutParams(dp(c, 430f), -2))
         content.addView(tv, ViewGroup.LayoutParams(-1, -1))
         tv.elevation = 200f

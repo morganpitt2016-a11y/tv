@@ -375,6 +375,8 @@ object PhilipsLights {
         private var sock: DatagramSocket? = null
         private var was: Map<String, JSONObject> = emptyMap()
         private var last: Say? = null
+        /** The colour the room was last given. */
+        val now: IntArray? get() = last?.film?.copyOf()
         private var sentAt = 0L
         private var failed = false
 
