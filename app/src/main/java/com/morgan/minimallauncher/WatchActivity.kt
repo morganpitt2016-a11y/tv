@@ -599,7 +599,9 @@ class WatchActivity : AppCompatActivity() {
     internal val rotateFeatured = object : Runnable {
         override fun run() {
             // Only while you're looking at it, not in the middle of choosing. A small box keeps it still.
-            if (!Device.lite(this@WatchActivity) && onStage && !heroCollapsed && detail == null && popMenu == null && saver == null && trailerFor == null &&
+            // A match that's on stays put: it used to turn to Saturday's just as you pressed Watch Live.
+            val matchOn = tab == "sport" && stage.slide?.play?.label == "Watch Live"
+            if (!matchOn && !Device.lite(this@WatchActivity) && onStage && !heroCollapsed && detail == null && popMenu == null && saver == null && trailerFor == null &&
                 hasWindowFocus() && android.os.SystemClock.uptimeMillis() - lastKeyAt > 6000) turnStage(byHand = false)
             handler.postDelayed(this, FEATURE_MS)
         }

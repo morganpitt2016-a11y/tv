@@ -257,6 +257,15 @@ object Diag {
                 val body = try { EspnFeed.get(path, timeoutMs = 15_000) } catch (e: Exception) { "ERROR ${e.message}" }
                 send(app, "espn", "$path\n" + body.take(60_000))
             }
+            cmd == "match" -> thread(isDaemon = true) {
+                // Which channel Watch Live would open for each match on now, and how long finding it takes. Nothing is played.
+                val on = Sport.follows(app).flatMap { try { Sport.todays(it) } catch (e: Exception) { emptyList() } }.distinctBy { it.id }.filter { it.live }.take(8)
+                send(app, "match", if (on.isEmpty()) "nothing on" else on.joinToString("\n") { m ->
+                    val t0 = android.os.SystemClock.uptimeMillis()
+                    val l = try { MatchFinder.find(app, m) } catch (e: Exception) { emptyList() }
+                    "${m.home} v ${m.away}: ${l.joinToString(" > ") { it.name }.ifEmpty { "not found; likely ${MatchFinder.likely(app).map { it.name }}" }} (${android.os.SystemClock.uptimeMillis() - t0} ms)"
+                })
+            }
             cmd == "livecats" -> thread(isDaemon = true) {
                 val t0 = android.os.SystemClock.uptimeMillis()
                 val cats = try { Xtream.liveCategories(app) } catch (e: Exception) { emptyMap() }

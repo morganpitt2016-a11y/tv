@@ -64,6 +64,7 @@ internal fun WatchActivity.buildSport(token: Int) {
             val done = all.filter { it.finished }.sortedByDescending { it.start }.take(20)
             val g = guide.orEmpty()
             val channels = (live + next.take(15)).associate { m -> m.id to Sport.channelFor(m, g) }
+            live.take(2).forEach { MatchFinder.warm(this, it) }
             runOnUiThread {
                 if (containerToken[host] != token || isDestroyed) return@runOnUiThread
                 if (all.isEmpty()) {
@@ -139,6 +140,7 @@ internal fun WatchActivity.sportOptions() {
 
 internal fun WatchActivity.openMatch(m: Sport.Match, ch: LiveGuide.Channel?) {
     if (m.finished) { SportTableActivity.open(this, m.follow.path, Sport.GROUPS.flatMap { it.second }.firstOrNull { it.path == m.follow.path }?.name?.substringBefore(" (")?.substringBefore(" -") ?: m.follow.name); return }
+    if (Xtream.isSetUp(this) && (m.live || m.start - System.currentTimeMillis() < 20 * 60_000L)) { watchMatch(m, ch); return }
     if (ch == null) { GlassUi.toast(this, "Not on your channels (yet)"); return }
     val app = applicationContext
     Bg.run {
@@ -155,6 +157,32 @@ internal fun WatchActivity.openMatch(m: Sport.Match, ch: LiveGuide.Channel?) {
             }
         }
     }
+}
+
+/** On now: finds which Dodgy Box channel has it and opens the sharpest copy. */
+internal fun WatchActivity.watchMatch(m: Sport.Match, ch: LiveGuide.Channel?) {
+    if (MatchFinder.busy) { GlassUi.toast(this, "Still finding the match…"); return }
+    MatchFinder.busy = true
+    val app = applicationContext
+    if (MatchFinder.known(m) == null) GlassUi.toast(this, "Finding the match on Dodgy Box…")
+    // Its own thread: the shared ones may be busy, and you're waiting.
+    Thread({
+        val live = try { MatchFinder.channel(app, m, ch) } catch (e: Exception) { null } finally { MatchFinder.busy = false }
+        val others = if (live == null) MatchFinder.likely(app) else emptyList()
+        runOnUiThread {
+            if (isDestroyed || isFinishing || !hasWindowFocus()) return@runOnUiThread
+            when {
+                live != null && m.live && !Sport.spoilersHidden(this) -> catchUp(m) { playLive(live) }
+                live != null -> playLive(live)
+                others.isEmpty() -> GlassUi.toast(this, "Couldn’t reach Dodgy Box’s sport channels. Try again in a minute")
+                else -> {
+                    val d = GlassDialog(this).title("Which Channel?").message("Dodgy Box doesn’t say which channel has this match. It’s most likely on one of these.").scrolling()
+                    for (o in others) d.button(channelName(o.name)) { playLive(o) }
+                    d.button("TV Guide") { openGuide() }.button("Cancel").show()
+                }
+            }
+        }
+    }, "match-open").start()
 }
 
 /** Joining a match that's under way: the key moments so far first, then live (like Apple's Catch Up). */

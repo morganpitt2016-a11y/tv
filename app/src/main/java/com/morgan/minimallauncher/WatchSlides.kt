@@ -152,14 +152,15 @@ internal fun WatchActivity.matchSlide(m: Sport.Match, ch: LiveGuide.Channel?): S
     }
     val comp = Sport.GROUPS.flatMap { it.second }.firstOrNull { it.path == m.follow.path }?.name?.substringBefore(" (")?.substringBefore(" -") ?: m.follow.name
     val tables = Press("Tables & Fixtures") { openTables(m.follow.path) }
+    val box = m.live && Xtream.isSetUp(this)
     val main = when {
+        m.live && (ch != null || box) -> Press("Watch Live", R.drawable.ic_lucide_play) { openMatch(m, ch) }
         ch == null -> null
-        m.live -> Press("Watch Live", R.drawable.ic_lucide_play) { openMatch(m, ch) }
         else -> Press("Remind Me", R.drawable.ic_lucide_bell) { openMatch(m, ch) }
     }
     val key = "match|${m.id}"
     return Slide(key, name, facts = (if (m.live) listOf("Live", m.detail.takeIf { !hide }.orEmpty(), comp) else listOf(kickOff(m.start), comp)).filter { it.isNotBlank() }.joinToString(" · "),
-        about = if (ch != null) "On ${channelName(ch.name)}" else "Not on your channels yet. It may appear in the guide closer to the day.",
+        about = if (box) "On now. Watch Live opens it on Dodgy Box." else if (ch != null) "On ${channelName(ch.name)}" else "Not on your channels yet. It may appear in the guide closer to the day.",
         until = m.start + 6 * 3_600_000L,
         play = main ?: tables, more = if (main != null) tables else null,
         round = Press("Your teams and scores", R.drawable.ic_lucide_settings) { sportOptions() },

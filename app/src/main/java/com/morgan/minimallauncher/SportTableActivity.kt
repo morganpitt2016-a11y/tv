@@ -452,13 +452,15 @@ class SportTableActivity : Activity() {
             return
         }
         val app = applicationContext
+        val now = m.live || m.start - System.currentTimeMillis() < 20 * 60_000L
+        if (now) { if (MatchFinder.busy) return; MatchFinder.busy = true; GlassUi.toast(this, "Finding the match on Dodgy Box…") }
         LiveGuide.load(this) { guide ->
             Bg.run {
                 val follow = Sport.Follow(path, null, compName, compName, "", null, "")
                 val asMatch = Sport.Match(m.id, m.start, "${m.home} v ${m.away}", m.home, m.away, m.homeAbbr, m.awayAbbr, m.homeScore, m.awayScore,
                     m.state, m.detail, compName, m.homeLogo, m.awayLogo, true, follow)
                 val ch = Sport.channelFor(asMatch, guide.orEmpty())
-                val live = ch?.let { Sport.liveFor(app, it) }
+                val live = try { if (now) MatchFinder.channel(app, asMatch, ch) else ch?.let { Sport.liveFor(app, it) } } finally { if (now) MatchFinder.busy = false }
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     when {

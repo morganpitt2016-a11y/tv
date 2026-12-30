@@ -605,16 +605,36 @@ object Xtream {
      * upscaled) and stutter on a streaming stick, while FHD/HD look as good and play smoothly.
      */
     private fun qualityRank(n: String): Int = when {
-        Regex("(?i)\\bfhd\\b|1080").containsMatchIn(n) -> 4
-        Regex("(?i)\\bhd\\b|720").containsMatchIn(n) && !Regex("(?i)\\buhd\\b").containsMatchIn(n) -> 3
-        Regex("(?i)\\b(uhd|4k)\\b").containsMatchIn(n) -> 2
-        Regex("(?i)\\bsd\\b").containsMatchIn(n) -> 0
+        isFhd.containsMatchIn(n) -> 4
+        isHd.containsMatchIn(n) && !isUhd.containsMatchIn(n) -> 3
+        isUhd.containsMatchIn(n) -> 2
+        isSd.containsMatchIn(n) -> 0
         else -> 1
+    }
+    // Made once: finding a channel goes through tens of thousands of names.
+    private val isFhd = Regex("(?i)\\bfhd\\b|1080")
+    private val isHd = Regex("(?i)\\bhd\\b|720")
+    private val isUhd = Regex("(?i)\\b(uhd|4k)\\b")
+    private val isSd = Regex("(?i)\\bsd\\b")
+
+    /** Copies of one channel have the same key: "SkySp Main Event UHD" and "SkySp Main Event FHD". */
+    internal fun stationKey(name: String): String = TextMatch.normalise(qualityNoise.replace(name, " ")).ifEmpty { name.lowercase() }
+
+    /** 4K 3, Full HD 2, HD (or not said) 1, SD 0. */
+    internal fun sharpness(n: String): Int = when { isUhd.containsMatchIn(n) -> 3; isFhd.containsMatchIn(n) -> 2; isSd.containsMatchIn(n) -> 0; else -> 1 }
+    internal fun sharpestFirst(l: List<Live>) = l.sortedWith(compareByDescending<Live> { sharpness(it.name) }.thenBy { it.num })
+
+    /** The next copy down of the channel being watched (4K to Full HD), or null. Off the main thread. */
+    fun lighterCopy(c: Context, id: Int): Live? {
+        val all = try { live(c) } catch (e: Exception) { return null }
+        val me = all.firstOrNull { it.id == id } ?: return null
+        val key = stationKey(me.name)
+        return sharpestFirst(all.filter { it.category == me.category && sharpness(it.name) < sharpness(me.name) && stationKey(it.name) == key }).firstOrNull()
     }
 
     /** One entry per channel: the highest-definition version (UHD, then FHD, HD, SD), in channel-number order. */
     fun best(list: List<Live>): List<Live> =
-        list.groupBy { TextMatch.normalise(qualityNoise.replace(it.name, " ")).ifEmpty { it.name.lowercase() } }.values
+        list.groupBy { stationKey(it.name) }.values
             .map { g -> g.sortedWith(compareByDescending<Live> { qualityRank(it.name) }.thenBy { it.num }).first() }
             .sortedBy { it.num }
 

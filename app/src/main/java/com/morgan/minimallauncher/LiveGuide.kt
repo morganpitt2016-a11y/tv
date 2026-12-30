@@ -259,7 +259,8 @@ object LiveGuide {
         return if (custom) channels else order(dedupeRegions(channels))
     }
 
-    private fun isRadio(id: String?, name: String?) =
+    private val TALK = Regex("(?i)\\btalk ?(sport|radio)|\\bLBC\\b|\\b2FM\\b")
+    internal fun isRadio(id: String?, name: String?) = name != null && TALK.containsMatchIn(name) ||
         id?.startsWith("BBCR") == true || name?.contains("Radio", true) == true ||
             name?.contains("Asian Network", true) == true || name?.contains(" FM", false) == true
 

@@ -120,6 +120,8 @@ class PlayerActivity : Activity() {
     private var audioFallback = false
     private var audioSession = 0
     private var stalls = 0
+    /** When this channel last stopped to load (the last minute and a half). */
+    private val stallsAt = ArrayList<Long>()
     private var audioLoggedFor: String? = null
     private var usingResolved = false
     // Next episode loading behind the credits: its address, whether that went wrong this episode, and whether we're paused at the end.
@@ -929,6 +931,7 @@ class PlayerActivity : Activity() {
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED)
                 // Only a file this TV can't read moves to another copy (which may be another language): a network blip doesn't.
                 if (!live && seriesTitle == null && http == null && unreadable) { triedCopies += url; if (tryOtherFilmCopy()) return }
+                if (stepDown()) return
                 val what = if (seriesTitle != null) "this episode" else "\"$titleText\""
                 GlassUi.toast(this@PlayerActivity, when {
                     http == 466 || http == 403 || http == 401 -> "Dodgy Box turned this down - check the VPN is on, and that no other TV is watching Dodgy Box right now"
@@ -976,6 +979,9 @@ class PlayerActivity : Activity() {
                 // Live picture stalling (for the TV's log): count it, and note which channel.
                 if (state == Player.STATE_BUFFERING && firstFrameLogged && android.os.SystemClock.uptimeMillis() - lastSeekAt > 3000) {
                     stalls++
+                    val at = android.os.SystemClock.uptimeMillis()
+                    stallsAt += at; stallsAt.removeAll { at - it > 90_000L }
+                    if (stallsAt.size >= 3) stepDown()
                     val speed = androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(this@PlayerActivity).bitrateEstimate / 1000
                     if (stalls == 1 || stalls % 3 == 0) Diag.send(this@PlayerActivity, "player", "stall #$stalls on \"$titleText\" at ${(player?.currentPosition ?: 0) / 1000}s (live=$live, timeshift=${ts != null}, buffered ${((player?.bufferedPosition ?: 0) - (player?.currentPosition ?: 0)) / 1000}s ahead, download ~$speed kbps, video ${videoNote}, lights=${colourSync != null})")
                 }
@@ -1450,7 +1456,26 @@ class PlayerActivity : Activity() {
 
     // ---------- Live: channel up / down / number ----------
 
+    /** A 4K channel that won't play, or keeps stopping: the same channel in Full HD. False when there's nothing to try. */
+    private fun stepDown(): Boolean {
+        if (!live || liveId < 0 || liveRec != null || steppedFrom == liveId || Xtream.sharpness(titleText) < 3) return false
+        val from = liveId
+        steppedFrom = from
+        val app = applicationContext
+        Thread({
+            val next = Xtream.lighterCopy(app, from)
+            runOnUiThread {
+                if (isDestroyed || liveId != from) return@runOnUiThread
+                if (next == null) GlassUi.toast(this, "Dodgy Box couldn’t keep this channel going in 4K, and has no other copy")
+                else { GlassUi.toast(this, "The 4K copy kept stopping, so this is ${if (Xtream.sharpness(next.name) == 2) "Full HD" else "HD"}"); tuneTo(next) }
+            }
+        }, "step-down").start()
+        return true
+    }
+    private var steppedFrom = -1
+
     private fun tuneTo(ch: Xtream.Live) {
+        stallsAt.clear()
         if (liveRec != null) { stopLiveRecording(); GlassUi.toast(this, "Recording saved (changed channel) - it's in Live TV ▸ Recordings") }
         val app = applicationContext
         liveId = ch.id

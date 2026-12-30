@@ -171,12 +171,15 @@ class TeamActivity : Activity() {
 
     private fun watchOrRemind(m: SportTables.Fixture) {
         val app = applicationContext
+        val now = m.live || m.start - System.currentTimeMillis() < 20 * 60_000L
+        if (now) { if (MatchFinder.busy) return; MatchFinder.busy = true; GlassUi.toast(this, "Finding the match on Dodgy Box…") }
         LiveGuide.load(this) { guide ->
             Bg.run {
                 val follow = Sport.Follow(path, null, SportTables.nameOf(path), SportTables.nameOf(path), "", null, "")
                 val asMatch = Sport.Match(m.id, m.start, "${m.home} v ${m.away}", m.home, m.away, m.homeAbbr, m.awayAbbr, m.homeScore, m.awayScore,
                     m.state, m.detail, SportTables.nameOf(path), m.homeLogo, m.awayLogo, true, follow)
-                val live = Sport.channelFor(asMatch, guide.orEmpty())?.let { Sport.liveFor(app, it) }
+                val ch = Sport.channelFor(asMatch, guide.orEmpty())
+                val live = try { if (now) MatchFinder.channel(app, asMatch, ch) else ch?.let { Sport.liveFor(app, it) } } finally { if (now) MatchFinder.busy = false }
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
                     when {

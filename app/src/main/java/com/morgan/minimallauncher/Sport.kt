@@ -224,24 +224,49 @@ object Sport {
     private val GENERIC = setOf("the", "and", "live", "grand", "prix", "round", "match", "game", "championship", "league", "cup", "open", "tour", "race", "united", "city", "town")
 
     fun channelFor(m: Match, guide: List<LiveGuide.Channel>): LiveGuide.Channel? {
-        fun words(s: String) = s.lowercase().replace(Regex("[^a-z ]"), " ").split(" ").filter { it.length > 3 && it !in GENERIC }
-        val a = words(m.home); val b = words(m.away); val t = words(m.title)
-        val sportWord = when { m.follow.path.startsWith("racing/f1") -> "formula|f1"; m.follow.path.startsWith("golf") -> "golf"; m.follow.path.startsWith("tennis") -> "tennis"
-            m.follow.path.startsWith("mma") -> "ufc"; m.follow.path.startsWith("football/nfl") -> "nfl"; m.follow.path.startsWith("basketball") -> "nba"; else -> null }
+        val a = words(m.home); val b = words(m.away)
         return guide.firstOrNull { ch ->
-            ch.programmes.any { p ->
+            !LiveGuide.isRadio(ch.id, ch.name) && ch.programmes.any { p ->
                 p.start <= m.start + 45 * 60_000L && p.stop >= m.start + 10 * 60_000L && p.title.lowercase().let { title ->
                     if (m.teamGame) a.any { it in title } && b.any { it in title }
-                    else (sportWord != null && Regex("\\b($sportWord)\\b").containsMatchIn(title)) || t.count { it in title } >= 2
+                    else sameEvent(title, m)
                 }
             }
         }
     }
 
+    private val notLetters = Regex("[^a-z ]")
+    private fun words(s: String) = s.lowercase().replace(notLetters, " ").split(" ").filter { it.length > 3 && it !in GENERIC }
+
+    /** A race, tournament or fight night: the sport's own word, or two of the event's. */
+    internal fun sameEvent(text: String, m: Match): Boolean {
+        val low = text.lowercase()
+        val sport = when { m.follow.path.startsWith("racing/f1") -> "formula|f1"; m.follow.path.startsWith("golf") -> "golf"; m.follow.path.startsWith("tennis") -> "tennis"
+            m.follow.path.startsWith("mma") -> "ufc"; m.follow.path.startsWith("football/nfl") -> "nfl"; m.follow.path.startsWith("basketball") -> "nba"; else -> null }
+        return (sport != null && Regex("\\b($sport)\\b").containsMatchIn(low)) || words(m.title).count { it in low } >= 2
+    }
+
     /** The Dodgy Box channel for a guide channel (best quality). */
     fun liveFor(c: Context, ch: LiveGuide.Channel): Xtream.Live? = try {
-        Xtream.best(Xtream.live(c)).firstOrNull { LiveGuide.guideFor(it.name)?.id == ch.id }
+        liveNamed(Xtream.live(c), ch.name) { LiveGuide.guideFor(it)?.id == ch.id }
     } catch (e: Exception) { null }
+
+    /**
+     * Looks only at names that could be it. Working out every one of Dodgy Box's channels against the whole guide
+     * took over a minute, and each press of Watch Live started it again.
+     */
+    internal fun liveNamed(all: List<Xtream.Live>, name: String, same: (String) -> Boolean): Xtream.Live? {
+        val want = TextMatch.normalise(name)
+        if (want.isEmpty()) return null
+        fun hits(l: List<Xtream.Live>): List<Xtream.Live> {
+            val near = l.mapNotNull { ch -> TextMatch.normalise(ch.name).takeIf { TextMatch.matches(it, want) }?.let { ch to (it == want) } }
+            return near.filter { it.second }.ifEmpty { near.filter { same(it.first.name) } }.map { it.first }
+        }
+        val stem = want.split(" ").map { w -> w.filter { it.isLetter() } }.maxByOrNull { it.length }.orEmpty().take(3)
+        val found = (if (stem.length == 3) hits(all.filter { it.name.contains(stem, true) }) else emptyList()).ifEmpty { hits(all) }
+        return Xtream.best(found.filter { UK.containsMatchIn(it.name) }.ifEmpty { found }).firstOrNull()
+    }
+    private val UK = Regex("(?i)^\\W*(uk|gb)\\b")
 
     // ---------- Live scores in the corner: see LiveScores (team-coloured scoreboard, celebrations, TMO/VAR) ----------
 
