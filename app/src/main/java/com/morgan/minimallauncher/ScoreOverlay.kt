@@ -111,8 +111,9 @@ class ScoreOverlay(private val c: Context) {
     private fun makeColumn(): LinearLayout? {
         val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; clipChildren = false; clipToPadding = false
             setPadding(dp(c, 12f), dp(c, 6f), dp(c, 4f), dp(c, 6f)) }
+        // One width throughout: sized to its words, it could be drawn at the last ones' size, squashing the news line and losing the clock.
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(c, 460f), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
@@ -139,8 +140,8 @@ class ScoreOverlay(private val c: Context) {
             clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
             elevation = dp(c, 6f).toFloat()
         }
-        // Competition colour down the left edge.
-        box.addView(View(c).apply { setBackgroundColor(card.accent) }, LinearLayout.LayoutParams(dp(c, 4f), dp(c, 40f)))
+        box.minimumHeight = dp(c, 40f)
+        box.setPadding(dp(c, 4f), 0, 0, 0)
         fun side(abbr: String, logo: String?, colour: Int, crestFirst: Boolean): Pair<LinearLayout, View> {
             val l = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(c, 8f), 0, dp(c, 8f), 0) }
             val bar = View(c).apply { background = GradientDrawable().apply { cornerRadius = dp(c, 2f).toFloat(); setColor(colour) } }
@@ -168,14 +169,14 @@ class ScoreOverlay(private val c: Context) {
         box.addView(FrameLayout(c).apply { clipChildren = true; addView(aws) })
         box.addView(away)
         val clock = TextView(c).apply {
-            setTextColor(0xFF000000.toInt()); textSize = 12f; typeface = bold(); gravity = Gravity.CENTER
+            setTextColor(0xFF000000.toInt()); textSize = 12f; typeface = bold(); gravity = Gravity.CENTER; maxLines = 1
             background = GradientDrawable().apply { cornerRadius = dp(c, 6f).toFloat(); setColor(card.accent) }
             setPadding(dp(c, 7f), dp(c, 2f), dp(c, 7f), dp(c, 2f))
         }
         box.addView(clock, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(c, 10f); marginStart = dp(c, 2f) })
         root.addView(box)
         val banner = TextView(c).apply {
-            setTextColor(0xFFFFFFFF.toInt()); textSize = 13f; typeface = bold()
+            setTextColor(0xFFFFFFFF.toInt()); textSize = 13f; typeface = bold(); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(c, 12f), dp(c, 6f), dp(c, 12f), dp(c, 6f)); visibility = View.GONE
         }
         root.addView(banner, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(c, 4f) })
