@@ -15,10 +15,13 @@ object TextMatch {
     private val uktv = Regex("\\bu ?& ?(?=[a-z])")
     private val fives = Regex("\\b5 (usa|star|action|select|drama)\\b")
 
+    /** Dodgy Box writes "SkySp Main Event"; you say, and the phone asks for, "Sky Sports Main Event". */
+    private val skySports = Regex("\\bsky ?sp(orts?)?\\b")
+
     /** "UK: BBC One HD" -> "bbc one"; "101 ITV1 FHD" -> "itv1". */
     fun normalise(s: String): String = s.lowercase()
         .replace(leadingNumber, "").replace(uktv, "").replace(fives, "5$1")
-        .replace(noise, " ")
+        .replace(noise, " ").replace(skySports, "sky sports")
         .replace("bbc 1", "bbc one").replace("bbc1", "bbc one").replace("bbc 2", "bbc two").replace("bbc2", "bbc two")
         .replace("itv 1", "itv1").replace("channel 5", "5").replace("channel5", "5").replace("ch4", "channel 4")
         .replace(spaces, " ").trim()

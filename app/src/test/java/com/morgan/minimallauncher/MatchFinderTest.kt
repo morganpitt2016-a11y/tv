@@ -58,6 +58,13 @@ class MatchFinderTest {
         assertTrue(LiveScores.couldBeOn(both, "UK: BBC ONE FHD", "The Repair Shop").isEmpty())
     }
 
+    @Test fun skySpIsSkySports() {
+        assertEquals("sky sports premier league", TextMatch.normalise("SkySp Premier League UHD"))
+        assertEquals("sky sports main event", TextMatch.normalise("Sky Sports Main Event"))
+        assertEquals("sky news", TextMatch.normalise("Sky News HD"))
+        assertEquals(1, Sport.liveNamed(listOf(live(2, "SkySp Football FHD"), live(1, "SkySp Main Event UHD")), "Sky Sports Main Event") { true }?.id)
+    }
+
     private fun live(id: Int, name: String) = Xtream.Live(id, id, name, null, "1")
 
     @Test fun theSharpestCopyComesFirst() {
