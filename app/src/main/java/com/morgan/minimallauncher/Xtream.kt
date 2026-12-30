@@ -627,7 +627,7 @@ object Xtream {
     /** The next copy down of the channel being watched (4K to Full HD), or null. Off the main thread. */
     fun lighterCopy(c: Context, id: Int): Live? {
         val all = try { live(c) } catch (e: Exception) { return null }
-        val me = all.firstOrNull { it.id == id } ?: return null
+        val me = all.firstOrNull { it.id == id }?.takeIf { sharpness(it.name) == 3 } ?: return null
         val key = stationKey(me.name)
         return sharpestFirst(all.filter { it.category == me.category && sharpness(it.name) < sharpness(me.name) && stationKey(it.name) == key }).firstOrNull()
     }

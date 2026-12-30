@@ -931,7 +931,8 @@ class PlayerActivity : Activity() {
                     PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES, PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED)
                 // Only a file this TV can't read moves to another copy (which may be another language): a network blip doesn't.
                 if (!live && seriesTitle == null && http == null && unreadable) { triedCopies += url; if (tryOtherFilmCopy()) return }
-                if (stepDown()) return
+                // Only a channel known to be 4K: for the rest, say what went wrong.
+                if (Xtream.sharpness(titleText) == 3 && stepDown()) return
                 val what = if (seriesTitle != null) "this episode" else "\"$titleText\""
                 GlassUi.toast(this@PlayerActivity, when {
                     http == 466 || http == 403 || http == 401 -> "Dodgy Box turned this down - check the VPN is on, and that no other TV is watching Dodgy Box right now"
@@ -1458,15 +1459,16 @@ class PlayerActivity : Activity() {
 
     /** A 4K channel that won't play, or keeps stopping: the same channel in Full HD. False when there's nothing to try. */
     private fun stepDown(): Boolean {
-        if (!live || liveId < 0 || liveRec != null || steppedFrom == liveId || Xtream.sharpness(titleText) < 3) return false
+        if (!live || liveId < 0 || liveRec != null || steppedFrom == liveId) return false
         val from = liveId
         steppedFrom = from
         val app = applicationContext
         Thread({
+            // By the channel itself: the TV Guide's names leave out "UHD".
             val next = Xtream.lighterCopy(app, from)
             runOnUiThread {
                 if (isDestroyed || liveId != from) return@runOnUiThread
-                if (next == null) GlassUi.toast(this, "Dodgy Box couldn’t keep this channel going in 4K, and has no other copy")
+                if (next == null) { if (Xtream.sharpness(titleText) == 3) GlassUi.toast(this, "Dodgy Box couldn’t keep this channel going in 4K, and has no other copy") }
                 else { GlassUi.toast(this, "The 4K copy kept stopping, so this is ${if (Xtream.sharpness(next.name) == 2) "Full HD" else "HD"}"); tuneTo(next) }
             }
         }, "step-down").start()

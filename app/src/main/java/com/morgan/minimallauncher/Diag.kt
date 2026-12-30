@@ -257,9 +257,13 @@ object Diag {
                 val body = try { EspnFeed.get(path, timeoutMs = 15_000) } catch (e: Exception) { "ERROR ${e.message}" }
                 send(app, "espn", "$path\n" + body.take(60_000))
             }
-            cmd == "match" -> thread(isDaemon = true) {
-                // Which channel Watch Live would open for each match on now, and how long finding it takes. Nothing is played.
-                val on = Sport.follows(app).flatMap { try { Sport.todays(it) } catch (e: Exception) { emptyList() } }.distinctBy { it.id }.filter { it.live }.take(8)
+            cmd == "match" || cmd.startsWith("match!") -> thread(isDaemon = true) {
+                // Which channel Watch Live would open for each match on now, and how long finding it takes.
+                // Earlier today counts too. "match" plays nothing; "match!0" opens the first one's sharpest copy (1 the next copy down).
+                val on = Sport.follows(app).flatMap { try { Sport.todays(it) } catch (e: Exception) { emptyList() } }.distinctBy { it.id }.filter { it.live || System.currentTimeMillis() - it.start in 0L..4 * 3_600_000L }.sortedBy { !it.live }.take(8)
+                if (cmd != "match") on.firstNotNullOfOrNull { m -> try { MatchFinder.find(app, m).getOrNull(cmd.removePrefix("match!").toIntOrNull() ?: 0) } catch (e: Exception) { null } }?.let { ch ->
+                    main.post { PlayerActivity.play(app, Xtream.liveUrl(app, ch.id), ch.name, live = true, eyebrow = "LIVE", alt = Xtream.liveUrl(app, ch.id, hls = true), liveId = ch.id, liveCat = ch.category) }
+                }
                 send(app, "match", if (on.isEmpty()) "nothing on" else on.joinToString("\n") { m ->
                     val t0 = android.os.SystemClock.uptimeMillis()
                     val l = try { MatchFinder.find(app, m) } catch (e: Exception) { emptyList() }
