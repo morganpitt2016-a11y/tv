@@ -270,6 +270,11 @@ object Diag {
                     "${m.home} v ${m.away}: ${l.joinToString(" > ") { it.name }.ifEmpty { "not found; likely ${MatchFinder.likely(app).map { it.name }}" }} (${android.os.SystemClock.uptimeMillis() - t0} ms)"
                 })
             }
+            cmd.startsWith("playch:") -> thread(isDaemon = true) {        // playch:<exact name>: that very copy, to see how it plays
+                val ch = try { Xtream.live(app).firstOrNull { it.name.equals(cmd.removePrefix("playch:").trim(), true) } } catch (e: Exception) { null }
+                if (ch == null) send(app, "playch", "no channel called that")
+                else main.post { PlayerActivity.play(app, Xtream.liveUrl(app, ch.id), ch.name, live = true, eyebrow = "LIVE", alt = Xtream.liveUrl(app, ch.id, hls = true), liveId = ch.id, liveCat = ch.category) }
+            }
             cmd == "livecats" -> thread(isDaemon = true) {
                 val t0 = android.os.SystemClock.uptimeMillis()
                 val cats = try { Xtream.liveCategories(app) } catch (e: Exception) { emptyMap() }

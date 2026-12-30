@@ -36,6 +36,7 @@ class PlayerActivity : Activity() {
     private var colourSync: TvColourSync? = null
     private var droppedTotal = 0
     private var videoNote = ""
+    private var sizeSent = 0
     /** 10-bit, HDR or 4K video: the lights read the picture more gently so the decoder never goes short. */
     private var heavyVideo = false
     private var tunnelled = false
@@ -972,6 +973,11 @@ class PlayerActivity : Activity() {
                 // A new episode (or film) has started: clear any controls left over from the last one.
                 if (isPlaying && hideControlsOnStart) { hideControlsOnStart = false; ctl?.hide() }
             }
+            override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+                // What a live channel really is: Dodgy Box's "FHD" can be 720p.
+                if (live && size.height > 0 && size.height != sizeSent) { sizeSent = size.height
+                    Diag.send(this@PlayerActivity, "player", "picture ${size.width}x${size.height} at ${player?.videoFormat?.frameRate} · $videoNote · \"$titleText\"") }
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) serverTries = 0
                 if (state == Player.STATE_READY) player?.duration?.takeIf { it > 0 && it != C.TIME_UNSET }?.let { knownDurationMs = it }
@@ -1477,7 +1483,7 @@ class PlayerActivity : Activity() {
     private var steppedFrom = -1
 
     private fun tuneTo(ch: Xtream.Live) {
-        stallsAt.clear()
+        stallsAt.clear(); sizeSent = 0
         if (liveRec != null) { stopLiveRecording(); GlassUi.toast(this, "Recording saved (changed channel) - it's in Live TV ▸ Recordings") }
         val app = applicationContext
         liveId = ch.id
