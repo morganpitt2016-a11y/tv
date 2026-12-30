@@ -1463,7 +1463,7 @@ class PlayerActivity : Activity() {
 
     // ---------- Live: channel up / down / number ----------
 
-    /** A 4K channel that won't play, or keeps stopping: the same channel in Full HD. False when there's nothing to try. */
+    /** A 4K channel that won't play, or keeps stopping: the next copy down (Dodgy Box's "UHD" is 1080p and its "FHD" 720p). False when there's nothing to try. */
     private fun stepDown(): Boolean {
         if (!live || liveId < 0 || liveRec != null || steppedFrom == liveId) return false
         val from = liveId
@@ -1474,8 +1474,8 @@ class PlayerActivity : Activity() {
             val next = Xtream.lighterCopy(app, from)
             runOnUiThread {
                 if (isDestroyed || liveId != from) return@runOnUiThread
-                if (next == null) { if (Xtream.sharpness(titleText) == 3) GlassUi.toast(this, "Dodgy Box couldn’t keep this channel going in 4K, and has no other copy") }
-                else { GlassUi.toast(this, "The 4K copy kept stopping, so this is ${if (Xtream.sharpness(next.name) == 2) "Full HD" else "HD"}"); tuneTo(next) }
+                if (next == null) { if (Xtream.sharpness(titleText) == 3) GlassUi.toast(this, "Dodgy Box couldn’t keep this channel going, and has no other copy") }
+                else { GlassUi.toast(this, "The sharpest copy kept stopping, so this is the next one down"); tuneTo(next) }
             }
         }, "step-down").start()
         return true
