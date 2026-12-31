@@ -102,7 +102,8 @@ private fun WatchActivity.searchSaid(said: String) {
     val app = applicationContext
     Bg.run {
         fun begins(s: String, name: String) = TextMatch.vodKey(name).removePrefix("the ").startsWith(TextMatch.vodKey(s).removePrefix("the "))
-        val heard = try { Xtream.heard(app, q) } catch (e: Exception) { emptyList() }
+        // "Fishing" is in several names as it's written: no need to go by the sound of every title.
+        val heard = try { if (q.length >= 5 && Xtream.several(app, q)) emptyList() else Xtream.heard(app, q) } catch (e: Exception) { emptyList() }
         val first = heard.firstOrNull()
         val best = when {
             first == null || begins(q, first.name) -> q

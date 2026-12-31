@@ -514,11 +514,13 @@ object Xtream {
 
     /** What was said, matched by its sound to your library, best first. Off the main thread. */
     fun heard(c: Context, said: String, n: Int = 4, run: Boolean = false): List<Heard> {
-        val s = soundsOf(c)
-        // "Twelve Strong" is written 12 Strong: tried both ways.
-        val found = listOfNotNull(said, SpokenWords.figures(said)).flatMap { SpokenWords.rank(it, s.titles, s.sounds, n, run) }
-            .sortedByDescending { it.sure }.distinctBy { it.title }.take(n)
         val films = vodByKey(c); val shows = seriesByKey(c)
+        // "Twelve Strong" is written 12 Strong: tried both ways.
+        val ways = listOfNotNull(said, SpokenWords.figures(said))
+        // Spelt just like a title: that's the one, whatever else sounds like it. Comparing every sound takes seconds.
+        val found = (ways.firstNotNullOfOrNull { SpokenWords.spelt(it, films.keys + shows.keys, n) }
+            ?: soundsOf(c).let { s -> ways.flatMap { SpokenWords.rank(it, s.titles, s.sounds, n, run) } })
+            .sortedByDescending { it.sure }.distinctBy { it.title }.take(n)
         return found.flatMap { g ->
             // Two films with one name (Extraction, 2015 and 2020) are both offered; copies of the same film aren't.
             fun <T> each(all: List<T>?, name: (T) -> String, id: (T) -> Int): List<T> {
@@ -529,6 +531,10 @@ object Xtream {
                 each(films[g.title], { it.name }, { it.id }).map { Heard(clean(it.name), g.sure, it, null) }
         }.take(n)
     }
+    /** There's a film or series called exactly this. Off the main thread. */
+    fun titled(c: Context, said: String) = SpokenWords.spelt(said, vodByKey(c).keys + seriesByKey(c).keys) != null
+    /** Several titles have what was said in their names, and none is just that. Quick; off the main thread. */
+    fun several(c: Context, said: String) = try { SpokenWords.several(said, vodByKey(c).keys + seriesByKey(c).keys) } catch (e: Exception) { false }
     private val year = Regex("(?<=[(\\[])(19|20)\\d{2}(?=[)\\]])")
     /** [run]: what was heard, when it had no "play" in it. */
     fun certain(h: List<Heard>, run: String? = null) = h.map { SpokenWords.Guess(it.name, it.sure) }.let { if (run == null) SpokenWords.certain(it) else SpokenWords.certain(it, SpokenWords.need(run)) }

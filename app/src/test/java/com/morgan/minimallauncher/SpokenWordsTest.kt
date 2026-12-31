@@ -52,6 +52,33 @@ class SpokenWordsTest {
         assertTrue(plays("Place low horses."))
     }
 
+    private val fishing = library + listOf("fishing with john", "gone fishing", "extreme fishing with robson green", "kingfishers", "about a boy", "scary movie")
+
+    @Test fun aSubjectIsSomethingToLookThrough() {
+        assertTrue(SpokenWords.several("Fishing.", fishing))
+        assertTrue(SpokenWords.several("Lord of the Rings", library))
+        assertFalse(SpokenWords.several("Gladiator", library))              // there's a film called just that
+        assertFalse(SpokenWords.several("the men's list", library))         // misheard: goes by its sound
+        assertFalse(SpokenWords.several("Kingfisher", fishing))             // only part of a word
+        assertFalse(SpokenWords.several("Two Towers", library))             // only one: that's the one
+    }
+
+    @Test fun askingForAKindOfThing() {
+        for (said in listOf("Fishing shows.", "Some fishing programmes", "Show me fishing programmes", "Something about fishing", "Search for fishing", "Documentaries about fishing", "Shows on fishing", "Look for fishing films"))
+            assertEquals(said, "fishing", SpokenWords.topic(said))
+        for (said in listOf("Fishing", "About a boy", "The Truman Show", "Good films", "Show me The Traitors", "A few good men", "Play Gladiator", "The movies"))
+            assertNull(said, SpokenWords.topic(said))
+    }
+
+    @Test fun aTitleSpeltAsItWasHeardNeedsNoSounds() {
+        val g = SpokenWords.spelt("Gladiator", library)!!
+        assertEquals("gladiator", g.first().title)
+        assertTrue(SpokenWords.certain(g))
+        assertEquals("the mentalist", SpokenWords.spelt("The Mentalist.", library)!!.single().title)
+        assertNull(SpokenWords.spelt("the men's list", library))
+        assertNull(SpokenWords.spelt("Fishing", fishing))
+    }
+
     @Test fun aSmallTwoIsTheSecondOne() = assertEquals("the accountant 2", TextMatch.vodKey("The Accountant² (2025)"))
 
     @Test fun whatWasSaidExactlyAlwaysWins() {

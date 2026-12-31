@@ -275,7 +275,9 @@ internal fun WatchActivity.dodgySearchRows(token: Int, query: String) {
             // A show you named exactly ("the office") comes before films that only share a word with it.
             val q = TextMatch.vodKey(query).removePrefix("the ").trim()
             fun exact(n: String) = TextMatch.vodKey(n).removePrefix("the ").trim() == q
-            val showsFirst = shows.any { exact(it.name) } && films.none { exact(it.name) }
+            fun has(n: String) = " ${TextMatch.vodKey(n)} ".contains(" $q ")
+            // And if you asked for a subject ("fishing") with more shows about it than films, the shows come first.
+            val showsFirst = films.none { exact(it.name) } && (shows.any { exact(it.name) } || shows.count { has(it.name) } > films.count { has(it.name) })
             if (showsFirst) host.addView(libRow("s_series", "Series on Dodgy Box", shows) { h, v -> bindSeries(h, v) }.view, at++)
             if (films.isNotEmpty()) host.addView(libRow("s_films", "Films on Dodgy Box", films) { h, v -> bindVod(h, v) }.view, at++)
             if (!showsFirst && shows.isNotEmpty()) host.addView(libRow("s_series", "Series on Dodgy Box", shows) { h, v -> bindSeries(h, v) }.view, at)

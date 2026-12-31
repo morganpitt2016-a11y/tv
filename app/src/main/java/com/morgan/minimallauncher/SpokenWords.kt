@@ -143,6 +143,46 @@ internal object SpokenWords {
         return best
     }
 
+    /**
+     * The titles that are spelt just as it was heard, best first: the title itself, then those that start with it. Null when
+     * none is exactly that, and their sounds have to be compared (much slower: every title in the library).
+     */
+    fun spelt(heard: String, titles: Collection<String>, n: Int = 4): List<Guess>? {
+        val said = TextMatch.vodKey(heard).removePrefix("the ").trim()
+        if (said.isEmpty()) return null
+        val exact = titles.filter { it.removePrefix("the ").trim() == said }
+        if (exact.isEmpty()) return null
+        return (exact.map { Guess(it, 1.1f) } + titles.asSequence().filter { it.removePrefix("the ").trim().startsWith("$said ") }.take(n).map { Guess(it, 0.9f) }).take(n)
+    }
+
+    /** Several titles have these words in them and none is just that ("fishing", "lord of the rings"): it's something to look through, not one title. */
+    fun several(heard: String, titles: Collection<String>): Boolean {
+        val said = TextMatch.vodKey(heard).removePrefix("the ").trim()
+        if (said.length < 3) return false
+        var n = 0
+        for (t in titles) {
+            if (t.removePrefix("the ").trim() == said) return false
+            val at = t.indexOf(said)
+            if (at >= 0 && " $t ".contains(" $said ") && ++n >= 2) return true
+        }
+        return false
+    }
+
+    private val aboutIt = Regex("^(?:(?:some|any|a few|something|anything|shows?|programmes?|programs?|films?|movies?|series|documentar(?:y|ies)) )+(?:about|on|with) (.+)$")
+    private val kindOf = Regex("^(?:some |any |a few |more )?(.+?) (?:shows|programmes|programs|tv shows|films|movies|documentaries|videos)$")
+    /** "Good films" and "the movies" don't name anything to look for. */
+    private val anyKind = setOf("the", "a", "my", "our", "all", "good", "best", "the best", "new", "old", "other", "more", "some", "any", "tv", "what")
+    private val lookFor = Regex("^(?:please |can you |could you )*(?:search for|search|look for|find me|show me) (.+)$")
+
+    /** What they want to look through: "some fishing programmes", "something about fishing" and "search for fishing" are all "fishing". Null if it isn't put that way. */
+    fun topic(heard: String): String? {
+        val s = heard.lowercase().trim().trimEnd('.', '!', '?', ',', ' ')
+        val asked = lookFor.find(s)?.groupValues?.get(1)?.trim()
+        val rest = asked ?: s
+        val t = aboutIt.find(rest)?.groupValues?.get(1) ?: kindOf.find(rest)?.groupValues?.get(1)?.takeIf { it !in anyKind }
+        return (t ?: asked?.takeIf { s.contains("search") || s.contains("look for") })?.trim()?.takeIf { it.isNotBlank() }
+    }
+
     /** Clearly the first of these: near enough to what was said, and nothing else is about as near. */
     fun certain(g: List<Guess>, need: Float = SURE): Boolean = g.isNotEmpty() && g[0].sure >= need && (g.size < 2 || g[0].sure - g[1].sure >= 0.08f)
 

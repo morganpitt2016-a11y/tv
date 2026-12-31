@@ -104,6 +104,18 @@ class VoiceActivity : AppCompatActivity() {
         if (intent.action != null) again()
     }
 
+    private val wakeBrain = Runnable { val app = applicationContext; Bg.run { if (Brain.supported(app) && Brain.modelReady(app)) Brain.start(app) } }
+
+    /** What it heard stays on the card, with what it's doing about it underneath, until there's something to see. */
+    private fun busy(raw: String, doing: String) {
+        heading.text = "“${raw.trim().trimEnd('.').replaceFirstChar { it.uppercase() }}”"
+        words.text = doing; words.visibility = android.view.View.VISIBLE
+        orb.thinking = true
+    }
+
+    /** You're waiting for this one, so it doesn't queue behind the TV's own jobs or run at their low priority. */
+    private fun now(job: () -> Unit) { Thread({ try { job() } catch (e: Throwable) {} }, "voice-find").apply { isDaemon = true }.start() }
+
     private var heardIt = false
     private var asking: android.app.Dialog? = null
     /** The button again: finished speaking if it's still listening, or another go if it got it wrong. */
@@ -127,8 +139,10 @@ class VoiceActivity : AppCompatActivity() {
             onState = { st -> runOnUiThread {
                 when (st) {
                     // The AI wakes while you speak - not for a search, and not over a film: the TV hasn't the memory for both.
-                    "hearing" -> if (!forWords && PlayerActivity.onScreen?.get() == null) Bg.run { if (Brain.supported(app)) Brain.start(app) }
+                    // Only once it's a long sentence: "fishing" or "put BBC One on" never needs it, and it takes the whole TV to load.
+                    "hearing" -> if (!forWords && PlayerActivity.onScreen?.get() == null) orb.postDelayed(wakeBrain, 2_000)
                     "thinking" -> {
+                        orb.removeCallbacks(wakeBrain)
                         orb.thinking = true; heading.text = "Got it…"
                         words.text = if (SubtitleModel.quickReady(app)) "" else "Getting voice ready, first time only"
                         words.visibility = if (words.text.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
@@ -146,11 +160,11 @@ class VoiceActivity : AppCompatActivity() {
                 heardIt = true
                 val r = reply
                 if (r != null) { reply = null; finish(); r(said); return@runOnUiThread }
-                heading.text = "“${said.trim().trimEnd('.')}”"
+                busy(said, "One moment…")
                 act(said)
             } })
         ears?.start()
-        if (!forWords) Bg.run { Xtream.warmSounds(app) }              // ready to match by the time you've finished
+        if (!forWords) now { Xtream.warmSounds(app) }              // ready to match by the time you've finished
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
@@ -158,6 +172,7 @@ class VoiceActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         ears?.stop()
+        if (::orb.isInitialized) orb.removeCallbacks(wakeBrain)
         if (showing?.get() === this) showing = null
         reply?.let { reply = null; it(null) }                   // closed, or nothing heard
         if (PlayerActivity.onScreen?.get() != null) Bg.run { Brain.stop() }      // back to the film: give the memory back
@@ -187,7 +202,7 @@ class VoiceActivity : AppCompatActivity() {
         if (Regex("\\b(bit|scene|part|moment|episode) where\\b|\\bwhen .+ (proposes|dies|says|finds|meets|kisses|leaves)").containsMatchIn(s)) { playTheBit(raw); return }
         // "put X on", "switch to X", "change to X", "turn on X": a channel first, then a film or series.
         val chanWords = listOf("put on ", "put ", "switch to ", "change to ", "turn on ", "go to ", "channel ")
-        val playWords = listOf("play ", "watch ", "start ", "show me ", "find ")
+        val playWords = listOf("play ", "watch ", "start ", "show me ", "find me ", "find ")
         val cw = chanWords.firstOrNull { s.startsWith(it) }
         val pw = playWords.firstOrNull { s.startsWith(it) }
         val what = when {
@@ -195,11 +210,13 @@ class VoiceActivity : AppCompatActivity() {
             pw != null -> s.removePrefix(pw).trim()
             else -> s
         }
+        // "Search for fishing", "some fishing programmes": the Search page, with everything there is.
+        if (cw == null) SpokenWords.topic(s.removePrefix("play ").removePrefix("watch "))?.let { t -> lookThrough(raw, what, t); return }
         // Not an everyday command ("play X", "put X on"): the TV's AI works out what you meant.
         // Unless it's a title that ran into "play" ("Place low horses" is "Play Slow Horses").
         if (cw == null && pw == null && s.split(' ').size > 3) {
-            heading.text = "Finding it…"
-            Bg.run {
+            busy(raw, "Searching…")
+            now {
                 val found = if (s.length > 60 || !Xtream.isSetUp(app)) emptyList() else try { Xtream.heard(app, s, run = true) } catch (e: Exception) { emptyList() }
                 val clear = Xtream.certain(found, run = s)
                 if (clear) Diag.send(app, "voice", "what it heard clearly plays something, ${(found.first().sure * 100).toInt()}")
@@ -217,9 +234,16 @@ class VoiceActivity : AppCompatActivity() {
     private fun find(raw: String, what: String, cw: String? = null, pw: String? = null) {
         val app = applicationContext
         if (!Xtream.isSetUp(app)) { search(raw); return }
-        heading.text = "Finding it…"; words.visibility = android.view.View.GONE
-        Bg.run {
+        busy(raw, "Searching…")
+        now {
             val t0 = android.os.SystemClock.uptimeMillis()
+            // Just "fishing": several titles have it in their names, so it's all of them on the Search page, not a guess at one.
+            // (Short words are too easily misheard: "the bare" is The Bear.)
+            if (cw == null && pw !in listOf("play ", "watch ", "start ") && what.length >= 5 && Xtream.several(app, what) && findChannel(app, what, bySound = false, whole = true) == null) {
+                Diag.send(app, "voice", "several with that in their name, searched in ${android.os.SystemClock.uptimeMillis() - t0} ms")
+                runOnUiThread { if (!isFinishing && !isDestroyed) search(SpokenWords.tidy(what)) }
+                return@now
+            }
             val found = try { Xtream.heard(app, what, run = cw == null && pw == null).filter { h -> h.film?.let { Kids.film(app, it) } ?: h.show?.let { Kids.series(app, it) } ?: true } }
                         catch (e: Exception) { emptyList() }
             val exact = (found.firstOrNull()?.sure ?: 0f) > 1f
@@ -229,6 +253,7 @@ class VoiceActivity : AppCompatActivity() {
                 // A film or series that's clearly the one beats a channel that only has those words in its name.
                 ?.takeIf { cw != null || !clear || TextMatch.normalise(it.name) == TextMatch.normalise(what) }
                 ?.takeIf { Kids.channel(app, it) }
+            val many = channel == null && !clear && Xtream.several(app, what)
             Diag.send(app, "voice", (if (channel != null) "a channel" else (if (clear) "plays, sure " else "asks, sure ") +
                 found.joinToString(" / ") { "${(it.sure * 100).toInt()}" }) + " in ${android.os.SystemClock.uptimeMillis() - t0} ms")
             runOnUiThread {
@@ -241,10 +266,22 @@ class VoiceActivity : AppCompatActivity() {
                         finish()
                     }
                     clear -> put(found.first())
+                    many -> search(SpokenWords.tidy(what))               // "play Lord of the Rings": all of them, with their pictures
                     found.isNotEmpty() -> choose(raw, what, found)
                     else -> search(SpokenWords.tidy(raw))
                 }
             }
+        }
+    }
+
+    /** Something to look through, not one title ("fishing programmes") - unless there really is a title called that. */
+    private fun lookThrough(raw: String, what: String, topic: String) {
+        val app = applicationContext
+        if (!Xtream.isSetUp(app)) { search(topic); return }
+        busy(raw, "Searching…")
+        now {
+            val title = try { Xtream.titled(app, what) } catch (e: Exception) { false }
+            runOnUiThread { if (!isFinishing && !isDestroyed) { if (title) find(raw, what, pw = "play ") else search(topic.replaceFirstChar { it.uppercase() }) } }
         }
     }
 
@@ -319,7 +356,8 @@ class VoiceActivity : AppCompatActivity() {
      */
     private fun understand(raw: String) {
         val app = applicationContext
-        if (!Brain.modelReady(app)) GlassUi.toast(this, "Getting the TV's AI ready - first time only (about 200 MB)") else GlassUi.toast(this, "…")
+        if (!Brain.modelReady(app)) GlassUi.toast(this, "Getting the TV's AI ready - first time only (about 200 MB)")
+        busy(raw, "Thinking…")
         Bg.run {
             val schema = org.json.JSONObject("""{"type":"object","properties":{
                 "action":{"type":"string","enum":["play","channel","lights","open_app","describe_film","question"]},
@@ -414,12 +452,12 @@ class VoiceActivity : AppCompatActivity() {
     }
 
     /** A channel whose name matches what was said ("bbc one", "sky sports main event"); [bySound]: or clearly sounds like it. */
-    private fun findChannel(c: Context, said: String, bySound: Boolean): Xtream.Live? {
+    private fun findChannel(c: Context, said: String, bySound: Boolean, whole: Boolean = false): Xtream.Live? {
         val want = TextMatch.normalise(said.replace(" plus one", " +1"))
         if (want.isBlank()) return null
         val all = try { Xtream.best(Xtream.live(c)) } catch (e: Exception) { return null }
         val names = all.map { TextMatch.normalise(it.name) }
-        (names.indexOf(want).takeIf { it >= 0 } ?: names.indexOfFirst { TextMatch.matches(it, want) }.takeIf { it >= 0 })?.let { return all[it] }
+        (names.indexOf(want).takeIf { it >= 0 } ?: names.indexOfFirst { !whole && TextMatch.matches(it, want) }.takeIf { it >= 0 })?.let { return all[it] }
         if (!bySound) return null
         val once = names.distinct()
         val near = SpokenWords.rank(want, once, once.map { SpokenWords.sounds(it) })
@@ -435,7 +473,7 @@ class VoiceActivity : AppCompatActivity() {
     }
 
     private fun search(q: String) {
-        startActivity(Intent(this, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_TAB, "search").putExtra(WatchActivity.EXTRA_QUERY, q)
+        startActivity(Intent(this, WatchActivity::class.java).putExtra(WatchActivity.EXTRA_TAB, "search").putExtra(WatchActivity.EXTRA_QUERY, q.replaceFirstChar { it.uppercase() })
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
